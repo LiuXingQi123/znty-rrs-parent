@@ -333,7 +333,7 @@
 - **调入·已在信用债大库**：`resolveCreditBondAdjustFlowType` 按同父级下 `innerSort` 比较，目标池 sort 小于当前池→`upgradeInbound`（上调）；大于→`downgradeInbound`（下调）。
 - **调入·不在信用债大库**：依次评估白名单、简易、默认调入，推荐优先级 白名单 > 简易 > 默认。
   - 白名单条件顺序：解析 `date_exists_str` 后的剩余期限≤3 年 → 非永续/私募/ABS → 债券类 → 主体在白名单池（**`WHITELIST_POOL_IDS` 当前 emptySet，本条件固定不成立**）→ 非担保债。`date_exists_str` 为空或格式不正确时不命中白名单。
-  - 简易条件顺序：按当前信用债矩阵及特殊债入库规则计算完整允许层级，**唯一且为一/二/三级库，并与本次目标层级一致** → 同发行人债券近180天曾以**非简易入库流程**成功进入信用债大库任意层级 → 同发行人债券近180天实际入库的已通过调入业务中有信评附件 → 同发行人债券近180天实际入库的已通过调入业务中有有效证券分析 → 满足下述对应债券类型要求。全部满足后，`simpleInbound` 可选并优先推荐，仍可改选默认调入流程。
+  - 简易条件顺序：按当前信用债矩阵及特殊债入库规则计算完整允许层级，**唯一且为一/二/三级库，并与本次目标层级一致** → 同发行人债券近180天曾以**非简易入库流程**成功进入信用债大库任意层级 → 信评附件开关开启时检查近180天实际入库的业务是否有信评附件 → 同发行人近180天创建的已通过调入日志有有效证券分析 → 满足对应债券类型要求。全部适用条件满足后，`simpleInbound` 可选并优先推荐，仍可改选默认调入流程。
 
 #### 简易入库的具体口径
 
@@ -362,7 +362,7 @@
 
 **报告条件：**`queryIssuerHasRecentCreditReportWithinDays(securityCode, 180)` 查询同发行人债券的已通过调入业务：通过 `ip_pool_status.adjust_log_id` 关联 `ip_adjust_log`，证券发行人代码与当前券非空 `issuer_code` 相同，池状态与调库日志均为 `audit_status=20`、`adjust_mode=调入`，日志未删除。近180天统一按池状态的实际入库时间 `entry_time` 判断，包含边界、不接受未来或缺失时间，日志创建、报告创建和附件绑定时间均不参与计算。业务下存在未删除的信评附件（`sys_attachment.table_name=ip_adjust_log`、`main_id=调库日志ID`、`attachment_category=credit_report_hand/credit_report_in/credit_report_out`）即可；手工上传、内部引用和外部引用均计入，不检查原报告主体、类型或创建时间，出库业务及其他材料不计入。已出池软删的历史入库记录仍计入。**非简易信用债入库经历与信评附件条件仍独立判断，不要求来自同一笔业务；信评附件所在入库业务不额外限制流程类型或目标池类型**。简易流程不复用“半年调入日志带报告”的提交报告豁免条件，该豁免仍沿用原有6个自然月和日志创建时间口径。
 
-**证券分析条件。** `queryIssuerHasRecentAnalysisWithinDays(securityCode, 180)` 查询同发行人已审批通过的调入日志及本券有效快照，正文须有内容。按分析的原始来源时间算近 180 天。人工批量沿用的分析按快照 `analysis_source_time` 判断，其他分析按对应日志的 `crte_time` 判断。发起单笔调库时，`queryLatestAnalysisByIssuerWithinDays(securityCode, 180)` 按同一口径带出最新正文。
+**证券分析条件。** `queryIssuerHasRecentAnalysisWithinDays(securityCode, 180)` 查询同发行人已审批通过的调入日志及本券有效快照，正文须有内容。近 180 天按调入日志创建时间 `crte_time` 判断。发起单笔调库时，`queryLatestAnalysisByIssuerWithinDays(securityCode, 180)` 按同一口径带出最新正文。
 
 旧简易流程的“本券剩余天数≤同主体目标池最大剩余天数”“同目标池180天内非简易入池”及原主体/展望/担保人评级下调条件不再参与简易命中。
 

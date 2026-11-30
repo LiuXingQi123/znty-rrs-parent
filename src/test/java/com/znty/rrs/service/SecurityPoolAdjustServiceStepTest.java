@@ -3063,7 +3063,7 @@ public class SecurityPoolAdjustServiceStepTest {
                 new HashMap<Long, Map<String, List<Long>>>(),
                 snapshotMap,
                 batchNoContext,
-                new SecurityPoolAdjustService.SelectedRatingCompanyData());
+                null);
     }
 
     /** 构建直通调入提交请求。 */

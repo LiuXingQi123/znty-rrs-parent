@@ -201,45 +201,44 @@ public class SecurityPoolAdjustSimpleHistoryMapperSqlTest {
         }
     }
 
-    /** 按分析来源时间选最新正文，引用了过期分析的新日志不满足单笔和批量资格 */
+    /** 按调入日志创建时间选最新正文，单笔和批量资格只认可同券码的有效快照 */
     @Test
-    public void shouldUseOriginalAnalysisDateForSelectionAndQualification() {
-        // 1. 准备原始正文和后来引用的快照，区分日志创建时间与分析来源时间
+    public void shouldUseAdjustLogDateAndActiveSnapshotForRecentAnalysis() {
+        // 1. 准备近期和过期日志，以及券码不同或已删除的快照
         jdbc.execute("CREATE TABLE ip_adjust_log (id BIGINT, security_code VARCHAR(40), adjust_mode VARCHAR(20),"
                 + " audit_status VARCHAR(10), is_deleted INT, crte_time TIMESTAMP)");
         jdbc.execute("CREATE TABLE ip_adjust_security_snapshot (id BIGINT, adjust_log_id BIGINT, wind_code VARCHAR(40),"
-                + " analysis VARCHAR(100), analysis_source_time TIMESTAMP, is_deleted INT)");
+                + " analysis VARCHAR(100), is_deleted INT)");
         jdbc.update("INSERT INTO ip_adjust_log VALUES"
                 + " (1,'SAME_ISSUER','调入','20',0,'2026-10-07 12:00:00'),"
                 + " (2,'SAME_ISSUER','调入','20',0,'2026-09-01 12:00:00'),"
                 + " (3,'SAME_ISSUER','调入','20',0,'2026-10-06 12:00:00'),"
-                + " (4,'OTHER_ISSUER','调入','20',0,'2026-10-07 12:00:00')");
+                + " (4,'OTHER_ISSUER','调入','20',0,'2026-04-01 12:00:00')");
         jdbc.update("INSERT INTO ip_adjust_security_snapshot VALUES"
-                + " (1,1,'SAME_ISSUER','过期引用','2026-04-01 12:00:00',0),"
-                + " (2,2,'SAME_ISSUER','最新正文',NULL,0),"
-                + " (3,3,'SAME_ISSUER','较旧引用','2026-07-08 12:00:00',0),"
-                + " (4,4,'OTHER_ISSUER','其他主体的过期引用','2026-04-01 12:00:00',0)");
+                + " (1,1,'OTHER_ISSUER','不同券码的快照',0),"
+                + " (2,1,'SAME_ISSUER','已删除的快照',1),"
+                + " (3,2,'SAME_ISSUER','较早正文',0),"
+                + " (4,3,'SAME_ISSUER','最新正文',0),"
+                + " (5,4,'OTHER_ISSUER','过期正文',0)");
 
-        // 2. 用同一查询时点检查批量取正文及单笔、批量资格
+        // 2. 用同一查询时点检查单笔取最新正文及单笔、批量资格
         Map<String, Object> params = new HashMap<>();
         params.put("companyCodes", Arrays.asList("C001", "C002"));
         params.put("securityCode", "CURRENT");
         params.put("days", 180);
-        BoundSql latest = configuration.getMappedStatement("com.znty.rrs.mapper.BatchSecurityCheckMapper."
-                + "queryLatestAnalysisByIssuers").getBoundSql(params);
+        BoundSql latest = configuration.getMappedStatement("com.znty.rrs.mapper.SecurityPoolAdjustMapper."
+                + "queryLatestAnalysisByIssuerWithinDays").getBoundSql(params);
         BoundSql eligible = configuration.getMappedStatement("com.znty.rrs.mapper.BatchSecurityCheckMapper."
                 + "queryRecentAnalysisIssuers").getBoundSql(params);
         BoundSql single = configuration.getMappedStatement("com.znty.rrs.mapper.SecurityPoolAdjustMapper."
                 + "queryIssuerHasRecentAnalysisWithinDays").getBoundSql(params);
 
-        Map<String, Object> selected = jdbc.queryForMap(compatibleSql(latest), bind(latest, params));
-        assertThat(selected).containsEntry("company_code", "C001").containsEntry("analysis", "最新正文")
-                .containsEntry("analysis_source_time", Timestamp.valueOf(RECENT_ENTRY_TIME));
+        assertThat(jdbc.queryForList(compatibleSql(latest), String.class, bind(latest, params))).containsExactly("最新正文");
         assertThat(jdbc.queryForList(compatibleSql(eligible), String.class, bind(eligible, params))).containsExactly("C001");
         assertThat(jdbc.queryForObject(compatibleSql(single), Boolean.class, bind(single, params))).isTrue();
 
-        // 3. 作废近期快照，验证新日志里的过期引用无法续期
-        jdbc.update("UPDATE ip_adjust_security_snapshot SET is_deleted = 1 WHERE id IN (2, 3)");
+        // 3. 作废符合条件的快照，确认其余快照不能带出正文或满足资格
+        jdbc.update("UPDATE ip_adjust_security_snapshot SET is_deleted = 1 WHERE id IN (3, 4)");
         assertThat(jdbc.queryForList(compatibleSql(latest), bind(latest, params))).isEmpty();
         assertThat(jdbc.queryForList(compatibleSql(eligible), String.class, bind(eligible, params))).isEmpty();
         assertThat(jdbc.queryForObject(compatibleSql(single), Boolean.class, bind(single, params))).isFalse();

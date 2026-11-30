@@ -968,7 +968,7 @@
           )
     </select>
 
-    <!-- 按分析原始来源时间判断同发行人是否有近期有效证券分析 -->
+    <!-- 按调入日志创建时间判断同发行人是否有近期有效证券分析 -->
     <select id="queryIssuerHasRecentAnalysisWithinDays" resultType="boolean">
         SELECT COUNT(1) > 0
         FROM ip_adjust_log l
@@ -986,12 +986,12 @@
           AND l.adjust_mode = '调入'
           AND l.audit_status = '20'
           AND l.is_deleted = 0
-          AND COALESCE(snap.analysis_source_time, l.crte_time) >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
+          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
           AND snap.analysis IS NOT NULL
           AND TRIM(snap.analysis) != ''
     </select>
 
-    <!-- 按分析原始来源时间取同发行人已通过调入业务的最新有效分析 -->
+    <!-- 按调入日志创建时间取同发行人已通过调入业务的最新有效证券分析 -->
     <select id="queryLatestAnalysisByIssuerWithinDays" resultType="java.lang.String">
         SELECT snap.analysis
         FROM ip_adjust_log l
@@ -1009,12 +1009,12 @@
           AND l.adjust_mode = '调入'
           AND l.audit_status = '20'
           AND l.is_deleted = 0
-          AND COALESCE(snap.analysis_source_time, l.crte_time) >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
+          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
           AND snap.analysis IS NOT NULL
           AND TRIM(snap.analysis) != ''
-        ORDER BY COALESCE(snap.analysis_source_time, l.crte_time) DESC
+        ORDER BY l.crte_time DESC
                  , l.id DESC
-                  , snap.id DESC
+                 , snap.id DESC
         LIMIT 1
     </select>
 
@@ -1510,7 +1510,7 @@
             , maturity_date, info_pledge_ratio, rating_bond_agency, rating_bond, rating_bondissuer, rating_outlook
             , guarantor, guarantor_id, agency_name, inner_issuer_rating, security_type, sec_typename
             , date_call_exists, inner_guarantor_rating, date_exists, date_exists_str, fund_use, prompt_reason
-            , analysis, analysis_source_time, term_year, term_day, maturityembedded_desc, comp_type, issue_amountact
+            , analysis, term_year, term_day, maturityembedded_desc, comp_type, issue_amountact
             , date_repurchase_exists, abs_flag, guarant_flag, guarant_type, rating_bondissuer_agency, agency_nameid
             , bond_biz_type, abs_originator_name, abs_share_ratio, expected_maturity_date, legal_maturity_date, abs_report_org
             , abs_custodian, company_selector, extra_ind_1, extra_ind_2, extra_ind_3, is_deleted
@@ -1521,7 +1521,7 @@
             , #{maturityDate}, #{infoPledgeRatio}, #{ratingBondAgency}, #{ratingBond}, #{ratingBondissuer}, #{ratingOutlook}
             , #{guarantor}, #{guarantorId}, #{agencyName}, #{innerIssuerRating}, #{securityType}, #{secTypename}
             , #{dateCallExists}, #{innerGuarantorRating}, #{dateExists}, #{dateExistsStr}, #{fundUse}, #{promptReason}
-            , #{analysis}, #{analysisSourceTime}, #{termYear}, #{termDay}, #{maturityembeddedDesc}, #{compType}, #{issueAmountact}
+            , #{analysis}, #{termYear}, #{termDay}, #{maturityembeddedDesc}, #{compType}, #{issueAmountact}
             , #{dateRepurchaseExists}, #{absFlag}, #{guarantFlag}, #{guarantType}, #{ratingBondissuerAgency}, #{agencyNameid}
             , #{bondBizType}, #{absOriginatorName}, #{absShareRatio}, #{expectedMaturityDate}, #{legalMaturityDate}, #{absReportOrg}
             , #{absCustodian}, #{companySelector}, #{extraInd1}, #{extraInd2}, #{extraInd3}, #{isDeleted}
