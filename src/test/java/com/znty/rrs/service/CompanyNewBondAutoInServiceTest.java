@@ -179,8 +179,9 @@ public class CompanyNewBondAutoInServiceTest {
         assertThat(result.getAffectedCount()).isEqualTo(1);
         assertThat(result.getTaskName()).isEqualTo("在池主体旗下债券自动入池（已排除ABS债）（仅债券）");
         assertThat(result.getMessage()).contains("任务完成：扫描候选债券 2 条，实际入池 1 条，未处理 1 条")
-                .contains("主体池债券禁止库（15）→债券池债券禁止库（15）：扫描 2 条，入池 1 条，未处理 1 条");
-        assertThat(result.getDetailLog()).doesNotContain("批次号");
+                .contains("主体池债券禁止库（15）→债券池债券禁止库（15）：扫描 2 条，入池 1 条，未处理 1 条")
+                .doesNotContain("校验失败项：");
+        assertThat(result.getDetailLog()).doesNotContain("批次号", "BOND002.IB", "证券已在目标投资池中");
         ArgumentCaptor<CompanyBondTypeScopeBo> scopeCaptor = ArgumentCaptor.forClass(CompanyBondTypeScopeBo.class);
         verify(autoAdjustMapper).queryCompanyNewBondForAutoIn(eq(15L), eq(15L), scopeCaptor.capture());
         assertThat(scopeCaptor.getValue().isExcludeAbs()).isTrue();
@@ -227,7 +228,7 @@ public class CompanyNewBondAutoInServiceTest {
         AdjustCheckDto.CheckResultItem inbound = checkedItem("BOND001.IB", 17L, "黑名单质押库", "调入");
         AdjustCheckDto.CheckResultItem blocked = checkedItem("BOND002.IB", 17L, "黑名单质押库", "调入");
         blocked.setCanAdjust(false);
-        blocked.setFailReasons(Collections.singletonList("证券当前在调入限制池中"));
+        blocked.setFailReasons(Arrays.asList("证券已在目标投资池中", "证券当前在调入限制池中"));
         when(checks.checkCompanyFollowBatch(anyList(), eq("20261118"), any()))
                 .thenReturn(Arrays.asList(checkResult(inbound), checkResult(blocked)));
         when(mapper.queryCompanyNewBondForAutoIn(eq(17L), eq(17L), any(CompanyBondTypeScopeBo.class)))
@@ -241,8 +242,11 @@ public class CompanyNewBondAutoInServiceTest {
 
         assertThat(result.isSuccess()).isTrue();
         assertThat(result.getAffectedCount()).isEqualTo(1);
-        assertThat(result.getDetailLog()).contains("BOND002.IB", "证券当前在调入限制池中");
-        assertThat(result.getMessage()).contains("证券当前在调入限制池中");
+        assertThat(result.getDetailLog())
+                .contains("未处理：证券【BOND002.IB】池【黑名单质押库】：证券当前在调入限制池中")
+                .doesNotContain("证券已在目标投资池中");
+        assertThat(result.getMessage()).contains("【证券当前在调入限制池中】1 项")
+                .doesNotContain("证券已在目标投资池中");
         verify(adjustMapper).addPoolStatus(any(IpAdjustLogBo.class));
         verify(checks).checkCompanyFollowBatch(anyList(), eq("20261118"), any());
     }

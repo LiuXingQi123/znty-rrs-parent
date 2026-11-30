@@ -46,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 在池主体旗下债券自动入池（已排除ABS债）（仅债券）
@@ -361,16 +362,21 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
                 }
                 continue;
             }
-            // 5. 失败原因由任务按实际证券和池记录，整组失败则跳过该候选
+            // 5. 整组失败则跳过该候选，已在目标池的原因无需重复记录
             if (items.stream().anyMatch(item -> !item.isCanAdjust())) {
                 mapping.skippedCount++;
                 for (AdjustCheckDto.CheckResultItem item : items) {
                     if (!item.isCanAdjust()) {
-                        // 记录业务上未处理的债券或映射，不把可预期情况写成任务异常
-                        skipDetail(detail, "证券【" + item.getSecurityCode() + "】池【"
-                                + (item.getPoolName() == null ? item.getTargetPoolId() : item.getPoolName())
-                                + "】：" + String.join("、", item.getFailReasons()));
-                        item.getFailReasons().forEach(reason -> summary.failures.merge(reason, 1, Integer::sum));
+                        List<String> reasonsToLog = item.getFailReasons().stream()
+                                .filter(reason -> !SecurityPoolCheckRules.ALREADY_IN_POOL_FAILURE.equals(reason))
+                                .collect(Collectors.toList());
+                        if (!reasonsToLog.isEmpty()) {
+                            // 按证券和池记录其余未处理原因
+                            skipDetail(detail, "证券【" + item.getSecurityCode() + "】池【"
+                                    + (item.getPoolName() == null ? item.getTargetPoolId() : item.getPoolName())
+                                    + "】：" + String.join("、", reasonsToLog));
+                            reasonsToLog.forEach(reason -> summary.failures.merge(reason, 1, Integer::sum));
+                        }
                     }
                 }
                 continue;
