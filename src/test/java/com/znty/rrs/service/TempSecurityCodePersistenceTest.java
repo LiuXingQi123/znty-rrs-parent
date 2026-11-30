@@ -161,6 +161,41 @@ public class TempSecurityCodePersistenceTest {
         service = (TempSecurityCodeService) proxy.getProxy();
     }
 
+    /** 新增临时代码时，债券标记默认按否处理，选是后写入占位主档 */
+    @Test
+    public void addedTemporaryBondShouldSaveSelectedFlagsAndDefaultToNo() throws Exception {
+        jdbc.update("INSERT INTO ais_inv_ods.wind_compintroduction VALUES ('C10002','测试担保人','担保简称',NULL)");
+        jdbc.update("INSERT INTO ais_inv_analysis.v_inv_grade_result VALUES ('C10001','3',NOW()), ('C10002','1',NOW())");
+        service.addTempSecurityCode(addReq("TEMP-NO.IB"));
+        TempSecurityCodeReq req = addReq("TEMP-YES.IB");
+        req.setGuarantFlag(1);
+        assertThatThrownBy(() -> service.addTempSecurityCode(req)).hasMessageContaining("请选择担保人");
+        req.setGuarantorId("NOT_FOUND");
+        assertThatThrownBy(() -> service.addTempSecurityCode(req)).hasMessageContaining("担保人不存在");
+        req.setGuarantorId("C10002");
+        req.setYxFlag(1);
+        req.setCjFlag(1);
+        req.setPrivateFlag(1);
+        req.setInrightFlag(1);
+        req.setStdCreditFlag(1);
+        service.addTempSecurityCode(req);
+
+        String sql = "SELECT guarant_flag, yx_flag, cj_flag, issue_type, inright_flag, std_credit_flag,"
+                + " issuer_code, inner_issuer_rating, guarantor, guarantor_id, inner_guarantor_rating"
+                + " FROM rrs_securityinfo WHERE wind_code = ?";
+        assertThat(jdbc.queryForMap(sql, "TEMP-NO.IB")).containsEntry("guarant_flag", 0)
+                .containsEntry("yx_flag", 0).containsEntry("cj_flag", 0).containsEntry("issue_type", null)
+                .containsEntry("inright_flag", 0).containsEntry("std_credit_flag", 0)
+                .containsEntry("guarantor", null).containsEntry("guarantor_id", null)
+                .containsEntry("inner_guarantor_rating", null);
+        assertThat(jdbc.queryForMap(sql, "TEMP-YES.IB")).containsEntry("guarant_flag", 1)
+                .containsEntry("yx_flag", 1).containsEntry("cj_flag", 1).containsEntry("issue_type", "私募")
+                .containsEntry("inright_flag", 1).containsEntry("std_credit_flag", 1)
+                .containsEntry("issuer_code", "C10001").containsEntry("inner_issuer_rating", "3")
+                .containsEntry("guarantor", "测试担保人").containsEntry("guarantor_id", "C10002")
+                .containsEntry("inner_guarantor_rating", "1");
+    }
+
     /** 新增临时资产支持证券后，禁投池可按 ABS 主档标识选券 */
     @Test
     public void addedTemporaryAbsShouldBeSearchableInForbiddenAbsPool() throws Exception {

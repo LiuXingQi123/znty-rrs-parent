@@ -39,6 +39,15 @@ public class TempSecurityCodeBo {
     /** 主体内评分（用于写入临时证券占位主档） */
     private String innerIssuerRating;
 
+    /** 担保人名称（用于写入临时证券占位主档） */
+    private String guarantor;
+
+    /** 担保人主体代码（用于写入临时证券占位主档） */
+    private String guarantorId;
+
+    /** 担保人主体内评分（用于写入临时证券占位主档） */
+    private String innerGuarantorRating;
+
     /** 临时发行日期 */
     private Date tempIssueDate;
 

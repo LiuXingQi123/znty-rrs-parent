@@ -257,6 +257,25 @@
                    , relation_sort_no
             FROM source_company
             WHERE row_num = 1
+            <!-- 人工录入的临时担保人没有 Wind 关系时，从临时占位主档补到候选 -->
+            UNION ALL
+            SELECT temp.wind_code
+                   , temp.guarantor_id
+                   , temp.guarantor
+                   , 115004000
+                   , 1
+            FROM rrs_securityinfo temp
+            WHERE temp.wind_code = #{securityCode}
+              AND temp.security_source = 'temporary'
+              AND temp.security_status = 'L'
+              AND temp.guarant_flag = 1
+              AND NULLIF(temp.guarantor_id, '') IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM source_company wind
+                  WHERE wind.security_code = temp.wind_code
+                    AND wind.company_code = temp.guarantor_id
+                    AND wind.relation_type_code = 115004000
+              )
         )
         <!-- 从投资分析评级视图读取候选主体内评，并按更新时间倒序编号 -->
         , ranked_grade AS (

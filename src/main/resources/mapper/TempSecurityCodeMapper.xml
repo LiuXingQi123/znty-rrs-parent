@@ -221,7 +221,7 @@
     </select>
 
     <!-- 按主体代码取 AIS 更新时间最新的一条内评分 -->
-    <select id="queryIssuerInnerRating" resultType="string">
+    <select id="queryCompanyInnerRating" resultType="string">
         SELECT grade.total_score
         FROM ais_inv_analysis.v_inv_grade_result grade
         WHERE grade.windcode = #{companyCode}
@@ -335,10 +335,15 @@
             wind_code, full_name, short_name, security_type, issuer, issuer_code
             , firstissue_date, maturity_date, create_time, ts
             , security_status, security_source, inner_issuer_rating, abs_flag, sec_id, market
+            , guarant_flag, yx_flag, cj_flag, issue_type, inright_flag, std_credit_flag
+            , guarantor, guarantor_id, inner_guarantor_rating
         ) VALUES (
-            #{securityCode}, #{securityName}, #{securityName}, #{securityType}, #{tempCompanyNameSnapshot}, #{tempCompanyCode}
-            , DATE_FORMAT(#{tempIssueDate}, '%Y%m%d'), DATE_FORMAT(#{tempMaturityDate}, '%Y%m%d'), #{updateTime}, #{updateTime}
-            , 'L', #{securitySource}, #{innerIssuerRating}, CASE WHEN #{securityType} = 'abs' THEN 1 ELSE NULL END, #{secId}, #{securityMarket}
+            #{bo.securityCode}, #{bo.securityName}, #{bo.securityName}, #{bo.securityType}, #{bo.tempCompanyNameSnapshot}, #{bo.tempCompanyCode}
+            , DATE_FORMAT(#{bo.tempIssueDate}, '%Y%m%d'), DATE_FORMAT(#{bo.tempMaturityDate}, '%Y%m%d'), #{bo.updateTime}, #{bo.updateTime}
+            , 'L', #{bo.securitySource}, #{bo.innerIssuerRating}, CASE WHEN #{bo.securityType} = 'abs' THEN 1 ELSE NULL END, #{bo.secId}, #{bo.securityMarket}
+            , COALESCE(#{req.guarantFlag}, 0), COALESCE(#{req.yxFlag}, 0), COALESCE(#{req.cjFlag}, 0)
+            , CASE WHEN #{req.privateFlag} = 1 THEN '私募' ELSE NULL END, COALESCE(#{req.inrightFlag}, 0), COALESCE(#{req.stdCreditFlag}, 0)
+            , #{bo.guarantor}, #{bo.guarantorId}, #{bo.innerGuarantorRating}
         )
     </insert>
 

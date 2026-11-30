@@ -53,7 +53,7 @@ public class TempSecurityCodeServiceTest {
         company.setCompanyCode("C10001");
         company.setFullName("某交投集团");
         when(mapper.queryCompanyByCode("C10001")).thenReturn(company);
-        when(mapper.queryIssuerInnerRating("C10001")).thenReturn("2+");
+        when(mapper.queryCompanyInnerRating("C10001")).thenReturn("2+");
         when(mapper.querySecurityTypeCount("mtn")).thenReturn(1);
         when(mapper.queryTempSecurityCodeCount("TMP001", null)).thenReturn(0);
         when(mapper.querySecurityInfoCount("TMP001")).thenReturn(0);
@@ -61,8 +61,8 @@ public class TempSecurityCodeServiceTest {
         service.addTempSecurityCode(req);
 
         ArgumentCaptor<TempSecurityCodeBo> captor = ArgumentCaptor.forClass(TempSecurityCodeBo.class);
-        verify(mapper).addSecurityInfo(captor.capture());
-        verify(mapper).queryIssuerInnerRating("C10001");
+        verify(mapper).addSecurityInfo(captor.capture(), eq(req));
+        verify(mapper).queryCompanyInnerRating("C10001");
         assertThat(captor.getValue().getInnerIssuerRating()).isEqualTo("2+");
         assertThat(captor.getValue().getSecurityCode()).isEqualTo("TMP001");
         assertThat(captor.getValue().getSecId()).isEqualTo("TEMP_TMP001");

@@ -202,7 +202,7 @@ public interface TempSecurityCodeMapper {
      * @param companyCode 发行主体代码
      * @return 最新内评分，未评级时为 null
      */
-    String queryIssuerInnerRating(@Param("companyCode") String companyCode);
+    String queryCompanyInnerRating(@Param("companyCode") String companyCode);
 
     /**
      * 按关键字远程查询正式证券（rrs_securityinfo，最多 50 条）
@@ -267,8 +267,9 @@ public interface TempSecurityCodeMapper {
      * 新增临时证券占位主档
      *
      * @param bo 待写入主档的临时证券信息及发行主体内评分
+     * @param req 新增请求，提供债券标记
      */
-    void addSecurityInfo(TempSecurityCodeBo bo);
+    void addSecurityInfo(@Param("bo") TempSecurityCodeBo bo, @Param("req") TempSecurityCodeReq req);
 
     /**
      * 更新证券信息

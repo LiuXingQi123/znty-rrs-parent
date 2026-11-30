@@ -58,7 +58,7 @@
 
 - 接口为 `POST /api/v1/tempSecurityCode/queryIssuerOptionList`，从 `ais_inv_ods.wind_compintroduction` 直接查询最多 100 条匹配记录，无分页及总数统计。
 - 请求参数为 `companyCode`（前缀）、`companyFullName`（包含）、`registerNumber`（前缀）。打开时按空条件查询，重置清空条件并重新查询。
-- 返回 `companyCode`、`companyFullName`、`companyShortName`、`registerNumber` 的列表。表格内滚动查看，序号从 1 开始。确认单选后，新增请求沿用 `tempCompanyCode` 提交主体代码。框内显示主体名称与代码，点击清除可重新选择。
+- 返回 `companyCode`、`companyFullName`、`companyShortName`、`registerNumber` 的列表。表格内滚动查看，序号从 1 开始。新增弹窗的发行主体和担保人共用此选择弹窗，确认后分别以 `tempCompanyCode` 和 `guarantorId` 提交。框内显示主体名称与代码，取消保留原值，点击清除可重新选择。
 
 ---
 
@@ -72,7 +72,11 @@
 
 新增临时代码时，「资产支持证券」（`abs`）的占位主档写入 `abs_flag=1`，可在「禁投池调整 → ABS」中查询。其他类型（含「资产证券化」`abs_all`）的占位标识为空。
 
+新增弹窗提供是否担保、是否永续、是否次级、是否私募、是否含权、是否标准信用债，每次打开均默认「否」。新增接口接收六个可选字段，取值为 `0=否 / 1=是`，未传或传空按「否」处理。占位主档写入 `guarant_flag`、`yx_flag`、`cj_flag`、`inright_flag` 和 `std_credit_flag`；私募选「是」时 `issue_type` 写「私募」，选「否」时留空，沿用现有非私募识别规则。
+
 提交新增时，后端按主体代码单独查询一次 `ais_inv_analysis.v_inv_grade_result`，取 `ts` 最新记录的 `total_score`，写入占位主档的 `inner_issuer_rating`。无评分时写 `NULL`，仍可新增。
+
+「是否担保＝是」时，在该选项旁显示担保人选择框，必须选定一个有效主体；改回「否」会清空已选担保人。后端按 `guarantorId` 查主体全称（缺少全称时用简称）和最新内评分，写入占位主档的 `guarantor`、`guarantor_id`、`inner_guarantor_rating`；无评分则评分留空。非担保债的三个字段留空。单笔与批量调库可从临时占位主档取得已录入担保人，转正后使用正式证券自身的担保关系。
 
 ### 3.2 更新为正式证券 `editTempSecurityCodeToUpdated`（`@Transactional`）
 
@@ -149,7 +153,7 @@ CRMW 按凭证、标的和日志分别留痕；重复扫描已完成事件不再
 | `queryTempSecurityCodePage` | `tempSecurityCode?, tempSecurityName?, statusList?, oprtSourceList?, pageIndex, pageSize` | `ApiResponse<PageResult<TempSecurityCodeDto>>` | 分页查询临时代码列表；前端默认传 `oprtSourceList=['manual']` |
 | `queryTempSecurityCodeOptions` | `companyKeyword?`（远程搜索）/`tempCompanyCode?`（精确回显） | `ApiResponse<TempSecurityCodeDto.OptionBundle>` | 查下拉：发行主体（wind_compintroduction 最多 50 条）+ 证券类型 |
 | `queryIssuerOptionList` | `companyCode?, companyFullName?, registerNumber?` | `ApiResponse<List<IssuerOption>>` | 查询发行主体弹窗选项，最多 100 条 |
-| `addTempSecurityCode` | `tempSecurityName, tempSecurityCode, tempSecurityMarket, tempSecurityType, tempMitigationCode?, tempCompanyCode, tempIssueDate, tempMaturityDate` | `ApiResponse<TempSecurityCodeDto>` | 新增临时代码（status=temporary） |
+| `addTempSecurityCode` | `tempSecurityName, tempSecurityCode, tempSecurityMarket, tempSecurityType, tempMitigationCode?, tempCompanyCode, tempIssueDate, tempMaturityDate, guarantFlag?, guarantorId?, yxFlag?, cjFlag?, privateFlag?, inrightFlag?, stdCreditFlag?` | `ApiResponse<TempSecurityCodeDto>` | 新增临时代码（status=temporary）；`guarantFlag=1` 时 `guarantorId` 必填 |
 | `editTempSecurityCodeToUpdated` | `id, tempSecurityName, tempSecurityCode, tempSecurityMarket, tempSecurityType, tempMitigationCode?, tempCompanyCode, tempIssueDate, tempMaturityDate, securityName, securityCode, securityMarket, securityType` | `ApiResponse<TempSecurityCodeDto>` | 更新为正式证券（status=updated，同步 upsert rrs_securityinfo） |
 | `editTempSecurityCodeToCancelled` | `id` | `ApiResponse<TempSecurityCodeDto>` | 取消发行（status=cancelled） |
 | `deleteTempSecurityCode` | `id` | `ApiResponse<TempSecurityCodeDto>`（实返 null） | 物理删除临时登记及对应的临时占位主档 |

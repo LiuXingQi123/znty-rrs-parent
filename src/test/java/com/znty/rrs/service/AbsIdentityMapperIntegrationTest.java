@@ -53,7 +53,8 @@ public class AbsIdentityMapperIntegrationTest {
         ds.setDriverClassName("org.h2.Driver");
         ds.setUrl("jdbc:h2:mem:abs_" + UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000");
         jdbc = new JdbcTemplate(ds);
-        jdbc.execute("CREATE TABLE rrs_securityinfo (wind_code VARCHAR(32) PRIMARY KEY, short_name VARCHAR(100), security_status VARCHAR(8), issuer VARCHAR(100), issuer_code VARCHAR(32), rating_bondissuer VARCHAR(40), rating_bondissuer_agency VARCHAR(400), inner_issuer_rating VARCHAR(50), abs_flag INT, security_type VARCHAR(32), ts TIMESTAMP)");
+        jdbc.execute("CREATE TABLE rrs_securityinfo (wind_code VARCHAR(32) PRIMARY KEY, short_name VARCHAR(100), security_status VARCHAR(8), issuer VARCHAR(100), issuer_code VARCHAR(32), rating_bondissuer VARCHAR(40), rating_bondissuer_agency VARCHAR(400), inner_issuer_rating VARCHAR(50), abs_flag INT, security_type VARCHAR(32), ts TIMESTAMP,"
+                + " security_source VARCHAR(32), guarant_flag INT, guarantor_id VARCHAR(1000), guarantor VARCHAR(400))");
         // 使用项目真实表结构，CRMW 申请与普通申请共用同一张日志表
         createBusinessTable("rrs_security_pool_adjust_schema.sql", "ip_adjust_log");
         createBusinessTable("rrs_security_pool_adjust_schema.sql", "ip_pool_status");
@@ -307,6 +308,34 @@ public class AbsIdentityMapperIntegrationTest {
         try (SqlSession session = factory.openSession()) {
             assertThat(session.getMapper(AbsIdentityMapper.class).queryOtherCompanyInPool("ABS1", "A", 202L))
                     .containsExactly("B");
+        }
+    }
+
+    /** 人工录入的临时担保人可用于单笔、批量回显及批量校验 */
+    @Test
+    public void temporaryGuarantorShouldBeAvailableWithoutWindRelation() {
+        jdbc.update("INSERT INTO rrs_securityinfo(wind_code, security_source, security_status, guarant_flag, guarantor_id, guarantor)"
+                + " VALUES ('TEMP1','temporary','L',1,'G01','录入担保人'),"
+                + " ('OFFICIAL1','official','L',1,'G01','正式主档担保人')");
+        jdbc.update("INSERT INTO ais_inv_analysis.v_inv_grade_result VALUES ('G01',NULL,'2',NOW())");
+        try (SqlSession session = factory.openSession()) {
+            SecurityPoolAdjustMapper mapper = session.getMapper(SecurityPoolAdjustMapper.class);
+            assertThat(mapper.queryRelatedRatingCompanyList("TEMP1")).singleElement().satisfies(row -> {
+                assertThat(row.getCompanyCode()).isEqualTo("G01");
+                assertThat(row.getCompanyName()).isEqualTo("录入担保人");
+                assertThat(row.getInnerRating()).isEqualTo("2");
+                assertThat(row.getRelationTypeCode()).isEqualTo(115004000L);
+            });
+            assertThat(mapper.queryRelatedRatingCompanyList("OFFICIAL1")).isEmpty();
+            assertThat(session.getMapper(CommonMapper.class).queryGuarantorGradeList(Arrays.asList("TEMP1", "OFFICIAL1")))
+                    .singleElement().satisfies(row -> assertThat(row.getWindcode()).isEqualTo("G01"));
+            assertThat(session.getMapper(BatchSecurityCheckMapper.class).queryRatingCompanies(Arrays.asList("TEMP1", "OFFICIAL1")))
+                    .singleElement().satisfies(row -> assertThat(row.getCompanyCode()).isEqualTo("G01"));
+        }
+        jdbc.update("INSERT INTO ais_inv_ods.wind_cbondissuer VALUES ('TEMP1','G01','Wind担保人',115004000,NOW())");
+        try (SqlSession session = factory.openSession()) {
+            assertThat(session.getMapper(SecurityPoolAdjustMapper.class).queryRelatedRatingCompanyList("TEMP1"))
+                    .singleElement().satisfies(row -> assertThat(row.getCompanyName()).isEqualTo("Wind担保人"));
         }
     }
 

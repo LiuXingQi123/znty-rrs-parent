@@ -63,6 +63,27 @@ public class TempSecurityCodeReq extends PageRequest {
     @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
     private Date tempMaturityDate;
 
+    /** 是否担保（0=否，1=是） */
+    private Integer guarantFlag;
+
+    /** 担保人主体代码 */
+    private String guarantorId;
+
+    /** 是否永续（0=否，1=是） */
+    private Integer yxFlag;
+
+    /** 是否次级（0=否，1=是） */
+    private Integer cjFlag;
+
+    /** 是否私募（0=否，1=是） */
+    private Integer privateFlag;
+
+    /** 是否含权（0=否，1=是） */
+    private Integer inrightFlag;
+
+    /** 是否标准信用债（0=否，1=是） */
+    private Integer stdCreditFlag;
+
     /** 正式证券名称 */
     private String securityName;
 

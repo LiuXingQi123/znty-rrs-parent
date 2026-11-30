@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.stream.Stream;
 import javax.annotation.Resource;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
@@ -155,7 +156,7 @@ public class TempSecurityCodeService {
         bo.setTempMitigationCode(req.getTempMitigationCode());
         bo.setTempCompanyCode(req.getTempCompanyCode());
         // 优先用全称记录主体名称，没有全称时用简称
-        bo.setTempCompanyNameSnapshot(resolveCompanyName(company));
+        bo.setTempCompanyNameSnapshot(resolveCompanyName(company, "发行主体"));
         bo.setTempIssueDate(req.getTempIssueDate());
         bo.setTempMaturityDate(req.getTempMaturityDate());
         bo.setStatus(TempStatus.TEMPORARY.getCode());
@@ -165,7 +166,7 @@ public class TempSecurityCodeService {
         bo.setUpdtTime(now);
         tempSecurityCodeMapper.addTempSecurityCode(bo);
         // 4. 同步临时证券占位主档和主体内评分
-        addTempSecurityInfo(bo);
+        addTempSecurityInfo(bo, req);
         // 5. 查询并返回新增后的临时代码详情
         return queryTempSecurityCodeDetail(bo.getId());
     }
@@ -696,6 +697,7 @@ public class TempSecurityCodeService {
      * 4. 校验临时证券类型必填
      * 5. 校验临时证券市场合法性
      * 6. 校验临时证券类型合法性
+     * 7. 校验债券标记、担保人必填和临时代码唯一性
      *
      * @param req 证券临时代码查询或维护请求
      */
@@ -727,6 +729,15 @@ public class TempSecurityCodeService {
         validateMarket(req.getTempSecurityMarket(), "临时证券市场不合法");
         // 6. 校验临时证券类型合法性
         validateSecurityType(req.getTempSecurityType());
+        // 7. 校验债券标记、担保人必填和临时代码唯一性
+        if (Stream.of(req.getGuarantFlag(), req.getYxFlag(), req.getCjFlag(), req.getPrivateFlag(),
+                req.getInrightFlag(), req.getStdCreditFlag()).anyMatch(flag -> flag != null && flag != 0 && flag != 1)) {
+            throw new BizException("债券标记只能为0或1");
+        }
+        if (Integer.valueOf(1).equals(req.getGuarantFlag())) {
+            // 担保债须明确选择担保人
+            validateRequired(req.getGuarantorId(), "请选择担保人");
+        }
         int count = tempSecurityCodeMapper.queryTempSecurityCodeCount(req.getTempSecurityCode(), null);
         if (count > 0) {
             throw new BizException("临时证券代码已存在，tempSecurityCode=" + req.getTempSecurityCode());
@@ -875,11 +886,13 @@ public class TempSecurityCodeService {
      * 执行顺序：
      * 1. 临时代码已被证券主档占用时拒绝新增
      * 2. 按发行主体代码查询最新内评分
-     * 3. 保存临时证券占位主档
+     * 3. 担保债按所选担保人代码读取名称和最新内评分
+     * 4. 保存临时证券占位主档
      *
      * @param sourceBo 已保存的临时代码登记
+     * @param req 新增请求，提供债券标记
      */
-    private void addTempSecurityInfo(TempSecurityCodeBo sourceBo) {
+    private void addTempSecurityInfo(TempSecurityCodeBo sourceBo, TempSecurityCodeReq req) {
         // 1. 临时代码已被证券主档占用时拒绝新增
         int count = tempSecurityCodeMapper.querySecurityInfoCount(sourceBo.getTempSecurityCode());
         if (count > 0) {
@@ -894,13 +907,25 @@ public class TempSecurityCodeService {
         bo.setTempCompanyCode(sourceBo.getTempCompanyCode());
         bo.setTempCompanyNameSnapshot(sourceBo.getTempCompanyNameSnapshot());
         // 2. 按发行主体代码查询最新内评分
-        bo.setInnerIssuerRating(tempSecurityCodeMapper.queryIssuerInnerRating(sourceBo.getTempCompanyCode()));
+        bo.setInnerIssuerRating(tempSecurityCodeMapper.queryCompanyInnerRating(sourceBo.getTempCompanyCode()));
         bo.setTempIssueDate(sourceBo.getTempIssueDate());
         bo.setTempMaturityDate(sourceBo.getTempMaturityDate());
         bo.setUpdateTime(sourceBo.getCrteTime());
         bo.setSecuritySource("temporary");
-        // 3. 写入占位主档，供后续调库查询
-        tempSecurityCodeMapper.addSecurityInfo(bo);
+        // 3. 担保债按所选担保人代码读取名称和最新内评分
+        if (Integer.valueOf(1).equals(req.getGuarantFlag())) {
+            String guarantorId = req.getGuarantorId();
+            TempSecurityCodeDto.CompanyOption guarantor = tempSecurityCodeMapper.queryCompanyByCode(guarantorId);
+            if (guarantor == null) {
+                throw new BizException("担保人不存在，guarantorId=" + guarantorId);
+            }
+            bo.setGuarantorId(guarantor.getCompanyCode());
+            // 优先使用担保人全称，没有全称时使用简称
+            bo.setGuarantor(resolveCompanyName(guarantor, "担保人"));
+            bo.setInnerGuarantorRating(tempSecurityCodeMapper.queryCompanyInnerRating(guarantor.getCompanyCode()));
+        }
+        // 4. 写入占位主档，供后续调库查询
+        tempSecurityCodeMapper.addSecurityInfo(bo, req);
     }
 
     /**
@@ -1057,15 +1082,16 @@ public class TempSecurityCodeService {
      * 2. 两者都为空时提示该主体缺少名称
      *
      * @param company 主体
+     * @param role 主体在表单中的角色
      * @return 主体名称
      */
-    private String resolveCompanyName(TempSecurityCodeDto.CompanyOption company) {
+    private String resolveCompanyName(TempSecurityCodeDto.CompanyOption company, String role) {
         if (company.getFullName() != null && company.getFullName().trim().length() > 0) {
             return company.getFullName();
         }
         if (company.getShortName() != null && company.getShortName().trim().length() > 0) {
             return company.getShortName();
         }
-        throw new BizException("发行主体缺少名称，companyCode=" + company.getCompanyCode());
+        throw new BizException(role + "缺少名称，companyCode=" + company.getCompanyCode());
     }
 }
