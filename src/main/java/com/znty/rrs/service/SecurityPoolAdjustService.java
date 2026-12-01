@@ -302,6 +302,13 @@ public class SecurityPoolAdjustService {
             if (req.getAdjustLogId() == null && "temporary".equals(master.getSecuritySource())) {
                 master.setMaturityDate(currentMaster.getMaturityDate());
                 master.setDateExistsStr(CreditBondRemainTermUtil.resolveRemainTermText(master));
+            } else if (latestSnapshot != null && latestSnapshot.getDateExistsStr() != null
+                    && !latestSnapshot.getDateExistsStr().trim().isEmpty()) {
+                // 无本笔快照时，有回退快照则取上次快照保存的证券期限
+                master.setDateExistsStr(latestSnapshot.getDateExistsStr());
+            } else {
+                // 从未有过快照时，按打开页面当天日期与到期日重算证券期限
+                master.setDateExistsStr(CreditBondRemainTermUtil.resolveDetailRemainTermText(master));
             }
             // 默认带出同发行人近 180 天内最新已审批通过调入业务的证券分析
             String latestAnalysis = securityPoolAdjustMapper.queryLatestAnalysisByIssuerWithinDays(
@@ -1338,7 +1345,10 @@ public class SecurityPoolAdjustService {
                         throw new BizException("同一 ABS[" + req.getSecurityCode() + "]在同批申请中选择了不同主体");
                     }
                 }
-                req.setSecurityInfo(shared.securityInfo);
+                if (needsBatchOrImportSnapshot(shared.securityInfo)) {
+                    // 仅 ABS 债与担保债生成快照，并清空证券分析字段
+                    req.setSecurityInfo(copySnapshotSourceWithoutAnalysis(shared.securityInfo));
+                }
             }
             groups.add(new ExcelSubmitGroup(req, shared, batch));
         }
@@ -1487,12 +1497,45 @@ public class SecurityPoolAdjustService {
     }
 
     /**
+     * 判断批量或 Excel 导入场景下是否需要生成证券快照
+     *
+     * 执行顺序：
+     * 1. 仅 ABS 债（审批生效需读取主体快照）和担保债（需留存本次所选担保人）生成快照，普通债不生成快照
+     *
+     * @param securityInfo 本次复核后的证券信息
+     * @return 需要生成快照时返回 true
+     */
+    private boolean needsBatchOrImportSnapshot(SecurityInfoBo securityInfo) {
+        return CreditBondSpecialInboundRule.isAbs(securityInfo)
+                || CreditBondSpecialInboundRule.isGuaranteed(securityInfo);
+    }
+
+    /**
+     * 复制证券主档作为快照来源，并清空证券分析字段
+     *
+     * 执行顺序：
+     * 1. 拷贝证券基础信息，避免修改共享主档对象
+     * 2. 将证券分析字段置空，使批量与导入记录不计入快速入库 180 天证券分析资格
+     *
+     * @param source 本次复核后的证券信息
+     * @return 不含证券分析字段的快照来源
+     */
+    private SecurityInfoBo copySnapshotSourceWithoutAnalysis(SecurityInfoBo source) {
+        // 1. 拷贝证券基础信息，避免修改共享主档对象
+        SecurityInfoBo copy = new SecurityInfoBo();
+        BeanUtils.copyProperties(source, copy);
+        // 2. 清空证券分析字段，避免批量与导入记录参与 180 天证券分析资格判定
+        copy.setAnalysis(null);
+        return copy;
+    }
+
+    /**
      * 按原顺序校验并保存各提交组
      *
      * 执行顺序：
      * 1. 复用本批已读取的数据，复核本组证券、评级主体和调库明细
-     * 2. 用本次复核后的证券和担保人资料作为担保债的快照来源
-     * 3. 提交本组调库，按需保存快照并处理直通落池
+     * 2. 统一复制证券和担保人资料作为快照来源，并清空证券分析字段
+     * 3. 提交本组调库，保存快照并处理直通落池
      *
      * @param requests 本批调库请求
      * @param submissionFiles 已创建的附件上下文（可为整批共享）
@@ -1507,11 +1550,11 @@ public class SecurityPoolAdjustService {
         for (SecurityPoolAdjustSubmitReq req : requests) {
             // 1. 复核本组证券、评级主体和调库明细
             SubmitSharedData shared = prepareSubmitSharedData(req, batchNoContext, batch);
-            // 2. 担保债快照使用本次复核的担保人和内评
-            if (CreditBondSpecialInboundRule.isGuaranteed(shared.securityInfo)) {
-                req.setSecurityInfo(shared.securityInfo);
+            // 2. 仅 ABS 债与担保债保存快照，且批量调整不写入证券分析字段
+            if (needsBatchOrImportSnapshot(shared.securityInfo)) {
+                req.setSecurityInfo(copySnapshotSourceWithoutAnalysis(shared.securityInfo));
             }
-            // 3. 提交本组调库，按需保存快照并处理直通落池
+            // 3. 提交本组调库，保存快照并处理直通落池
             results.add(submitPreparedAdjustLog(req, shared, submissionFiles, batch));
         }
         return results;
@@ -1557,8 +1600,10 @@ public class SecurityPoolAdjustService {
                 }
             }
             sharedDataList.add(shared);
-            // Excel 页面不编辑证券主档，本笔快照使用后端复核的证券及主体信息
-            req.setSecurityInfo(shared.securityInfo);
+            if (needsBatchOrImportSnapshot(shared.securityInfo)) {
+                // 仅 ABS 债与担保债生成快照，并清空证券分析字段
+                req.setSecurityInfo(copySnapshotSourceWithoutAnalysis(shared.securityInfo));
+            }
         }
         // 4. 准备共用附件上下文并按行执行提交
         SysAttachmentService.SubmissionFiles submissionFiles = sysAttachmentService.createSubmissionFiles(
@@ -1785,7 +1830,10 @@ public class SecurityPoolAdjustService {
                 absIdentityService.validateIdentity(code, shared.securityInfo.getIssuerCode());
             }
             if (req.getSecurityInfo() == null) {
-                req.setSecurityInfo(shared.securityInfo);
+                if (needsBatchOrImportSnapshot(shared.securityInfo)) {
+                    // 仅 ABS 债与担保债生成快照，并清空证券分析字段
+                    req.setSecurityInfo(copySnapshotSourceWithoutAnalysis(shared.securityInfo));
+                }
             }
         }
         // 4. 核对每个目标池的同券调入清单，普通调库只提交仍可调入的代码

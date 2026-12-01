@@ -90,6 +90,33 @@ public final class CreditBondRemainTermUtil {
     }
 
     /**
+     * 按页面打开当天日期与到期日计算详情页展示用的剩余期限文本
+     *
+     * 执行顺序：
+     * 1. 证券为空或为永续债时保留原期限文本
+     * 2. 到期日符合 yyyyMMdd 格式时，按北京时间当天与到期日计算剩余期限文本
+     * 3. 缺少有效到期日或解析失败时回退原期限文本
+     *
+     * @param sec 证券数据
+     * @return 计算后的证券期限文本
+     */
+    public static String resolveDetailRemainTermText(SecurityInfoBo sec) {
+        if (sec == null || (sec.getYxFlag() != null && sec.getYxFlag() == 1)) {
+            return sec == null ? null : sec.getDateExistsStr();
+        }
+        String maturityDate = sec.getMaturityDate();
+        if (maturityDate == null || maturityDate.trim().isEmpty()) {
+            return sec.getDateExistsStr();
+        }
+        try {
+            LocalDate maturity = LocalDate.parse(maturityDate.trim(), DateTimeFormatter.BASIC_ISO_DATE);
+            return formatRemainTerm(LocalDate.now(BUSINESS_ZONE), maturity);
+        } catch (DateTimeParseException e) {
+            return sec.getDateExistsStr();
+        }
+    }
+
+    /**
      * 计算证券剩余期限年数，供 {@link #matchTermBucket} 匹配期限档
      *
      * 执行顺序：
