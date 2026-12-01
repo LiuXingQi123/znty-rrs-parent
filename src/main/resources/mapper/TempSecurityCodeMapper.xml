@@ -308,7 +308,7 @@
                , category_type_name
         FROM dict_security_type
         WHERE is_deleted = 0
-          AND category_type != 'company'
+          AND category_type = 'bond'
         ORDER BY category_type ASC
                  , sort_order ASC
                  , id ASC
