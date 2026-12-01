@@ -592,7 +592,7 @@ public class ScheduledTaskService {
             // 过程日志写入历史（截断防过大）
             String detailLog = result != null ? result.getDetailLog() : null;
             // 将文本截断到指定最大长度，超出部分丢弃
-            logBo.setDetailLog(truncate(detailLog, 30000));
+            logBo.setDetailLog(truncate(detailLog, 80000));
             logBo.setAffectedCount(affected);
             logBo.setDurationMs(duration);
             logBo.setStartTime(start);
