@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.znty.rrs.mapper.ReportQueryMapper">
+
+    <!-- 按附件展开内部研报，保留无有效附件的报告 -->
+    <select id="queryReportPage" resultType="com.znty.rrs.entity.reportquery.ReportQueryRowDto">
+        SELECT r.id AS report_id
+               , r.report_title
+               , r.report_type
+               , r.security_code
+               , r.company_code
+               , r.security_type
+               , r.author_name
+               , r.data_source
+               , r.crte_time
+               , a.id AS attachment_id
+               , a.original_file_name
+               , a.content_type
+        FROM rrs_report_in r
+        LEFT JOIN sys_attachment a ON a.main_id = r.id
+            AND a.table_name = 'rrs_report_in'
+            AND a.is_deleted = 0
+        <where>
+            r.is_deleted = 0
+            <if test="reportTitle != null and reportTitle != ''">
+                AND r.report_title LIKE CONCAT('%', #{reportTitle}, '%')
+            </if>
+            <if test="authorName != null and authorName != ''">
+                AND r.author_name LIKE CONCAT('%', #{authorName}, '%')
+            </if>
+            <if test="reportTypes != null and reportTypes.size() > 0">
+                AND r.report_type IN
+                <foreach collection="reportTypes" item="reportType" open="(" separator="," close=")">
+                    #{reportType}
+                </foreach>
+            </if>
+            <if test="securityType != null and securityType != ''">
+                AND r.security_type = #{securityType}
+            </if>
+            <if test="securityCode != null and securityCode != ''">
+                AND r.security_code LIKE CONCAT(#{securityCode}, '%')
+            </if>
+            <if test="companyCode != null and companyCode != ''">
+                AND r.company_code LIKE CONCAT(#{companyCode}, '%')
+            </if>
+            <if test="crteTimeStart != null and crteTimeStart != ''">
+                AND r.crte_time >= #{crteTimeStart}
+            </if>
+            <if test="crteTimeEnd != null and crteTimeEnd != ''">
+                AND r.crte_time &lt;= CONCAT(#{crteTimeEnd}, ' 23:59:59')
+            </if>
+        </where>
+        ORDER BY r.crte_time DESC
+                 , r.id DESC
+                 , a.id ASC
+    </select>
+
+    <!-- 查询有效内部研报附件的文件信息和报告标题 -->
+    <select id="queryReportAttachmentsByIds" resultType="com.znty.rrs.entity.reportquery.ReportQueryAttachmentDto">
+        SELECT a.id
+               , a.original_file_name
+               , a.file_name
+               , r.report_title
+        FROM sys_attachment a
+        INNER JOIN rrs_report_in r ON r.id = a.main_id
+            AND r.is_deleted = 0
+        WHERE a.table_name = 'rrs_report_in'
+          AND a.is_deleted = 0
+          AND a.id IN
+        <foreach collection="attachmentIds" item="attachmentId" open="(" separator="," close=")">
+            #{attachmentId}
+        </foreach>
+        ORDER BY a.id ASC
+    </select>
+</mapper>

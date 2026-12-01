@@ -767,17 +767,18 @@ public class SysAttachmentService {
     }
 
     /**
-     * 下载附件
+     * 下载指定附件
      *
      * 执行顺序：
-     * 1. 根据附件相对路径定位存储文件
-     * 2. 校验下载文件路径位于附件存储根目录内
-     * 3. 读取物理文件并返回原始文件名、类型和内容
+     * 1. 按 ID 查询附件，ID 为空或记录失效时终止
+     * 2. 在附件存储目录内查找文件，路径无效或文件缺失时终止
+     * 3. 读取文件内容，返回原始文件名、类型、大小和内容
      *
      * @param req 包含附件 ID 的下载请求
-     * @return 附件下载内容
+     * @return 附件文件及其名称、类型和大小
      */
     public DownloadFile downloadAttachment(SysAttachmentReq req) {
+        // 1. 检查附件 ID 并查询有效记录
         Long id = req.getId();
         if (id == null) {
             throw new BizException("附件 ID 不能为空");
@@ -786,15 +787,10 @@ public class SysAttachmentService {
         if (attachment == null) {
             throw new BizException("附件不存在或已删除，附件 ID：" + id);
         }
-        // 1. 根据附件相对路径定位存储文件
-        Path filePath = resolveStorageRoot().resolve(attachment.getFileName()).normalize();
-        // 2. 校验下载文件路径位于附件存储根目录内
-        validatePathInRoot(filePath, resolveStorageRoot());
-        if (!Files.isRegularFile(filePath)) {
-            throw new BizException("附件文件不存在，附件 ID：" + id);
-        }
+        // 2. 在附件存储目录内查找文件
+        Path filePath = resolveDownloadPath(attachment.getFileName(), "附件 ID：" + id);
 
-        // 3. 读取物理文件并返回原始文件名、类型和内容
+        // 3. 读取文件内容并补齐记录中未填写的文件类型和大小
         try {
             byte[] content = Files.readAllBytes(filePath);
             String contentType = attachment.getContentType() == null || attachment.getContentType().isEmpty()
@@ -804,6 +800,35 @@ public class SysAttachmentService {
         } catch (IOException e) {
             throw new BizException("附件下载失败，附件 ID：" + id);
         }
+    }
+
+    /**
+     * 定位存储根目录内的附件文件
+     *
+     * 执行顺序：
+     * 1. 检查附件是否记录了存储路径，缺少路径时提示文件不存在
+     * 2. 从存储根目录解析路径，确认解析后的路径仍在该目录内
+     * 3. 检查文件是否存在，缺失时使用附件信息给出提示
+     *
+     * @param fileName 附件存储相对路径
+     * @param attachmentDescription 文件缺失时用于识别附件的信息
+     * @return 已确认存在的附件文件路径
+     */
+    Path resolveDownloadPath(String fileName, String attachmentDescription) {
+        // 1. 没有存储路径时提示文件不存在
+        if (fileName == null || fileName.isEmpty()) {
+            throw new BizException("附件文件不存在，" + attachmentDescription);
+        }
+        // 2. 获取存储根目录，用于解析附件相对路径
+        Path storageRoot = resolveStorageRoot();
+        Path filePath = storageRoot.resolve(fileName).normalize();
+        // 确认解析后的路径仍在附件存储根目录内
+        validatePathInRoot(filePath, storageRoot);
+        // 3. 确认路径对应实际文件
+        if (!Files.isRegularFile(filePath)) {
+            throw new BizException("附件文件不存在，" + attachmentDescription);
+        }
+        return filePath;
     }
 
     /**
