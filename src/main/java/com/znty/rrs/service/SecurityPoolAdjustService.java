@@ -246,7 +246,7 @@ public class SecurityPoolAdjustService {
         PageHelper.startPage(req.getPageIndex(), req.getPageSize());
         List<SecurityInfoDto> records = securityPoolAdjustMapper.querySecurityPage(req);
         PageInfo<SecurityInfoDto> pageInfo = new PageInfo<>(records);
-
+        records.forEach(record -> record.setDateExistsStr(CreditBondRemainTermUtil.resolveRemainTermText(record)));
         return new PageResult<>(records, pageInfo.getTotal(), req.getPageIndex(), req.getPageSize());
     }
 
@@ -299,6 +299,10 @@ public class SecurityPoolAdjustService {
             BeanUtils.copyProperties(master, currentMaster);
             // 将快照中的「可编辑业务字段」覆盖到主档详情上
             overlayEditableFieldsFromSnapshot(master, latestSnapshot);
+            if (req.getAdjustLogId() == null && "temporary".equals(master.getSecuritySource())) {
+                master.setMaturityDate(currentMaster.getMaturityDate());
+                master.setDateExistsStr(CreditBondRemainTermUtil.resolveRemainTermText(master));
+            }
             // 默认带出同发行人近 180 天内最新已审批通过调入业务的证券分析
             String latestAnalysis = securityPoolAdjustMapper.queryLatestAnalysisByIssuerWithinDays(
                     req.getSecurityCode(), SecurityPoolCheckRules.SIMPLE_INBOUND_HISTORY_DAYS);
@@ -2817,6 +2821,7 @@ public class SecurityPoolAdjustService {
         }
         // 1. 合并主档当前值与前端传入字段，作为本笔快照内容（不回写主档）
         SecurityInfoBo mergedSecurityInfo = buildMergedSecurityInfo(req.getSecurityCode(), req.getSecurityInfo(), shared.securityInfo);
+        mergedSecurityInfo.setDateExistsStr(CreditBondRemainTermUtil.resolveRemainTermText(mergedSecurityInfo));
         // 2. 主体与评级字段按本次校验后的结果原样落快照，不在下游再按证券类型挑字段
         mergedSecurityInfo.setIssuer(shared.securityInfo.getIssuer());
         mergedSecurityInfo.setIssuerCode(shared.securityInfo.getIssuerCode());

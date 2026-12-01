@@ -5,6 +5,11 @@ import com.znty.rrs.entity.bo.SecurityInfoBo;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.Period;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -12,10 +17,13 @@ import java.util.regex.Pattern;
 /**
  * 信用债剩余期限与期限档匹配工具
  *
- * 普通债和赎回期限取证券期限文本 {@code date_exists_str}，含权债还会比较以年为单位的回售期限
+ * 普通债和赎回期限取证券期限文本，临时代码按到期日重算，含权债还会比较以年为单位的回售期限
  * 主档的总天数字段 {@code date_exists} 保留在数据和快照中，年数计算以期限文本和回售年数为准
  */
 public final class CreditBondRemainTermUtil {
+
+    /** 计算临时证券剩余期限时使用的业务时区 */
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
 
     /** 每年月份数 */
     private static final BigDecimal MONTHS_PER_YEAR = new BigDecimal("12");
@@ -35,6 +43,53 @@ public final class CreditBondRemainTermUtil {
     }
 
     /**
+     * 按自然日计算剩余期限并生成证券期限文本
+     *
+     * @param asOfDate 计算基准日期
+     * @param maturityDate 到期日期
+     * @return 按年、月、天组成的文本，已到期或当天到期时返回 0天
+     */
+    public static String formatRemainTerm(LocalDate asOfDate, LocalDate maturityDate) {
+        if (!maturityDate.isAfter(asOfDate)) {
+            return "0天";
+        }
+        Period term = Period.between(asOfDate, maturityDate);
+        StringBuilder text = new StringBuilder();
+        if (term.getYears() > 0) {
+            text.append(term.getYears()).append("年");
+        }
+        if (term.getMonths() > 0) {
+            text.append(term.getMonths()).append("个月");
+        }
+        if (term.getDays() > 0) {
+            text.append(term.getDays()).append("天");
+        }
+        return text.toString();
+    }
+
+    /**
+     * 读取当前证券期限文本，临时代码按北京时间当天重新计算
+     *
+     * @param sec 证券数据
+     * @return 证券期限文本，临时代码没有有效到期日时返回 null
+     */
+    public static String resolveRemainTermText(SecurityInfoBo sec) {
+        if (!"temporary".equals(sec.getSecuritySource())) {
+            return sec.getDateExistsStr();
+        }
+        String maturityDate = sec.getMaturityDate();
+        if (maturityDate == null || maturityDate.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            LocalDate maturity = LocalDate.parse(maturityDate.trim(), DateTimeFormatter.BASIC_ISO_DATE);
+            return formatRemainTerm(LocalDate.now(BUSINESS_ZONE), maturity);
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    /**
      * 计算证券剩余期限年数，供 {@link #matchTermBucket} 匹配期限档
      *
      * 执行顺序：
@@ -49,20 +104,18 @@ public final class CreditBondRemainTermUtil {
         if (sec == null) {
             return null;
         }
+        BigDecimal maturityYears = parseRemainTermYears(resolveRemainTermText(sec));
         if (CreditBondSpecialInboundRule.isInright(sec)) {
             // 回售期限已是年数，行权期限缺失时取回购期限
             BigDecimal putYears = firstYears(sec.getDateInrightExists(), sec.getDateRepurchaseExists());
-            // 赎回按 date_exists_str 解析到期剩余期限
-            BigDecimal callYears = parseRemainTermYears(sec.getDateExistsStr());
-            if (putYears != null && callYears != null) {
-                return putYears.min(callYears);
+            if (putYears != null && maturityYears != null) {
+                return putYears.min(maturityYears);
             }
             if (putYears != null) {
                 return putYears;
             }
-            return callYears;
         }
-        return parseRemainTermYears(sec.getDateExistsStr());
+        return maturityYears;
     }
 
     /**

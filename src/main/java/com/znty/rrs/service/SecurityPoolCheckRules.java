@@ -1733,13 +1733,14 @@ class SecurityPoolCheckRules {
         SecurityInfoBo sec = shared.getSecurityInfo();
 
         // 1. 从 date_exists_str 解析证券期限并判断是否不超过 3 年
-        BigDecimal remainYears = CreditBondRemainTermUtil.parseRemainTermYears(sec.getDateExistsStr());
+        String termText = CreditBondRemainTermUtil.resolveRemainTermText(sec);
+        BigDecimal remainYears = CreditBondRemainTermUtil.parseRemainTermYears(termText);
         if (remainYears == null) {
             unmatchReasons.add("证券期限无法解析，date_exists_str 为空或格式不正确");
         } else if (remainYears.compareTo(new BigDecimal("3")) <= 0) {
-            matchReasons.add("证券期限为 " + sec.getDateExistsStr() + "，未超过 3 年");
+            matchReasons.add("证券期限为 " + termText + "，未超过 3 年");
         } else {
-            unmatchReasons.add("证券期限为 " + sec.getDateExistsStr() + "，超过 3 年");
+            unmatchReasons.add("证券期限为 " + termText + "，超过 3 年");
         }
 
         // 2. 排除永续债、私募债、ABS 债

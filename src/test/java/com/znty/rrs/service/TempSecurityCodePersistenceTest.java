@@ -34,6 +34,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Map;
@@ -69,6 +70,8 @@ import org.springframework.transaction.interceptor.TransactionInterceptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -159,6 +162,49 @@ public class TempSecurityCodePersistenceTest {
         proxy.setProxyTargetClass(true);
         proxy.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
         service = (TempSecurityCodeService) proxy.getProxy();
+    }
+
+    /** 新增只存到期日和摘牌日，发起时计算期限，历史详情仍读取快照 */
+    @Test
+    public void shouldCalculateTemporaryTermOnlyForNewApplicationAndKeepHistory() throws Exception {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+        LocalDate maturity = today.plusYears(2).plusDays(5);
+        ZoneId dbZone = ZoneId.systemDefault();
+        TempSecurityCodeReq req = addReq("TEMP-TERM.IB");
+        req.setTempIssueDate(Date.from(today.minusYears(1).atStartOfDay(dbZone).toInstant()));
+        req.setTempMaturityDate(Date.from(maturity.atStartOfDay(dbZone).toInstant()));
+        service.addTempSecurityCode(req);
+
+        String expectedDate = maturity.format(DateTimeFormatter.BASIC_ISO_DATE);
+        assertThat(jdbc.queryForMap("SELECT maturity_date, delist_date, date_exists_str FROM rrs_securityinfo WHERE wind_code = ?",
+                req.getTempSecurityCode())).containsEntry("maturity_date", expectedDate)
+                .containsEntry("delist_date", expectedDate).containsEntry("date_exists_str", null);
+
+        IpAdjustLogBo log = baseLog(req.getTempSecurityCode(), 100L);
+        adjustMapper.addAdjustLog(log);
+        AdjustSecuritySnapshotBo snapshot = new AdjustSecuritySnapshotBo();
+        snapshot.setAdjustLogId(log.getId());
+        snapshot.setWindCode(req.getTempSecurityCode());
+        snapshot.setSecurityType("mtn");
+        snapshot.setMaturityDate("20991231");
+        snapshot.setDateExistsStr("8年");
+        snapshot.setSubmitTime(new Date());
+        adjustMapper.addAdjustSecuritySnapshot(snapshot);
+
+        SecurityPoolAdjustService detailService = new SecurityPoolAdjustService();
+        SecurityPoolAdjustMapper detailMapper = mock(SecurityPoolAdjustMapper.class, delegatesTo(adjustMapper));
+        doReturn(null).when(detailMapper).queryLatestAnalysisByIssuerWithinDays(
+                req.getTempSecurityCode(), SecurityPoolCheckRules.SIMPLE_INBOUND_HISTORY_DAYS);
+        ReflectionTestUtils.setField(detailService, "securityPoolAdjustMapper", detailMapper);
+        ReflectionTestUtils.setField(detailService, "securityMarketService", markets);
+        SecurityPoolAdjustReq detailReq = new SecurityPoolAdjustReq();
+        detailReq.setSecurityCode(req.getTempSecurityCode());
+        assertThat(detailService.querySecurityDetail(detailReq).getDateExistsStr()).startsWith("2年");
+        assertThat(detailService.querySecurityDetail(detailReq).getMaturityDate()).isEqualTo(expectedDate);
+        assertThat(detailService.querySecurityMasterDetail(detailReq).getDateExistsStr()).isNull();
+        detailReq.setAdjustLogId(log.getId());
+        assertThat(detailService.querySecurityDetail(detailReq).getDateExistsStr()).isEqualTo("8年");
+        assertThat(detailService.querySecurityDetail(detailReq).getMaturityDate()).isEqualTo("20991231");
     }
 
     /** 新增临时代码时，债券标记默认按否处理，选是后写入占位主档 */

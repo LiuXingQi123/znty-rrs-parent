@@ -5,6 +5,9 @@ import com.znty.rrs.entity.bo.SecurityInfoBo;
 import org.junit.Test;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Collections;
 
@@ -14,6 +17,37 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 证券期限解析：date_exists_str 提供年、月、日，含权/回购剩余期限字段本身是年。
  */
 public class CreditBondRemainTermUtilTest {
+
+    @Test
+    public void shouldFormatRemainingCalendarYearsMonthsAndDays() {
+        LocalDate asOfDate = LocalDate.of(2026, 12, 1);
+        assertThat(CreditBondRemainTermUtil.formatRemainTerm(asOfDate, LocalDate.of(2029, 2, 6)))
+                .isEqualTo("2年2个月5天");
+        assertThat(CreditBondRemainTermUtil.formatRemainTerm(asOfDate, asOfDate.plusYears(2)))
+                .isEqualTo("2年");
+        assertThat(CreditBondRemainTermUtil.formatRemainTerm(asOfDate, asOfDate.plusDays(5)))
+                .isEqualTo("5天");
+        assertThat(CreditBondRemainTermUtil.formatRemainTerm(asOfDate, asOfDate)).isEqualTo("0天");
+        assertThat(CreditBondRemainTermUtil.formatRemainTerm(asOfDate, asOfDate.minusDays(1))).isEqualTo("0天");
+    }
+
+    @Test
+    public void temporarySecurityShouldIgnoreStoredTermAndUseCurrentMaturityDate() {
+        SecurityInfoBo sec = new SecurityInfoBo();
+        sec.setSecuritySource("temporary");
+        sec.setDateExistsStr("8年");
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+        sec.setMaturityDate(today.plusYears(2).plusDays(5).format(DateTimeFormatter.BASIC_ISO_DATE));
+        assertThat(CreditBondRemainTermUtil.resolveRemainTermText(sec)).startsWith("2年");
+        assertThat(CreditBondRemainTermUtil.resolveRemainTermYears(sec))
+                .isGreaterThan(new BigDecimal("2")).isLessThan(new BigDecimal("3"));
+        assertThat(sec.getDateExistsStr()).isEqualTo("8年");
+
+        sec.setMaturityDate("20260230");
+        assertThat(CreditBondRemainTermUtil.resolveRemainTermYears(sec)).isNull();
+        sec.setSecuritySource("official");
+        assertThat(CreditBondRemainTermUtil.resolveRemainTermText(sec)).isEqualTo("8年");
+    }
 
     @Test
     public void shouldReturnNullWhenDateExistsStrMissing() {
@@ -126,7 +160,10 @@ public class CreditBondRemainTermUtilTest {
         gt5.setBucketCode("GT_5");
         gt5.setMinTermYear(new BigDecimal("5"));
         gt5.setMinInclusive(0);
-        assertThat(CreditBondRemainTermUtil.matchTermBucket(new BigDecimal("0.5"), Arrays.asList(le1, gt5)))
+        LocalDate asOfDate = LocalDate.of(2026, 12, 1);
+        String term = CreditBondRemainTermUtil.formatRemainTerm(asOfDate, asOfDate.plusMonths(6));
+        BigDecimal remainYears = CreditBondRemainTermUtil.parseRemainTermYears(term);
+        assertThat(CreditBondRemainTermUtil.matchTermBucket(remainYears, Arrays.asList(le1, gt5)))
                 .isEqualTo("LE_1");
     }
 

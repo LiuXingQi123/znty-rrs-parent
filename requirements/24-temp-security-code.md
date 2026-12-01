@@ -72,6 +72,8 @@
 
 新增临时代码时，「资产支持证券」（`abs`）的占位主档写入 `abs_flag=1`，可在「禁投池调整 → ABS」中查询。其他类型（含「资产证券化」`abs_all`）的占位标识为空。
 
+新增时，表单填写的到期日同时以 `yyyyMMdd` 写入占位主档的 `maturity_date` 和 `delist_date`，不写 `date_exists_str`。发起证券池调库时以当前到期日动态计算剩余期限，不回写主档；取消发行仍按原规则改写摘牌日。
+
 新增弹窗提供是否担保、是否永续、是否次级、是否私募、是否含权、是否标准信用债，每次打开均默认「否」。新增接口接收六个可选字段，取值为 `0=否 / 1=是`，未传或传空按「否」处理。占位主档写入 `guarant_flag`、`yx_flag`、`cj_flag`、`inright_flag` 和 `std_credit_flag`；私募选「是」时 `issue_type` 写「私募」，选「否」时留空，沿用现有非私募识别规则。
 
 提交新增时，后端按主体代码单独查询一次 `ais_inv_analysis.v_inv_grade_result`，取 `ts` 最新记录的 `total_score`，写入占位主档的 `inner_issuer_rating`。无评分时写 `NULL`，仍可新增。
