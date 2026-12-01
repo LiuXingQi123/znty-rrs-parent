@@ -56,7 +56,7 @@
                , export_row.security_code
                , export_row.operationType
         FROM (
-            <!-- 普通证券当前状态：排除主体；含 ip_pool_status 中的 crmw 凭证跟债记录 -->
+            <!-- 普通证券当前状态：仅查询债券类（含 ip_pool_status 中的 crmw 凭证跟债记录） -->
             SELECT si.short_name AS securityShortName
                    , ips.security_code
                    , '' AS operationType
@@ -67,7 +67,7 @@
             WHERE ips.target_pool_id = #{poolId}
               AND ips.is_deleted = 0
               AND ips.audit_status = '20'
-              AND dst.category_type != 'company'
+              AND dst.category_type = 'bond'
               <if test="!includeExpired">
                   AND si.security_status != 'D'
                   AND (si.delist_date IS NULL OR si.delist_date >= DATE_FORMAT(CURDATE(), '%Y%m%d'))
@@ -106,7 +106,7 @@
               AND al.adjust_mode IN ('调入', '调出')
               AND al.audit_time > #{startTime}
               AND al.audit_time &lt;= #{endTime}
-              AND dst.category_type != 'company'
+              AND dst.category_type = 'bond'
               AND NOT (si.security_source = 'temporary' AND si.security_status = 'D')
             UNION ALL
             <!-- CRMW 增量：同一调库日志按凭证信息生成调入或删除记录，按主档排除失效临时代码 -->
