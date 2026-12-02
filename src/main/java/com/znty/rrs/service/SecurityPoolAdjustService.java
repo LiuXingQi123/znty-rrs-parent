@@ -86,6 +86,7 @@ import com.znty.rrs.entity.bo.RoleBo;
 import com.znty.rrs.entity.bo.UserBo;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -4577,10 +4578,11 @@ public class SecurityPoolAdjustService {
             fail = "重点观察名单已在库债券只能调出";
         }
         if ("所选权益人无内评分".equals(fail)) {
-            // ABS 的评级主体存在主档发行人字段，担保债存在快照担保人字段
-            String ratingCompanyCode = CreditBondSpecialInboundRule.isAbs(sec)
-                    ? sec.getIssuerCode() : sec.getGuarantorId();
-            return fail + "（入库评级主体：" + ratingCompanyCode + "）";
+            // ABS 的评级主体取主档发行人代码，有代码时才附在提醒中
+            String ratingCompanyCode = sec.getIssuerCode();
+            return StringUtils.hasText(ratingCompanyCode)
+                    ? fail + "（入库评级主体：" + ratingCompanyCode + "）"
+                    : "缺少入库评级主体代码，无法核实权益人内评";
         }
         return fail;
     }
@@ -4638,8 +4640,8 @@ public class SecurityPoolAdjustService {
             return;
         }
         // 2. 按精确调库日志定位获批担保人，读取最新内评
-        String context = "证券[" + sec.getWindCode() + "]当前池[" + targetPoolId
-                + "]入库日志[" + adjustLogId + "]";
+        String context = "证券[" + sec.getWindCode() + "]当前池[" + targetPoolId + "]"
+                + (adjustLogId == null ? "" : "入库日志[" + adjustLogId + "]");
         // 从精确调库快照恢复担保债选定的担保人，并读取最新内评
         refreshSnapshotRatingCompany(sec, adjustLogId, context);
     }

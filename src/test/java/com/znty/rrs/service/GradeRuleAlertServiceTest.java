@@ -202,6 +202,24 @@ public class GradeRuleAlertServiceTest {
         verify(securityMapper, never()).querySecuritySnapshotDetailByAdjustLogId(anyLong(), anyString());
     }
 
+    /** 评级主体代码缺失时，定时任务直接生成并保存业务提示 */
+    @Test
+    public void taskShouldStoreBusinessReasonWhenAbsRatingCompanyIsMissing() {
+        master.setInnerIssuerRating(null);
+        for (String companyCode : Arrays.asList(null, "", " ")) {
+            master.setIssuerCode(companyCode);
+            assertThat(securityService.evaluateGradedInboundForPool("TEST_ABS.SH", 2L, 101L))
+                    .isEqualTo("缺少入库评级主体代码，无法核实权益人内评");
+        }
+        when(alertMapper.queryGradedBondInPoolList()).thenReturn(Collections.singletonList(scan(2L, 101L)));
+
+        alertService.execute();
+
+        ArgumentCaptor<IpGradeRuleAlertBo> captor = ArgumentCaptor.forClass(IpGradeRuleAlertBo.class);
+        verify(alertMapper).addAlert(captor.capture());
+        assertThat(captor.getValue().getFailReason()).isEqualTo("缺少入库评级主体代码，无法核实权益人内评");
+    }
+
     /** ABS 不再依赖来源日志与入库快照，历史缺失也不会中止整轮扫描 */
     @Test
     public void absShouldNotNeedEntryLogOrSnapshot() {
@@ -246,8 +264,8 @@ public class GradeRuleAlertServiceTest {
         master.setAbsFlag(0);
         master.setGuarantFlag(1);
         assertThatThrownBy(() -> securityService.evaluateGradedInboundForPool("TEST_ABS.SH", 2L, null))
-                .isInstanceOf(BizException.class).hasMessageContaining("TEST_ABS.SH")
-                .hasMessageContaining("当前池[2]").hasMessageContaining("缺少来源入库日志");
+                .isInstanceOf(BizException.class)
+                .hasMessage("证券[TEST_ABS.SH]当前池[2]缺少来源入库日志，无法确定评级主体");
     }
 
     /** 担保债缺少精确入库快照时不读取其他调库记录代替 */

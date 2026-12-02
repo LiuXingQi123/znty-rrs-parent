@@ -166,12 +166,17 @@ public class CrmwRuleAlertTaskServiceTest {
     /** 最新内评为空或未知档位时明确失败，不能当成低评级或回退旧评分 */
     @Test
     public void shouldRejectMissingAndUnknownRatings() {
-        for (String rating : Arrays.asList(null, "", "UNKNOWN")) {
+        for (String rating : Arrays.asList(null, "", " ")) {
             candidate.setInnerIssuerRating(rating);
             ScheduledTaskResult result = service.execute();
             assertThat(result.isSuccess()).isFalse();
-            assertThat(result.getMessage()).contains("CREATOR", "最新内评");
+            assertThat(result.getMessage()).contains("主体[CREATOR]缺少最新内评").doesNotContain("null");
+            assertThat(result.getDetailLog()).contains("主体[CREATOR]缺少最新内评");
         }
+        candidate.setInnerIssuerRating("UNKNOWN");
+        ScheduledTaskResult result = service.execute();
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getMessage()).contains("主体[CREATOR]最新内评档位未配置或未启用：UNKNOWN");
         verify(mapper, never()).addAlert(any());
         verify(mapper, never()).queryStaleOpenAlertList(anyString());
     }

@@ -223,10 +223,12 @@ public class CrmwRuleAlertTaskService implements RrsScheduledTask {
                     || row.getIssuerCode().contains(",")) {
                 throw new BizException(context + "凭证主档或唯一创设方/保护方代码缺失或不正确");
             }
-            Integer ratingSort = ratingSorts.get(row.getInnerIssuerRating());
+            String ratingCode = row.getInnerIssuerRating();
+            Integer ratingSort = ratingSorts.get(ratingCode);
             if (ratingSort == null) {
-                throw new BizException(context + "主体[" + row.getIssuerCode()
-                        + "]最新内评为空或未配置有效档位：" + row.getInnerIssuerRating());
+                String reason = StringUtils.hasText(ratingCode)
+                        ? "最新内评档位未配置或未启用：" + ratingCode : "缺少最新内评";
+                throw new BizException(context + "主体[" + row.getIssuerCode() + "]" + reason);
             }
             List<String> reasons = new ArrayList<>();
             if (ratingSort > thresholdSort) {
