@@ -16,6 +16,7 @@ import com.znty.rrs.entity.bo.SysScheduledTaskBo;
 import com.znty.rrs.entity.bo.IpAdjustLogBo;
 import com.znty.rrs.entity.securitypooladjust.AdjustCheckDto;
 import com.znty.rrs.entity.securitypooladjust.AdjustCheckReq;
+import com.znty.rrs.service.BatchSecurityCheckService.ScheduledInboundCheck;
 import org.springframework.beans.BeanUtils;
 import org.springframework.transaction.annotation.Isolation;
 import com.znty.rrs.exception.BizException;
@@ -54,8 +55,8 @@ import java.util.stream.Collectors;
  * 执行顺序：
  * 1. 合并扩展参数、关系配置和已有主体所在池的映射
  * 2. 查询尚未在目标池生效且符合到期日和证券类型要求的旗下债券
- * 3. 共用手工批量规则校验候选债券及配套出入池
- * 4. 整组通过后由系统直接写入生效的出入池记录及担保债入库快照
+ * 3. 按 Wind ISIN 补齐同券代码，逐个校验各市场代码及其配套项
+ * 4. 单个代码及配套项通过后，由系统直接写入池状态、调库日志及担保债快照
  * 5. 返回映射、实际入池和未处理数量
  */
 @Slf4j
@@ -110,7 +111,7 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
                     + "CRMW 说明：CRMW 证券跟随主体进入普通目标池时写 ip_pool_status，不写 CRMW 组合状态表\n"
                     + "准入规则：与手工批量校验共用禁止库、调入限制、市场、容量、评级及其他单券规则\n"
                     + "Excel 主体调入生效后优先补债，保留池关系和在途校验\n"
-                    + "配套调整：联动调入、互斥及反向限制池调出与主券同组，整组通过后系统自动调整并直接生效\n"
+                    + "同券按市场代码独立校验，每条代码及自身的联动调入、互斥和反向限制池调出一起生效\n"
                     + "参数格式错误时，本轮任务失败";
 
     /** 自动调库查询 Mapper */
@@ -226,12 +227,13 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
      * 按主体所在池到债券写入池的映射处理待入池债券
      *
      * 执行顺序：
-     * 1. 合并补债参数、任务绑定和已有主体池映射
-     * 2. 读取投资池、池关系和本轮批次信息
+     * 1. 读取到期门槛并合并池映射，无映射时返回空汇总
+     * 2. 读取投资池和生效的 Excel 主体决定，计算本轮摘牌日门槛
      * 3. 校验每组映射的目标池并查询候选债券
-     * 4. 将各映射的候选合并后，按共用规则批量校验
-     * 5. 记录失败组的券码、池和具体原因
-     * 6. 同一事务保存通过组的出入池明细并汇总结果
+     * 4. 把 Excel 主体跟随请求排在普通请求之前
+     * 5. 批量展开并独立校验各市场代码及其配套项
+     * 6. 记录跳过或失败原因，写入通过的出入池明细并核对本轮重复候选
+     * 7. 按池映射汇总扫描、实际入池和未处理数量
      *
      * @param taskName 任务展示名称
      * @param paramJson 已读取的扩展参数
@@ -239,10 +241,8 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
      * @return 本轮入池汇总
      */
     private AutoInSummary doAutoInCompanyNewBond(String taskName, String paramJson, TaskDetailLog detail) {
-        // 记录原始扩展参数，便于核对本轮使用的配置
+        // 1. 记录本轮参数，再核对摘牌日门槛和扫描范围
         infoDetail(detail, "扩展参数 param_json=" + (paramJson == null ? "" : paramJson));
-        // 1. 合并补债参数、任务绑定和已有主体池映射
-        // 逐轮读取并校验入池到期门槛
         JsonNode params = parseParamObject(paramJson, TASK_CODE);
         JsonNode minDays = params.get("minDaysToMaturity");
         int minDaysToMaturity = 0;
@@ -257,12 +257,12 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
         if (pairList.isEmpty()) {
             return new AutoInSummary();
         }
-        // 写 INFO 级过程日志并同步控制台
+        // 记录最终扫描的映射数，方便核对参数和关系配置
         infoDetail(detail, "扫描范围：有效主体池到债券目标池的映射 " + pairList.size() + " 组");
-        // 写 INFO 级过程日志并同步控制台
+        // 记录本轮适用的证券范围和摘牌日门槛
         infoDetail(detail, "扫描条件：普通债或 CRMW，未退市、排除 ABS，且尚未在债券目标池"
                 + "；普通主体依据要求距到期至少 " + minDaysToMaturity + " 天，Excel 主体依据跳过该门槛");
-        // 2. 读取投资池、池关系和本轮批次信息
+        // 2. 读取投资池，供候选校验和日志使用
         Map<Long, InvestmentPoolBo> poolMap = buildPoolMap();
         ScheduledAdjustBatchNoContext batchNoContext = new ScheduledAdjustBatchNoContext();
         AutoInSummary summary = new AutoInSummary();
@@ -322,7 +322,7 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
             }
         }
 
-        // Excel 决定先校验、先落库，使普通候选看到其联动产生的池状态
+        // 4. Excel 主体决定先校验和落库，普通候选使用其调整后的池状态
         candidates.sort(Comparator.comparing(candidate -> !candidate.bond.isExcelCompanyAdjustment()));
         for (InboundCandidate candidate : candidates) {
             ScheduledAdjustCandidateDto bond = candidate.bond;
@@ -341,28 +341,34 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
             }
         }
 
-        // 4. 全部映射共用一批校验数据，与手工批量调入执行同一套规则
-        List<AdjustCheckDto> results = requests.isEmpty() ? Collections.emptyList()
+        // 5. 全部映射共用一批数据，按实际市场代码独立校验
+        List<ScheduledInboundCheck> results = requests.isEmpty() ? Collections.emptyList()
                 : batchSecurityCheckService.checkCompanyFollowBatch(requests, maturityCutoff, excelCompanyRequests);
+        // 6. 逐码处理校验结果，并记下本轮真正写入了哪些代码和目标池
         Map<Long, Set<String>> appliedInbounds = new HashMap<>();
-        int resultIndex = 0;
-        for (InboundCandidate candidate : candidates) {
+        for (ScheduledInboundCheck checked : results) {
+            InboundCandidate candidate = candidates.get(checked.sourceIndex);
             InboundMapping mapping = candidate.mapping;
-            ScheduledAdjustCandidateDto bond = candidate.bond;
-            AdjustCheckDto result = results.get(resultIndex++);
+            AdjustCheckDto result = checked.result;
+            if (result == null) {
+                // 退市或到期的关联券只记提示，不计入未处理
+                warnDetail(detail, "同券关联证券[" + checked.securityCode + "]在投资池["
+                        + mapping.targetPool.getPoolName() + "]已退市或到期，本次跳过");
+                continue;
+            }
             List<AdjustCheckDto.CheckResultItem> items = result.getItems();
             if (items.isEmpty()) {
-                // 已由本轮配套调整实际入池的候选无需重复处理
+                // 空明细只有在本轮已实际写入同一目标池时才算已处理
                 if (!appliedInbounds.getOrDefault(mapping.targetPool.getId(), Collections.emptySet())
-                        .contains(bond.getSecurityCode())) {
+                        .contains(checked.securityCode)) {
                     mapping.skippedCount++;
-                    // 记录业务上未处理的债券或映射，不把可预期情况写成任务异常
-                    skipDetail(detail, "证券【" + bond.getSecurityCode() + "】池【" + mapping.targetPool.getPoolName()
+                    // 记录目标池尚无可执行调入项的实际代码
+                    skipDetail(detail, "证券【" + checked.securityCode + "】池【" + mapping.targetPool.getPoolName()
                             + "】：无可执行的调入项，本轮未写入目标池");
                 }
                 continue;
             }
-            // 5. 整组失败则跳过该候选，已在目标池的原因无需重复记录
+            // 当前代码或配套项失败时，记录这一组的原因后继续处理下一条代码
             if (items.stream().anyMatch(item -> !item.isCanAdjust())) {
                 mapping.skippedCount++;
                 for (AdjustCheckDto.CheckResultItem item : items) {
@@ -388,14 +394,16 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
                             "证券【" + item.getSecurityCode() + "】池【" + item.getPoolName() + "】：" + warning));
                 }
             }
-            // 6. 按同一批次保存本组调库日志、担保债入库快照和池状态
-            mapping.inboundCount += applyInboundGroup(bond, result, mapping, taskName, batchNoContext, appliedInbounds);
+            // 保存当前代码的池状态、调库日志和担保债快照，确认实际写入数量
+            mapping.inboundCount += applyInboundGroup(candidate.bond, checked.securityCode, result, mapping,
+                    taskName, batchNoContext, appliedInbounds);
         }
+        // 7. 按来源池和目标池汇总候选及处理结果
         for (InboundMapping mapping : mappings) {
             summary.addMapping(mapping.sourcePoolId, mapping.sourcePool == null ? null : mapping.sourcePool.getPoolName(),
                     mapping.targetPool.getId(), mapping.targetPool.getPoolName(), mapping.candidateCount,
                     mapping.inboundCount, mapping.skippedCount);
-            // 写 INFO 级过程日志并同步控制台
+            // 记录本组映射实际入池和未处理的数量
             infoDetail(detail, "处理结果：主体所在池【" + mapping.sourcePoolId + "】→债券池【"
                     + mapping.targetPool.getPoolName() + "】实际入池 " + mapping.inboundCount + " 条，未处理 "
                     + mapping.skippedCount + " 条");
@@ -404,15 +412,16 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
     }
 
     /**
-     * 将通过校验的一组调入和配套调出写入同一事务
+     * 将同一市场代码通过校验的调入和配套项写入本轮事务
      *
      * 执行顺序：
      * 1. 生成主体跟随调整原因，按候选来源补上 Excel 跟随标识和触发主体
-     * 2. 为本组调入和配套调出取得共用批次号
+     * 2. 按实际市场代码和主目标池取得本组共用的调入批次号
      * 3. 逐项写入调库日志并应用池状态，担保债调入先保存快照再落池
      * 4. 返回本组实际调入数量
      *
      * @param bond 触发补债候选
+     * @param securityCode 本组实际调库的市场代码
      * @param result 已校验的调库项及本次使用的证券资料
      * @param mapping 触发本次入池的主体池至目标池映射
      * @param taskName 任务展示名称
@@ -420,7 +429,7 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
      * @param appliedInbounds 按目标池记录本轮已实际写入且仍在池的证券
      * @return 实际新增的入池状态数量
      */
-    private int applyInboundGroup(ScheduledAdjustCandidateDto bond, AdjustCheckDto result,
+    private int applyInboundGroup(ScheduledAdjustCandidateDto bond, String securityCode, AdjustCheckDto result,
                                   InboundMapping mapping, String taskName, ScheduledAdjustBatchNoContext batchContext,
                                   Map<Long, Set<String>> appliedInbounds) {
         // 1. 生成主体跟随调整原因，按候选来源补上 Excel 跟随标识和触发主体
@@ -433,8 +442,8 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
         if (bond.getTriggerCompanyCode() != null) {
             reason = ScheduledAdjustLogHelper.appendDetails(reason, "联动触发主体：" + bond.getTriggerCompanyCode());
         }
-        // 2. 为本组调入和配套调出取得共用批次号
-        String batchNo = batchContext.resolveBondBatchNo(bond.getSecurityCode(), mapping.targetPool.getId(),
+        // 2. 同一代码的调入和配套项共用一个批次号
+        String batchNo = batchContext.resolveBondBatchNo(securityCode, mapping.targetPool.getId(),
                 AdjustMode.IN.getCode());
         int count = 0;
         SecurityInfoBo checkedSecurity = result.getCheckedSecurityInfo();

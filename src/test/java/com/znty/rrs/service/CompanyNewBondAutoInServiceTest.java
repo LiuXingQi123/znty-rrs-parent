@@ -12,6 +12,7 @@ import com.znty.rrs.entity.bo.SysScheduledTaskBo;
 import com.znty.rrs.entity.securitypooladjust.AdjustCheckDto;
 import com.znty.rrs.exception.BizException;
 import com.znty.rrs.mapper.AutoAdjustMapper;
+import com.znty.rrs.service.BatchSecurityCheckService.ScheduledInboundCheck;
 import com.znty.rrs.mapper.ExcelPoolExclusionMapper;
 import com.znty.rrs.mapper.InvestmentPoolMapper;
 import com.znty.rrs.mapper.ScheduledTaskMapper;
@@ -139,7 +140,8 @@ public class CompanyNewBondAutoInServiceTest {
         checkedSecurity.setInnerGuarantorRating("2+");
         inboundResult.setCheckedSecurityInfo(checkedSecurity);
         when(checks.checkCompanyFollowBatch(anyList(), eq("20261119"), any()))
-                .thenReturn(Arrays.asList(inboundResult, checkResult(existing)));
+                .thenReturn(Arrays.asList(new ScheduledInboundCheck(0, "BOND001.IB", inboundResult),
+                        scheduledCheck(1, "BOND002.IB", existing)));
         when(securityPoolAdjustMapper.addAdjustLog(any(IpAdjustLogBo.class))).thenAnswer(invocation -> {
             IpAdjustLogBo log = (IpAdjustLogBo) invocation.getArguments()[0];
             log.setId(9001L);
@@ -230,7 +232,7 @@ public class CompanyNewBondAutoInServiceTest {
         blocked.setCanAdjust(false);
         blocked.setFailReasons(Arrays.asList("证券已在目标投资池中", "证券当前在调入限制池中"));
         when(checks.checkCompanyFollowBatch(anyList(), eq("20261118"), any()))
-                .thenReturn(Arrays.asList(checkResult(inbound), checkResult(blocked)));
+                .thenReturn(Arrays.asList(scheduledCheck(0, "BOND001.IB", inbound), scheduledCheck(1, "BOND002.IB", blocked)));
         when(mapper.queryCompanyNewBondForAutoIn(eq(17L), eq(17L), any(CompanyBondTypeScopeBo.class)))
                 .thenReturn(Collections.singletonList(samePoolBond));
         when(mapper.queryCompanyNewBondForAutoIn(eq(15L), eq(17L), any(CompanyBondTypeScopeBo.class)))
@@ -309,12 +311,11 @@ public class CompanyNewBondAutoInServiceTest {
         when(mapper.queryCompanyNewBondForAutoIn(eq(16L), eq(16L), any(CompanyBondTypeScopeBo.class)))
                 .thenReturn(Collections.singletonList(related));
         when(checks.checkCompanyFollowBatch(anyList(), eq("20261118"), any())).thenReturn(Arrays.asList(
-                checkResult(checkedItem("128103.SZ", 17L, "黑名单质押库", "调入"),
-                        checkedItem("198103.SH", 17L, "黑名单质押库", "调入")),
-                checkResult(),
-                checkResult(checkedItem("128103.SZ", 23L, "重点观察名单", "调入"),
+                scheduledCheck(0, "128103.SZ", checkedItem("128103.SZ", 17L, "黑名单质押库", "调入"),
+                        checkedItem("128103.SZ", 23L, "重点观察名单", "调入")),
+                scheduledCheck(1, "198103.SH", checkedItem("198103.SH", 17L, "黑名单质押库", "调入"),
                         checkedItem("198103.SH", 23L, "重点观察名单", "调入")),
-                checkResult(), checkResult()));
+                scheduledCheck(2, "128103.SZ"), scheduledCheck(3, "198103.SH"), scheduledCheck(4, "198103.SH")));
         when(adjustMapper.addAdjustLog(any())).thenReturn(1);
         when(adjustMapper.addPoolStatus(any())).thenReturn(1);
 
@@ -323,10 +324,68 @@ public class CompanyNewBondAutoInServiceTest {
         assertThat(result.isSuccess()).isTrue();
         assertThat(result.getAffectedCount()).isEqualTo(4);
         assertThat(result.getMessage()).contains("扫描候选债券 5 条，实际入池 4 条，未处理 1 条",
-                "债券池黑名单质押库（17）：扫描 2 条，入池 2 条，未处理 0 条",
-                "债券池重点观察名单（23）：扫描 2 条，入池 2 条，未处理 0 条");
+                "债券池黑名单质押库（17）：扫描 2 条，入池 4 条，未处理 0 条",
+                "债券池重点观察名单（23）：扫描 2 条，入池 0 条，未处理 0 条");
         assertThat(result.getDetailLog()).contains("证券【198103.SH】池【观察池】：无可执行的调入项，本轮未写入目标池");
         verify(adjustMapper, times(4)).addPoolStatus(any(IpAdjustLogBo.class));
+    }
+
+    /**
+     * 验证三个同券市场代码各写入一次，并分别生成批次号
+     */
+    @Test
+    public void executeShouldWriteThreeMarketCodesOnce() {
+        // 1. 准备目标池 17 和同一主体的三个跨市场候选
+        AutoAdjustMapper mapper = mock(AutoAdjustMapper.class);
+        SecurityPoolAdjustMapper adjustMapper = mock(SecurityPoolAdjustMapper.class);
+        InvestmentPoolMapper poolMapper = mock(InvestmentPoolMapper.class);
+        ScheduledTaskMapper taskMapper = mock(ScheduledTaskMapper.class);
+        BatchSecurityCheckService checks = mock(BatchSecurityCheckService.class);
+        CompanyNewBondAutoInService service = new CompanyNewBondAutoInService();
+        ReflectionTestUtils.setField(service, "autoAdjustMapper", mapper);
+        ReflectionTestUtils.setField(service, "securityPoolAdjustMapper", adjustMapper);
+        ReflectionTestUtils.setField(service, "investmentPoolMapper", poolMapper);
+        ReflectionTestUtils.setField(service, "scheduledTaskMapper", taskMapper);
+        ReflectionTestUtils.setField(service, "batchSecurityCheckService", checks);
+        AutoAdjustTestSupport.bindExcelExclusion(service);
+        AutoAdjustTestSupport.bindPoolScope(service, mapper);
+        when(mapper.queryDatabaseDate()).thenReturn(LocalDate.of(2026, 11, 18));
+
+        SysScheduledTaskBo config = new SysScheduledTaskBo();
+        config.setParamJson("{\"poolIds\":[17]}");
+        when(taskMapper.queryTaskByCode(CompanyNewBondAutoInService.TASK_CODE)).thenReturn(config);
+        InvestmentPoolBo pool = new InvestmentPoolBo();
+        pool.setId(17L);
+        pool.setPoolName("黑名单质押库");
+        pool.setStatus("enabled");
+        when(poolMapper.queryPoolList()).thenReturn(Collections.singletonList(pool));
+        String[] codes = {"128103.SZ", "198103.SH", "XYB003.IB"};
+        List<ScheduledAdjustCandidateDto> candidates = new ArrayList<>();
+        List<ScheduledInboundCheck> results = new ArrayList<>();
+        for (String code : codes) {
+            ScheduledAdjustCandidateDto bond = new ScheduledAdjustCandidateDto();
+            bond.setSecurityCode(code);
+            bond.setIssuerCode("C10003");
+            candidates.add(bond);
+            // 模拟每个市场代码通过独立校验，并保留它自己的来源位置
+            results.add(scheduledCheck(results.size(), code, checkedItem(code, 17L, pool.getPoolName(), "调入")));
+        }
+        when(mapper.queryCompanyNewBondForAutoIn(eq(17L), eq(17L), any(CompanyBondTypeScopeBo.class)))
+                .thenReturn(candidates);
+        when(checks.checkCompanyFollowBatch(anyList(), eq("20261118"), any())).thenReturn(results);
+        when(adjustMapper.addAdjustLog(any())).thenReturn(1);
+        when(adjustMapper.addPoolStatus(any())).thenReturn(1);
+
+        // 2. 执行真实的任务落库编排，数据库写入由 Mapper 模拟
+        ScheduledTaskResult result = service.execute();
+
+        // 3. 核对池状态写入和批次号，避免只检查任务汇总
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(result.getMessage()).contains("扫描候选债券 3 条，实际入池 3 条，未处理 0 条");
+        ArgumentCaptor<IpAdjustLogBo> writes = ArgumentCaptor.forClass(IpAdjustLogBo.class);
+        verify(adjustMapper, times(3)).addPoolStatus(writes.capture());
+        assertThat(writes.getAllValues()).extracting(IpAdjustLogBo::getSecurityCode).containsExactly(codes);
+        assertThat(writes.getAllValues()).extracting(IpAdjustLogBo::getAdjustBatchNo).doesNotHaveDuplicates();
     }
 
     /** 拒绝负数和小数到期门槛 */
@@ -452,8 +511,8 @@ public class CompanyNewBondAutoInServiceTest {
         BatchSecurityCheckService checks = mock(BatchSecurityCheckService.class);
         ReflectionTestUtils.setField(service, "batchSecurityCheckService", checks);
         when(checks.checkCompanyFollowBatch(anyList(), eq("20261118"), any())).thenReturn(Arrays.asList(
-                checkResult(checkedItem("B1", 15L, "债券禁止库", "调入")),
-                checkResult(checkedItem("B2", 15L, "债券禁止库", "调入"))));
+                scheduledCheck(0, "B1", checkedItem("B1", 15L, "债券禁止库", "调入")),
+                scheduledCheck(1, "B2", checkedItem("B2", 15L, "债券禁止库", "调入"))));
         when(securityPoolAdjustMapper.addPoolStatus(any(IpAdjustLogBo.class))).thenReturn(0).thenReturn(1);
 
         ScheduledTaskResult result = service.execute();
@@ -474,6 +533,19 @@ public class CompanyNewBondAutoInServiceTest {
         item.setAdjustMode(mode);
         item.setCanAdjust(true);
         return item;
+    }
+
+    /**
+     * 将实际市场代码的校验明细归到触发它的候选
+     *
+     * @param index 来源候选在请求中的位置
+     * @param code 实际证券代码
+     * @param items 当前代码及其配套校验项，可为空
+     * @return 自动补债用的单券校验结果
+     */
+    private ScheduledInboundCheck scheduledCheck(int index, String code, AdjustCheckDto.CheckResultItem... items) {
+        // 用批量校验的明细结构封装当前代码，任务可按来源位置回填
+        return new ScheduledInboundCheck(index, code, checkResult(items));
     }
 
     /** 将调库项封装为同一主券的批量校验结果 */

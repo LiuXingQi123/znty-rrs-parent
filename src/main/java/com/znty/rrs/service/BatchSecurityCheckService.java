@@ -98,76 +98,30 @@ public class BatchSecurityCheckService {
      * 批量页面沿用单券规则校验本批调库项
      *
      * 执行顺序：
-     * 1. 按批量页面口径合并同券主项，再复用证券调库校验
+     * 1. 请求为空时返回空列表
+     * 2. 检查必填项并读取整批共用的校验资料
+     * 3. 确定同券主项，检查 ABS 主体选择是否冲突
+     * 4. 按请求顺序校验，已合并的请求保留空明细
      *
      * @param requests 本批调库请求
      * @return 按原请求顺序返回校验结果，被合并的请求用空明细占位
      */
     List<AdjustCheckDto> checkSecurityBatch(List<AdjustCheckReq> requests) {
-        // 由同券主项展开各市场代码，并保留原请求的结果位置
-        return checkSecurityBatch(requests, null, Collections.emptySet(), true);
-    }
-
-    /**
-     * 校验本轮自动补债请求
-     *
-     * 执行顺序：
-     * 1. 按本轮摘牌日截止日期逐条校验，并区分是否跟随 Excel 主体决定
-     *
-     * @param requests 同轮待处理的调库请求
-     * @param maturityCutoff 本轮初筛使用的摘牌日截止日期
-     * @param excelCompanyRequests 随已生效 Excel 主体决定处理的请求
-     * @return 按原请求顺序返回的校验结果，包含通过项和失败项
-     */
-    List<AdjustCheckDto> checkCompanyFollowBatch(List<AdjustCheckReq> requests, String maturityCutoff,
-                                                Set<AdjustCheckReq> excelCompanyRequests) {
-        // 自动补债按原请求逐条校验，累计本轮预计容量
-        return checkSecurityBatch(requests, maturityCutoff, excelCompanyRequests, false);
-    }
-
-    /**
-     * 校验本批证券调库请求并保留逐券结果
-     *
-     * 批量页面按下标将返回结果和原请求配对，已合并的请求用空明细占位
-     *
-     * 执行顺序：
-     * 1. 请求为空时直接返回，逐条检查证券代码和调库项是否齐全
-     * 2. 批量读取本次校验所需的证券、投资池及在池和在途状态
-     * 3. 识别同一 ABS 的主体冲突，批量页面同时确定同券主项和组内冲突
-     * 4. 按顺序校验各请求并写入已发现的冲突，自动补债记录单项异常并为通过的组预留容量
-     *
-     * @param requests 本批调库请求
-     * @param maturityCutoff 自动补债的摘牌日截止日期，批量页面传 null
-     * @param excelCompanyRequests 随已生效 Excel 主体决定处理的请求
-     * @param mergeRelatedSelections 是否合并批量页面中同时勾选的同券代码
-     * @return 与请求顺序对应的校验结果，被合并的请求返回空明细，请求列表为空时返回空列表
-     */
-    private List<AdjustCheckDto> checkSecurityBatch(List<AdjustCheckReq> requests, String maturityCutoff,
-                                                    Set<AdjustCheckReq> excelCompanyRequests,
-                                                    boolean mergeRelatedSelections) {
-        boolean scheduled = maturityCutoff != null;
-        // 1. 检查本批请求的证券代码和调库项
+        // 1. 没有请求时直接返回空结果
         if (requests.isEmpty()) {
             return Collections.emptyList();
         }
-        for (AdjustCheckReq request : requests) {
-            if (request.getSecurityCode() == null || request.getSecurityCode().isEmpty()) {
-                throw new BizException("证券代码不能为空");
-            }
-            if (request.getItems() == null || request.getItems().isEmpty()) {
-                throw new BizException("调库项不能为空");
-            }
-        }
-        // 2. 批量读取本次校验共用的数据
-        BatchSecurityCheckData data = loadBatchCheckData(requests, maturityCutoff, false, false);
-        // 3. 检查本批 ABS 主体冲突，并确认批量页面的同券主项和主体选择
+        // 2. 先确认每条请求都有证券代码和调整项
+        validateBatchRequests(requests);
+        // 一次读取本批共用的主档、池状态和在途资料
+        BatchSecurityCheckData data = loadBatchCheckData(requests, null, false, false);
+        // 3. 找出同一个 ABS 在不同请求中选择了不同主体的情况
         Set<String> conflictingAbsCodes = findConflictingAbsCodes(requests, data);
-        // 批量页面用已加载的同券关系选主项，自动补债按原请求逐条校验
-        Map<Integer, Integer> mergedSelections = mergeRelatedSelections
-                ? findMergedRelatedSelections(requests, data) : Collections.emptyMap();
+        // 在同一目标池和方向下确定同券主项
+        Map<Integer, Integer> mergedSelections = findMergedRelatedSelections(requests, data);
         // 比较本组已勾选的主体，避免由主项的选择覆盖其他行
         Map<Integer, String> relatedSelectionFailures = findRelatedSelectionFailures(requests, mergedSelections);
-        // 4. 按原请求顺序生成校验结果
+        // 4. 按原请求顺序生成校验结果并回填冲突原因
         List<AdjustCheckDto> results = new ArrayList<>(requests.size());
         for (int index = 0; index < requests.size(); index++) {
             if (mergedSelections.containsKey(index)) {
@@ -178,24 +132,7 @@ public class BatchSecurityCheckService {
                 continue;
             }
             AdjustCheckReq request = requests.get(index);
-            // 区分普通单券校验和跟随 Excel 主体决定的校验
-            boolean excelCompany = excelCompanyRequests.contains(request);
-            AdjustCheckDto result;
-            try {
-                result = excelCompany ? securityPoolCheckRules.checkExcelCompanyFollowItem(request, data)
-                        : securityPoolCheckRules.checkBatchItem(request, false, data);
-            } catch (BizException e) {
-                if (!scheduled) {
-                    throw e;
-                }
-                // 自动补债记录当前请求失败，继续校验后面的请求
-                AdjustCheckDto.CheckResultItem failure = new AdjustCheckDto.CheckResultItem();
-                failure.setSecurityCode(request.getSecurityCode());
-                failure.setTargetPoolId(request.getItems().get(0).getTargetPoolId());
-                failure.setFailReasons(Collections.singletonList(e.getMessage()));
-                result = new AdjustCheckDto();
-                result.setItems(Collections.singletonList(failure));
-            }
+            AdjustCheckDto result = securityPoolCheckRules.checkBatchItem(request, false, data);
             // 将同码 ABS 的主体冲突和同券组的选择冲突写入各条校验明细
             if (conflictingAbsCodes.contains(request.getSecurityCode())) {
                 String failure = "同一 ABS[" + request.getSecurityCode()
@@ -206,13 +143,163 @@ public class BatchSecurityCheckService {
             if (relatedSelectionFailure != null) {
                 result.getItems().forEach(item -> absIdentityService.applyCheckFailure(item, relatedSelectionFailure));
             }
-            if (scheduled) {
-                // 复核自动补债条件，只为通过的组更新本轮预计容量
-                prepareScheduledInbound(result, data, excelCompany);
-            }
             results.add(result);
         }
         return results;
+    }
+
+    /**
+     * 按市场代码独立校验本轮自动补债
+     *
+     * 执行顺序：
+     * 1. 无候选时返回空列表，其余情况批量读取直接候选及同券代码的资料
+     * 2. 按目标池登记直接候选，确保它们保留各自的主体池依据
+     * 3. 按来源优先级逐码校验，仅通过同券关系发现的代码沿用首次发现它的来源
+     *
+     * @param requests 已按 Excel 主体依据优先排列的直接候选
+     * @param maturityCutoff 本轮初筛使用的摘牌日截止日期
+     * @param excelCompanyRequests 随已生效 Excel 主体决定处理的请求
+     * @return 按校验顺序排列的实际代码和对应的候选位置
+     */
+    List<ScheduledInboundCheck> checkCompanyFollowBatch(List<AdjustCheckReq> requests, String maturityCutoff,
+                                                        Set<AdjustCheckReq> excelCompanyRequests) {
+        // 1. 无候选时直接结束，其余情况先检查请求是否齐全
+        if (requests.isEmpty()) {
+            return Collections.emptyList();
+        }
+        // 检查证券代码和调整项，避免读取无效请求
+        validateBatchRequests(requests);
+        // 一次加载所有待校验市场代码的资料
+        BatchSecurityCheckData data = loadBatchCheckData(requests, maturityCutoff, false, false);
+        // 2. 先登记同池的直接候选，后面展开同券时保留它们自己的依据
+        Map<Long, Set<String>> discoveredByPool = new HashMap<>();
+        for (AdjustCheckReq request : requests) {
+            Long poolId = request.getItems().get(0).getTargetPoolId();
+            discoveredByPool.computeIfAbsent(poolId, id -> new HashSet<>()).add(request.getSecurityCode());
+        }
+
+        // 3. 按任务排列的来源顺序校验，并记录本轮通过的调入项
+        Map<Long, Set<String>> plannedInbounds = new HashMap<>();
+        List<ScheduledInboundCheck> results = new ArrayList<>(requests.size());
+        for (int index = 0; index < requests.size(); index++) {
+            AdjustCheckReq request = requests.get(index);
+            Long poolId = request.getItems().get(0).getTargetPoolId();
+            boolean excelCompany = excelCompanyRequests.contains(request);
+            // 直接候选沿用自己的主体池和 Excel 来源进行校验
+            results.add(new ScheduledInboundCheck(index, request.getSecurityCode(),
+                    checkScheduledMarket(request, data, excelCompany, plannedInbounds)));
+            // 只为同池未登记的关联码补建校验请求
+            for (String code : data.relatedCodes.getOrDefault(request.getSecurityCode(), Collections.emptyList())) {
+                if (!discoveredByPool.get(poolId).add(code)) {
+                    continue;
+                }
+                SecurityInfoBo security = data.securities.get(code);
+                // 退市或已过摘牌日的关联券只返回跳过记录
+                if (RelatedMarketAdjustHelper.isExpiredBond(security, data.categories::get)) {
+                    results.add(new ScheduledInboundCheck(index, code, null));
+                    continue;
+                }
+                AdjustCheckReq relatedRequest = new AdjustCheckReq();
+                relatedRequest.setSecurityCode(code);
+                relatedRequest.setItems(request.getItems());
+                // 使用关联码自己的主档和池状态校验，主体池依据沿用来源候选
+                results.add(new ScheduledInboundCheck(index, code,
+                        checkScheduledMarket(relatedRequest, data, excelCompany, plannedInbounds)));
+            }
+        }
+        return results;
+    }
+
+    /**
+     * 校验一个实际市场代码及其池关系配套项
+     *
+     * 执行顺序：
+     * 1. 该代码已被本轮通过的同池调入项覆盖时，返回空明细
+     * 2. 按主体来源执行对应校验，业务校验失败只记录当前代码
+     * 3. 复核补债条件，配套项也通过后才更新预计状态和容量
+     *
+     * @param request 当前市场代码的调入请求
+     * @param data 本轮共享的校验资料和预计池状态
+     * @param excelCompany 是否跟随 Excel 主体调入决定
+     * @param plannedInbounds 本轮校验通过且预计仍在池的代码
+     * @return 校验结果，已由本轮通过项覆盖时返回空明细
+     */
+    private AdjustCheckDto checkScheduledMarket(AdjustCheckReq request, BatchSecurityCheckData data,
+                                                boolean excelCompany, Map<Long, Set<String>> plannedInbounds) {
+        // 1. 已由本轮通过项覆盖的同码同池请求无需再校验
+        Long poolId = request.getItems().get(0).getTargetPoolId();
+        String code = request.getSecurityCode();
+        if (plannedInbounds.getOrDefault(poolId, Collections.emptySet()).contains(code)) {
+            AdjustCheckDto covered = new AdjustCheckDto();
+            covered.setItems(Collections.emptyList());
+            return covered;
+        }
+        // 2. 根据来源选择普通补债或 Excel 主体跟随校验
+        AdjustCheckDto result;
+        try {
+            result = excelCompany ? securityPoolCheckRules.checkExcelCompanyFollowItem(request, data)
+                    : securityPoolCheckRules.checkBatchItem(request, false, data);
+        } catch (BizException e) {
+            // 保留当前代码的失败原因，后面的市场代码继续校验
+            AdjustCheckDto.CheckResultItem failure = new AdjustCheckDto.CheckResultItem();
+            failure.setSecurityCode(code);
+            failure.setTargetPoolId(poolId);
+            failure.setPoolName(request.getItems().get(0).getTargetPoolName());
+            failure.setFailReasons(Collections.singletonList(e.getMessage()));
+            result = new AdjustCheckDto();
+            result.setItems(Collections.singletonList(failure));
+        }
+        // 3. 复核补债条件，通过后才更新预计状态和容量
+        prepareScheduledInbound(result, data, excelCompany, plannedInbounds);
+        return result;
+    }
+
+    /**
+     * 保存实际市场代码的补债校验结果和来源候选位置
+     */
+    static final class ScheduledInboundCheck {
+
+        /** 触发这条校验的直接候选位置 */
+        final int sourceIndex;
+
+        /** 实际证券代码 */
+        final String securityCode;
+
+        /** 校验结果，退市或到期而跳过的关联码为 null */
+        final AdjustCheckDto result;
+
+        /**
+         * 记录本条结果对应的实际代码，让任务按原候选归集日志和入池数量
+         *
+         * @param sourceIndex 直接候选在本轮请求中的位置
+         * @param securityCode 实际校验或跳过的市场代码
+         * @param result 调库校验结果，退市或到期而跳过时传 null
+         */
+        ScheduledInboundCheck(int sourceIndex, String securityCode, AdjustCheckDto result) {
+            this.sourceIndex = sourceIndex;
+            this.securityCode = securityCode;
+            this.result = result;
+        }
+    }
+
+    /**
+     * 检查调库请求中的证券代码和调整项
+     *
+     * 执行顺序：
+     * 1. 逐条检查证券代码和调整项，任一缺失时结束本批校验
+     *
+     * @param requests 本批调库请求
+     */
+    private void validateBatchRequests(List<AdjustCheckReq> requests) {
+        // 有必填项缺失时终止本批，避免用不完整的请求查库
+        for (AdjustCheckReq request : requests) {
+            if (request.getSecurityCode() == null || request.getSecurityCode().isEmpty()) {
+                throw new BizException("证券代码不能为空");
+            }
+            if (request.getItems() == null || request.getItems().isEmpty()) {
+                throw new BizException("调库项不能为空");
+            }
+        }
     }
 
     /**
@@ -334,18 +421,24 @@ public class BatchSecurityCheckService {
      * 复核自动落池的证券资格、材料、容量和 Excel 保护
      *
      * 执行顺序：
-     * 1. 有 Excel 保护的组不会落库，不能把它的调入计入后续候选的在池状态
-     * 2. 只有整组通过时，才更新下一组校验可见的在池状态及容量
+     * 1. 明细为空或已存在失败项时结束
+     * 2. 复核该代码及其配套项的投资池、调入资格、材料和容量
+     * 3. 确认需配套调出的记录没有 Excel 入池保护
+     * 4. 全部通过后更新预计池状态和容量，供后续候选使用
      *
      * @param result 一只证券及其配套项的校验结果
      * @param data 本批当前状态
      * @param excelCompany 是否按生效的主体 Excel 决定执行
+     * @param plannedInbounds 本轮校验通过且预计仍在池的代码
      */
-    private void prepareScheduledInbound(AdjustCheckDto result, BatchSecurityCheckData data, boolean excelCompany) {
+    private void prepareScheduledInbound(AdjustCheckDto result, BatchSecurityCheckData data, boolean excelCompany,
+                                         Map<Long, Set<String>> plannedInbounds) {
+        // 1. 无调整明细或已有失败项时，无需再占用预计容量
         List<AdjustCheckDto.CheckResultItem> items = result.getItems();
         if (items.isEmpty() || items.stream().anyMatch(item -> !item.isCanAdjust())) {
             return;
         }
+        // 2. 复核该代码涉及的每个池和调整项
         AdjustCheckDto.CheckResultItem primary = items.get(0);
         Map<Long, Integer> increments = new HashMap<>();
         for (AdjustCheckDto.CheckResultItem item : items) {
@@ -359,18 +452,18 @@ public class BatchSecurityCheckService {
             boolean inbound = AdjustMode.IN.getCode().equals(item.getAdjustMode());
             if (inbound && !data.scheduledEligibleCodes.contains(item.getSecurityCode())
                     && (!excelCompany || !data.scheduledEligibleWithoutMaturityCodes.contains(item.getSecurityCode()))) {
-                // 关联码同样受任务候选范围和到期门槛约束
+                // 调入代码须满足补债范围，普通来源还须满足摘牌日门槛
                 rejectScheduledItem(item, "证券不符合定时补债范围或距到期天数不足");
                 return;
             }
             String issuer = data.securities.get(item.getSecurityCode()).getIssuerCode();
             if (inbound && data.excelCompanyOutPools.getOrDefault(issuer, Collections.emptySet()).contains(pool.getId())) {
-                // 将自动任务的特有条件加入原调库项失败原因
+                // 主体已通过 Excel 明确调出该池时，拦截该代码回补
                 rejectScheduledItem(item, "发行主体已通过 Excel 调出目标池，不能自动补入");
                 return;
             }
             if (!excelCompany && !ItemType.RELATED.getCode().equals(item.getItemTag()) && primary.getMaterialExemptionType() == null
-                    // 判断池是否要求研究报告
+                    // 按调入或调出方向判断该池是否要求研究报告
                     && requiresReport(inbound ? pool.getInReportRestriction() : pool.getOutReportRestriction())
                     && !data.reportExemptIssuers.contains(issuer)) {
                 // 保留原规则的材料豁免，缺少材料则跳过整组
@@ -380,30 +473,32 @@ public class BatchSecurityCheckService {
             if (inbound && !excelCompany) {
                 int count = data.counts.getOrDefault(pool.getId(), 0) + increments.merge(pool.getId(), 1, Integer::sum);
                 if (pool.getMaxCapacity() != null && pool.getMaxCapacity() > 0 && count > pool.getMaxCapacity()) {
-                    // 联动和关联码也纳入同一组的容量累计
+                    // 容量不足时跳过该代码及其配套项
                     rejectScheduledItem(item, "目标投资池已达持仓上限（" + pool.getMaxCapacity() + "）");
                     return;
                 }
             }
         }
-        // 1. 有 Excel 保护的组不会落库，不能把它的调入计入后续候选的在池状态
+        // 3. 配套调出涉及 Excel 入池保护时，跳过当前代码及其配套项
         for (AdjustCheckDto.CheckResultItem item : items) {
             if (AdjustMode.OUT.getCode().equals(item.getAdjustMode())
                     && securityPoolAdjustMapper.queryExcelProtectedPoolIds(item.getSecurityCode()).contains(item.getTargetPoolId())) {
-                // 将自动任务的特有条件加入原调库项失败原因
+                // 把 Excel 保护原因记在受阻的配套调出项上
                 rejectScheduledItem(item, "涉及 Excel 导入保护池，跳过本组调库");
                 return;
             }
         }
-        // 2. 只有整组通过时，才更新下一组校验可见的在池状态及容量
+        // 4. 当前代码及配套项都通过后，才更新后续候选看到的在池状态和容量
         for (AdjustCheckDto.CheckResultItem item : items) {
             Set<Long> pools = data.activePools.computeIfAbsent(item.getSecurityCode(), code -> new HashSet<>());
             if (AdjustMode.IN.getCode().equals(item.getAdjustMode())) {
                 pools.add(item.getTargetPoolId());
+                plannedInbounds.computeIfAbsent(item.getTargetPoolId(), id -> new HashSet<>()).add(item.getSecurityCode());
                 data.counts.merge(item.getTargetPoolId(), 1, Integer::sum);
                 data.entryTimes.computeIfAbsent(item.getSecurityCode(), code -> new HashMap<>())
                         .put(item.getTargetPoolId(), new Date());
             } else if (pools.remove(item.getTargetPoolId())) {
+                plannedInbounds.getOrDefault(item.getTargetPoolId(), Collections.emptySet()).remove(item.getSecurityCode());
                 data.counts.compute(item.getTargetPoolId(), (id, count) -> Math.max(0, (count == null ? 0 : count) - 1));
             }
         }
@@ -415,7 +510,7 @@ public class BatchSecurityCheckService {
      * 执行顺序：
      * 1. 将该调库项标记为不可调整，并用本次原因作为唯一失败原因
      *
-     * @param item 当前主项
+     * @param item 当前未通过的调库项
      * @param reason 本次校验产生的原因或提示
      */
     private void rejectScheduledItem(AdjustCheckDto.CheckResultItem item, String reason) {
@@ -656,6 +751,10 @@ public class BatchSecurityCheckService {
                         .add(row)));
         Set<String> selectionCodes = requests.stream().filter(req -> req.getSelectedRatingCompany() == null)
                 .map(AdjustCheckReq::getSecurityCode).collect(Collectors.toCollection(LinkedHashSet::new));
+        // 补债关联码独立校验，使用各自的担保人和评级资料
+        if (scheduled) {
+            selectionCodes.addAll(actualCodes);
+        }
         selectionCodes.addAll(absAndRelated);
         Set<String> selfSelected = requests.stream().filter(req -> absCodes.contains(req.getSecurityCode())
                         && req.getSelectedRatingCompany() == null)

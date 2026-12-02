@@ -15,6 +15,7 @@ import com.znty.rrs.entity.securitypooladjust.RelatedRatingCompanyDto;
 import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderDto;
 import com.znty.rrs.exception.BizException;
 import com.znty.rrs.mapper.BatchSecurityCheckMapper;
+import com.znty.rrs.service.BatchSecurityCheckService.ScheduledInboundCheck;
 import com.znty.rrs.mapper.FlowMapper;
 import com.znty.rrs.mapper.InvestmentPoolMapper;
 import com.znty.rrs.mapper.SecurityMarketMapper;
@@ -27,6 +28,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.LinkedHashSet;
 import java.util.stream.Collectors;
@@ -399,7 +401,8 @@ public class SecurityPoolBatchCheckTest {
         List<AdjustCheckReq> requests = Arrays.asList(request("B1"), request("B2"), request("B3"));
 
         List<AdjustCheckDto> page = fixture.service.checkSecurityBatch(requests);
-        List<AdjustCheckDto> task = fixture.service.checkCompanyFollowBatch(requests, "20261119", Collections.emptySet());
+        // 用同一批请求比较页面和任务的校验结果
+        List<AdjustCheckDto> task = fixture.scheduled(requests, "20261119", Collections.emptySet());
 
         assertThat(page.get(0).getItems().get(0).getFailReasons()).contains("证券当前在禁止池中");
         assertThat(task.get(0).getItems().get(0).getFailReasons())
@@ -448,7 +451,8 @@ public class SecurityPoolBatchCheckTest {
         when(fixture.batch.queryScheduledSecurities(Collections.singletonList("B1")))
                 .thenReturn(Collections.singletonList(ineligible));
 
-        AdjustCheckDto result = fixture.service.checkCompanyFollowBatch(Collections.singletonList(request("B1")), cutoff, Collections.emptySet())
+        // 该券有主档，但它的摘牌日早于本轮门槛
+        AdjustCheckDto result = fixture.scheduled(Collections.singletonList(request("B1")), cutoff, Collections.emptySet())
                 .get(0);
 
         assertThat(result.getItems().get(0).isCanAdjust()).isFalse();
@@ -465,7 +469,8 @@ public class SecurityPoolBatchCheckTest {
         List<AdjustCheckReq> requests = Collections.singletonList(request("B1"));
 
         AdjustCheckDto page = fixture.service.checkSecurityBatch(requests).get(0);
-        AdjustCheckDto scheduled = fixture.service.checkCompanyFollowBatch(requests, "20261118", Collections.emptySet()).get(0);
+        // 比较相同流程配置下自动任务的调入校验结果
+        AdjustCheckDto scheduled = fixture.scheduled(requests, "20261118", Collections.emptySet()).get(0);
 
         assertThat(page.getItems().get(0).getFlowOptions()).singleElement().satisfies(option ->
                 assertThat(option.getFlowId()).isEqualTo(113L));
@@ -482,7 +487,8 @@ public class SecurityPoolBatchCheckTest {
         InvestmentPoolBo linked = fixture.withLinkedPool();
         linked.setInReportRestriction("internal");
 
-        AdjustCheckDto result = fixture.service.checkCompanyFollowBatch(Collections.singletonList(request("B1")), "20261118", Collections.emptySet())
+        // 主目标池可调入，仍需复核配套池的报告要求
+        AdjustCheckDto result = fixture.scheduled(Collections.singletonList(request("B1")), "20261118", Collections.emptySet())
                 .get(0);
 
         assertThat(result.getItems()).hasSize(2);
@@ -490,10 +496,14 @@ public class SecurityPoolBatchCheckTest {
         verify(fixture.pools, never()).queryExistingPoolIdList(anyList());
     }
 
-    /** 同券跨市场只补联动池里仍缺少的代码 */
+    /**
+     * 验证同券跨市场各自补齐联动池中缺少的调入项
+     */
     @Test
     public void scheduledStillIncludesMissingRelatedLinkedInbound() {
+        // 1. 配置联动池，只有 B1 已在联动池生效
         Fixture fixture = new Fixture();
+        // 为主目标池加一个联动调入池
         InvestmentPoolBo linked = fixture.withLinkedPool();
         Row related = new Row();
         related.setSecurityCode("B1");
@@ -504,29 +514,43 @@ public class SecurityPoolBatchCheckTest {
         existing.setPoolId(linked.getId());
         when(fixture.batch.queryActiveStates(anyList())).thenReturn(Collections.singletonList(existing));
 
-        AdjustCheckDto result = fixture.service.checkCompanyFollowBatch(Collections.singletonList(request("B1")),
-                "20261118", Collections.emptySet()).get(0);
+        // 2. 只提交 B1 作为直接候选，让任务从同券关系找到 B2
+        List<AdjustCheckDto> results = fixture.scheduled(Collections.singletonList(request("B1")),
+                "20261118", Collections.emptySet());
 
-        assertThat(result.getItems()).hasSize(3).allMatch(AdjustCheckDto.CheckResultItem::isCanAdjust);
-        assertThat(result.getItems()).filteredOn(item -> linked.getId().equals(item.getTargetPoolId()))
-                .extracting(AdjustCheckDto.CheckResultItem::getSecurityCode).containsExactly("B2");
+        // 3. B1 只补主目标池，B2 同时补主目标池和缺少的联动池
+        assertThat(results).hasSize(2);
+        assertThat(results.get(0).getItems()).singleElement().satisfies(item -> {
+            assertThat(item.getSecurityCode()).isEqualTo("B1");
+            assertThat(item.getTargetPoolId()).isEqualTo(fixture.target.getId());
+            assertThat(item.isCanAdjust()).isTrue();
+        });
+        assertThat(results.get(1).getItems()).hasSize(2).allSatisfy(item -> {
+            assertThat(item.getSecurityCode()).isEqualTo("B2");
+            assertThat(item.isCanAdjust()).isTrue();
+        });
+        assertThat(results.get(1).getItems()).extracting(AdjustCheckDto.CheckResultItem::getTargetPoolId)
+                .containsExactly(fixture.target.getId(), linked.getId());
     }
 
-    /** 关联券复核使用摘牌日，主体 Excel 调入沿用天数豁免 */
+    /**
+     * 验证普通补债按摘牌日逐码校验，Excel 主体跟随沿用天数豁免
+     */
     @Test
     public void scheduledChecksRelatedDelistDateUnlessCompanyWasImported() {
+        // 1. 准备三个同券市场代码，只有 B2 的摘牌日不足两天
         Fixture fixture = new Fixture();
+        // 同时配置联动池，验证摘牌门槛会覆盖配套调入项
         fixture.withLinkedPool();
-        Row related = new Row();
-        related.setSecurityCode("B1");
-        related.setRelatedCode("B2");
-        when(fixture.batch.queryRelatedCodes(anyList(), anyList())).thenReturn(Collections.singletonList(related));
+        // 建立三个市场代码的同券关系
+        fixture.relateMarkets("B1", "B2", "B3");
 
         LocalDate today = LocalDate.now();
         String cutoff = today.plusDays(2).format(DateTimeFormatter.BASIC_ISO_DATE);
         ScheduledSecurity primary = new ScheduledSecurity();
         ScheduledSecurity relatedSecurity = new ScheduledSecurity();
-        for (ScheduledSecurity security : Arrays.asList(primary, relatedSecurity)) {
+        ScheduledSecurity otherMarket = new ScheduledSecurity();
+        for (ScheduledSecurity security : Arrays.asList(primary, relatedSecurity, otherMarket)) {
             security.setSecurityType("mtn");
             security.setIssuerCode("ISSUER");
             security.setEligibleForFollow(true);
@@ -536,17 +560,168 @@ public class SecurityPoolBatchCheckTest {
         primary.setDelistDate(cutoff);
         relatedSecurity.setWindCode("B2");
         relatedSecurity.setDelistDate(today.plusDays(1).format(DateTimeFormatter.BASIC_ISO_DATE));
-        when(fixture.batch.queryScheduledSecurities(anyList())).thenReturn(Arrays.asList(primary, relatedSecurity));
+        otherMarket.setWindCode("B3");
+        otherMarket.setDelistDate(cutoff);
+        when(fixture.batch.queryScheduledSecurities(anyList())).thenReturn(Arrays.asList(primary, relatedSecurity, otherMarket));
 
+        // 2. 以 B1 发起普通补债，确认只有 B2 因摘牌门槛失败
         AdjustCheckReq request = request("B1");
         List<AdjustCheckReq> requests = Collections.singletonList(request);
-        AdjustCheckDto ordinary = fixture.service.checkCompanyFollowBatch(requests, cutoff, Collections.emptySet()).get(0);
-        assertThat(ordinary.getItems()).anySatisfy(item -> {
+        // 按普通主体来源校验同券代码
+        List<AdjustCheckDto> ordinary = fixture.scheduled(requests, cutoff, Collections.emptySet());
+        assertThat(ordinary.get(0).getItems()).allMatch(AdjustCheckDto.CheckResultItem::isCanAdjust);
+        assertThat(ordinary.get(1).getItems()).anySatisfy(item -> {
             assertThat(item.getSecurityCode()).isEqualTo("B2");
             assertThat(item.getFailReasons()).contains("证券不符合定时补债范围或距到期天数不足");
         });
-        AdjustCheckDto imported = fixture.service.checkCompanyFollowBatch(requests, cutoff, Collections.singleton(request)).get(0);
-        assertThat(imported.getItems()).anyMatch(item -> "B2".equals(item.getSecurityCode()) && item.isCanAdjust());
+        assertThat(ordinary.get(2).getItems()).allMatch(AdjustCheckDto.CheckResultItem::isCanAdjust);
+        // 3. B2 只靠 Excel 来源的 B1 展开时，沿用摘牌天数豁免
+        List<AdjustCheckDto> imported = fixture.scheduled(requests, cutoff, Collections.singleton(request));
+        assertThat(imported.get(1).getItems()).allMatch(AdjustCheckDto.CheckResultItem::isCanAdjust);
+
+        // 4. B2 有同池直接候选时，仍按自身的普通主体来源校验
+        List<ScheduledInboundCheck> mixed = fixture.service.checkCompanyFollowBatch(
+                Arrays.asList(request, request("B2")), cutoff, Collections.singleton(request));
+        assertThat(mixed).extracting(check -> check.securityCode).containsExactly("B1", "B3", "B2");
+        assertThat(mixed.get(2).sourceIndex).isEqualTo(1);
+        assertThat(mixed.get(2).result.getItems()).anySatisfy(item ->
+                assertThat(item.getFailReasons()).contains("证券不符合定时补债范围或距到期天数不足"));
+    }
+
+    /**
+     * 验证一只同券代码有在途流程时，其他市场仍能使用池容量
+     */
+    @Test
+    public void scheduledMarketsWithPendingProcessDoNotBlockOtherCodes() {
+        // 1. 准备三个同券代码，只有 B1 有在途流程，目标池可容纳两只券
+        Fixture fixture = new Fixture();
+        // 让任务识别三个代码属于同一只券
+        fixture.relateMarkets("B1", "B2", "B3");
+        fixture.target.setMaxCapacity(2L);
+        Row pending = new Row();
+        pending.setSecurityCode("B1");
+        pending.setPoolId(fixture.target.getId());
+        when(fixture.batch.queryPendingPools(anyList())).thenReturn(Collections.singletonList(pending));
+        // 2. 分别让有在途流程的 B1 排在最前和最后
+        for (List<AdjustCheckReq> requests : Arrays.asList(
+                Arrays.asList(request("B1"), request("B2"), request("B3")),
+                Arrays.asList(request("B3"), request("B2"), request("B1")))) {
+            List<ScheduledInboundCheck> results = fixture.service.checkCompanyFollowBatch(
+                    requests, "20261118", Collections.emptySet());
+            // 3. 两种顺序都只阻断 B1，其余两条各自取得通过明细
+            assertThat(results).hasSize(3).allSatisfy(check -> {
+                assertThat(check.result.getItems()).singleElement().satisfies(item -> {
+                    assertThat(item.getSecurityCode()).isEqualTo(check.securityCode);
+                    if ("B1".equals(check.securityCode)) {
+                        assertThat(item.isCanAdjust()).isFalse();
+                        assertThat(item.getFailReasons()).anyMatch(reason -> reason.contains("流程"));
+                    } else {
+                        assertThat(item.isCanAdjust()).isTrue();
+                    }
+                });
+            });
+        }
+    }
+
+    /**
+     * 验证到期的关联码单独跳过，其他市场继续按自身主档校验
+     */
+    @Test
+    public void scheduledOnlySkipsExpiredMarket() {
+        // 1. 准备同券三市场数据，B1 昨天摘牌，其余代码今天摘牌
+        Fixture fixture = new Fixture();
+        // 从任一直接候选都能展开另外两个市场代码
+        fixture.relateMarkets("B1", "B2", "B3");
+        String today = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+        String yesterday = LocalDate.now().minusDays(1).format(DateTimeFormatter.BASIC_ISO_DATE);
+        when(fixture.batch.queryScheduledSecurities(anyList())).thenAnswer(call -> {
+            List<String> codes = call.getArgument(0);
+            return codes.stream().map(code -> {
+                ScheduledSecurity security = new ScheduledSecurity();
+                security.setWindCode(code);
+                security.setSecurityType("mtn");
+                security.setIssuerCode("ISSUER");
+                security.setEligibleForFollow(true);
+                security.setDelistDate("B1".equals(code) ? yesterday : today);
+                return security;
+            }).collect(Collectors.toList());
+        });
+
+        // 2. 用尚可调入的 B2 发起补债，其他两条只从同券关系发现
+        List<ScheduledInboundCheck> results = fixture.service.checkCompanyFollowBatch(
+                Collections.singletonList(request("B2")), today, Collections.emptySet());
+
+        // 3. B1 只返回跳过结果，摘牌当天的 B2 和 B3 仍通过校验
+        assertThat(results).extracting(check -> check.securityCode).containsExactly("B2", "B1", "B3");
+        assertThat(results.get(1).result).isNull();
+        for (int index : new int[]{0, 2}) {
+            assertThat(results.get(index).result.getItems()).singleElement()
+                    .satisfies(item -> assertThat(item.isCanAdjust()).isTrue());
+        }
+    }
+
+    /**
+     * 验证 Excel 入池保护只阻断需要配套调出的市场代码
+     */
+    @Test
+    public void scheduledProtectedMutexOnlyBlocksItsMarket() {
+        // 1. 只给 B1 准备一个需配套调出且受 Excel 保护的池状态
+        Fixture fixture = new Fixture();
+        // B2 和 B3 同属一只券，仍须按各自池状态判断
+        fixture.relateMarkets("B1", "B2", "B3");
+        InvestmentPoolBo mutex = new InvestmentPoolBo();
+        mutex.setId(10L);
+        mutex.setStatus("enabled");
+        mutex.setPoolType("observe");
+        PoolRelationBo relation = new PoolRelationBo();
+        relation.setPoolId(fixture.target.getId());
+        relation.setRelationPoolId(mutex.getId());
+        relation.setRelationType("in_mutex");
+        when(fixture.pools.queryPoolList()).thenReturn(Arrays.asList(fixture.target, mutex));
+        when(fixture.batch.queryPoolRelations()).thenReturn(Collections.singletonList(relation));
+        Row active = new Row();
+        active.setSecurityCode("B1");
+        active.setPoolId(mutex.getId());
+        when(fixture.batch.queryActiveStates(anyList())).thenReturn(Collections.singletonList(active));
+        when(fixture.adjust.queryExcelProtectedPoolIds("B1")).thenReturn(Collections.singletonList(mutex.getId()));
+
+        // 2. 由 B1 展开同券代码，让任务逐码检查配套调出
+        List<AdjustCheckDto> results = fixture.scheduled(
+                Collections.singletonList(request("B1")), "20261118", Collections.emptySet());
+
+        // 3. B1 的配套调出保留保护原因，B2 和 B3 仍可调入
+        assertThat(results).hasSize(3);
+        assertThat(results.get(0).getItems()).hasSize(2).last().satisfies(item -> {
+            assertThat(item.getSecurityCode()).isEqualTo("B1");
+            assertThat(item.isCanAdjust()).isFalse();
+            assertThat(item.getFailReasons()).containsExactly("涉及 Excel 导入保护池，跳过本组调库");
+        });
+        assertThat(results.subList(1, 3)).allSatisfy(result -> assertThat(result.getItems()).singleElement()
+                .satisfies(item -> assertThat(item.isCanAdjust()).isTrue()));
+    }
+
+    /**
+     * 验证通过校验后的同码同池重复候选只返回空明细
+     */
+    @Test
+    public void scheduledDeduplicatesOnlyAfterSuccessfulCheck() {
+        // 1. 准备三个同券市场代码，让 B1 在同一目标池出现两次
+        Fixture fixture = new Fixture();
+        // 关联关系用于区分重复代码与独立的市场代码
+        fixture.relateMarkets("B1", "B2", "B3");
+        // 为 B1 生成首次调入请求
+        AdjustCheckReq first = request("B1");
+        // 模拟其他映射返回同码同池的直接候选
+        AdjustCheckReq duplicate = request("B1");
+        // 2. 按候选顺序执行校验，先登记首次通过的 B1
+        List<ScheduledInboundCheck> results = fixture.service.checkCompanyFollowBatch(
+                Arrays.asList(first, duplicate, request("B2"), request("B3")), "20261118", Collections.emptySet());
+
+        // 3. 仅第二条 B1 为空明细，三个实际代码都各有一条可执行结果
+        assertThat(results).extracting(check -> check.securityCode).containsExactly("B1", "B1", "B2", "B3");
+        assertThat(results.get(1).result.getItems()).isEmpty();
+        assertThat(Arrays.asList(results.get(0), results.get(2), results.get(3))).allSatisfy(check ->
+                assertThat(check.result.getItems()).singleElement().satisfies(item -> assertThat(item.isCanAdjust()).isTrue()));
     }
 
     /** 补债跳过已在池的联动项，普通页面继续保留原校验结果 */
@@ -561,7 +736,8 @@ public class SecurityPoolBatchCheckTest {
         AdjustCheckReq direct = request("B2");
         direct.getItems().get(0).setTargetPoolId(linked.getId());
 
-        List<AdjustCheckDto> results = fixture.service.checkCompanyFollowBatch(
+        // 同时验证历史已在联动池和本轮先写入联动池的两种情况
+        List<AdjustCheckDto> results = fixture.scheduled(
                 Arrays.asList(request("B1"), direct, request("B2")), "20261118", Collections.emptySet());
 
         for (int index : new int[]{0, 2}) {
@@ -580,7 +756,8 @@ public class SecurityPoolBatchCheckTest {
                         assertThat(item.getFailReasons()).containsExactly(SecurityPoolCheckRules.ALREADY_IN_POOL_FAILURE));
 
         linked.setLockFlag(1);
-        assertThat(fixture.service.checkCompanyFollowBatch(Collections.singletonList(request("B1")),
+        // 已在联动池也要保留锁定等真实校验失败
+        assertThat(fixture.scheduled(Collections.singletonList(request("B1")),
                 "20261118", Collections.emptySet()).get(0).getItems()).hasSize(2).last().satisfies(item -> {
             assertThat(item.isCanAdjust()).isFalse();
             assertThat(item.getFailReasons()).contains(SecurityPoolCheckRules.ALREADY_IN_POOL_FAILURE, "目标投资池已锁定");
@@ -610,7 +787,8 @@ public class SecurityPoolBatchCheckTest {
         AdjustCheckReq direct = request("B1");
         direct.getItems().get(0).setTargetPoolId(linked.getId());
 
-        List<AdjustCheckDto> results = fixture.service.checkCompanyFollowBatch(
+        // 先让配套调出受保护的请求失败，再校验另一组是否仍能补入联动池
+        List<AdjustCheckDto> results = fixture.scheduled(
                 Arrays.asList(direct, request("B1")), "20261118", Collections.emptySet());
 
         assertThat(results.get(0).getItems()).hasSize(2).last().satisfies(item -> {
@@ -695,6 +873,19 @@ public class SecurityPoolBatchCheckTest {
                     return security;
                 }).collect(Collectors.toList());
             });
+        }
+
+        /**
+         * 获取各市场代码的校验明细，供只关注校验结果的断言使用
+         *
+         * @param requests 直接候选请求
+         * @param cutoff 本轮摘牌日门槛
+         * @param excel 来自 Excel 主体决定的请求
+         * @return 与实际市场代码校验顺序一致的明细列表
+         */
+        private List<AdjustCheckDto> scheduled(List<AdjustCheckReq> requests, String cutoff, Set<AdjustCheckReq> excel) {
+            return service.checkCompanyFollowBatch(requests, cutoff, excel).stream()
+                    .map(check -> check.result).collect(Collectors.toList());
         }
 
         /** 模拟一组债券各市场代码之间的同券关系 */

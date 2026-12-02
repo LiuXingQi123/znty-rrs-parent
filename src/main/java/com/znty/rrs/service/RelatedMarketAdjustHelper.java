@@ -11,7 +11,6 @@ import org.springframework.beans.BeanUtils;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -21,8 +20,8 @@ import java.util.function.Function;
 /**
  * 核对同券不同市场的调库范围，并为各实际代码构建调库记录
  *
- * 关联债券的摘牌和在池状态按各自代码判断，参与本次调整的代码仍按组提交
- * 关联调库记录沿用来源记录的流程、批次和调整原因
+ * 关联债券的摘牌和在池状态按实际代码判断，自动补债复用到期判断
+ * 手工调库提交时核对同券组的代码清单，关联调库记录沿用来源记录的流程、批次和调整原因
  */
 public final class RelatedMarketAdjustHelper {
 
@@ -70,22 +69,7 @@ public final class RelatedMarketAdjustHelper {
     }
 
     /**
-     * 判断调入结果是否命中已退市或到期的阻断规则
-     *
-     * 执行顺序：
-     * 1. 调入项有失败原因时检查是否包含「债券已到期」
-     *
-     * @param adjustMode 调入或调出
-     * @param failures 当前调库项的失败原因
-     * @return true=调入项包含到期原因，false=调出项或调入项未包含到期原因
-     */
-    static boolean isExpiredInbound(String adjustMode, List<String> failures) {
-        return AdjustMode.IN.getCode().equals(adjustMode)
-                && failures != null && failures.contains(BOND_EXPIRED);
-    }
-
-    /**
-     * 找出普通调库或自动补债时无需参与整组校验的关联债券，并给出原因
+     * 找出普通调库时无需参与整组校验的关联债券，并给出原因
      *
      * 执行顺序：
      * 1. 品种大类为非债券时返回 null
@@ -107,33 +91,6 @@ public final class RelatedMarketAdjustHelper {
             return "当前不在目标池";
         }
         return isDelistedOrExpired(security) ? BOND_EXPIRED : null;
-    }
-
-    /**
-     * 将自动补债任务的跳过原因放在来源调整项上
-     *
-     * 执行顺序：
-     * 1. 复制已有提示，没有提示时创建空列表
-     * 2. 按方向生成本次跳过的说明，附上证券代码和目标池后加入提示
-     *
-     * @param warnings 已有提示
-     * @param code 本次跳过的代码
-     * @param poolName 跳过项所属的目标池
-     * @param reason 本次跳过的原因
-     * @param adjustMode 调入或调出
-     * @return 保留原提示并新增跳过原因的列表
-     */
-    static List<String> withSkipWarning(List<String> warnings, String code, String poolName,
-                                        String reason, String adjustMode) {
-        List<String> result = warnings == null ? new ArrayList<>() : new ArrayList<>(warnings);
-        String detail = BOND_EXPIRED.equals(reason) ? "已退市或到期" : reason;
-        if (BOND_EXPIRED.equals(reason) && AdjustMode.OUT.getCode().equals(adjustMode)) {
-            detail += "但仍在池，本次跳过，需单独清理";
-        } else {
-            detail += "，本次跳过";
-        }
-        result.add("同券关联证券[" + code + "]在投资池[" + poolName + "]" + detail);
-        return result;
     }
 
     /**

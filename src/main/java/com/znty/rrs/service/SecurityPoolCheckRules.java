@@ -4250,19 +4250,20 @@ class SecurityPoolCheckRules {
     }
 
     /**
-     * 多市场关联码扩批：对主结果中的 manual/linkage/mutex 项，按 Wind 同 ISIN 记录展开 related 项
+     * 补齐调库结果的证券信息，按入口处理同券跨市场代码
      *
-     * 关联码独立校验已在池/不在池/pending/容量等；同池同批调入累计 projected 占用容量
+     * 自动补债已在批量入口拆成逐码请求，人工调库和 Excel 仍在这里展开同券结果
      *
      * 执行顺序：
-     * 1. 回填主券证券信息到已有结果项
-     * 2. 仅对主券母项扩批（manual/linkage/mutex）
-     * 3. 已通过的调入项占用 projected 容量，避免主+关联同池全部通过却超容
-     * 4. 返回逐券校验结果，自动补债任务只保留仍需执行的调整项
+     * 1. 无主券或无明细时结束，其余情况先回填证券代码、简称和类型
+     * 2. 自动补债只检查当前代码的市场资料，移除已满足的联动调入项后结束
+     * 3. 其他入口查询同券代码，选出需要展开的手工、联动和互斥项
+     * 4. 按关联码各自的主档和池状态校验，并累计本组预计占用的容量
+     * 5. 合并逐券结果，按入口规则处理同组失败
      *
      * @param req 调库校验请求
      * @param mainShared 主标的的校验共用数据
-     * @param resultItems 前四阶段的校验结果
+     * @param resultItems 主券及其配套项的校验结果，方法会补齐或调整该列表
      * @param excelWarningsOnly 是否允许 Excel 将逐券业务失败转为提示
      */
     void expandRelatedMarketCodeItems(AdjustCheckReq req, AdjustSharedData mainShared,
@@ -4271,7 +4272,6 @@ class SecurityPoolCheckRules {
         if (mainSec == null || resultItems == null || resultItems.isEmpty()) {
             return;
         }
-        boolean scheduled = mainShared.getBatchData() != null && mainShared.getBatchData().scheduled;
         // 1. 回填主券证券信息到已有结果项
         for (AdjustCheckDto.CheckResultItem item : resultItems) {
             if (item.getSecurityCode() == null || item.getSecurityCode().isEmpty()) {
@@ -4282,6 +4282,16 @@ class SecurityPoolCheckRules {
             }
         }
 
+        // 2. 自动补债已按实际市场代码独立校验，无需再次展开同券
+        if (mainShared.getBatchData() != null && mainShared.getBatchData().scheduled) {
+            // 核对当前代码的市场资料是否齐全
+            resolveBatchMarket(mainShared.getBatchData(), mainSec.getWindCode());
+            // 只保留该代码尚需执行的联动项
+            resultItems.removeIf(this::isSatisfiedLinkedInbound);
+            return;
+        }
+
+        // 3. 人工调库和 Excel 查询可参与本次调整的同券代码
         List<String> relatedCodes;
         if (mainShared.getBatchData() == null) {
             // 单券按现有入口查询同券关系
@@ -4297,15 +4307,10 @@ class SecurityPoolCheckRules {
             }
         }
         if (relatedCodes.isEmpty()) {
-            // 没有其他市场代码时，只跳过主券已满足的联动调入
-            if (scheduled) {
-                // 判断自动补债的联动调入是否只因已在池而失败
-                resultItems.removeIf(item -> isSatisfiedLinkedInbound(item.getItemTag(), item));
-            }
             return;
         }
 
-        // 2. 仅对主券母项扩批（manual/linkage/mutex）
+        // 只从主券的手工、联动和互斥项生成关联调整，避免重复展开
         List<AdjustCheckDto.CheckResultItem> motherItems = new ArrayList<>();
         Map<String, AdjustCheckDto.CheckResultItem> manualByGroup = new HashMap<>();
         for (AdjustCheckDto.CheckResultItem item : resultItems) {
@@ -4319,19 +4324,11 @@ class SecurityPoolCheckRules {
                 manualByGroup.put(item.getAdjustGroupKey(), item);
             }
         }
-        if (scheduled) {
-            // 自动补债只为仍需补入的主券展开关联调整
-            motherItems.removeIf(item -> {
-                AdjustCheckDto.CheckResultItem manual = manualByGroup.get(item.getAdjustGroupKey());
-                return manual != null && RelatedMarketAdjustHelper.isExpiredInbound(
-                        manual.getAdjustMode(), manual.getFailReasons());
-            });
-        }
         if (motherItems.isEmpty()) {
             return;
         }
 
-        // 3. 已通过的调入项占用 projected 容量，避免主+关联同池全部通过却超容
+        // 4. 先计入主券已通过的调入项，再用剩余容量校验各关联码
         Map<Long, Integer> projectedInbound = new HashMap<>();
         Set<String> coveredKeys = new HashSet<>();
         for (AdjustCheckDto.CheckResultItem item : resultItems) {
@@ -4357,7 +4354,7 @@ class SecurityPoolCheckRules {
                 }
             }
             AdjustSharedData relatedShared = relatedSec == null ? null
-                    // 按关联证券代码加载校验共享数据（复用主请求的池关系/请求池集合）
+                    // 使用关联码自己的池状态，沿用本次请求的目标池和池关系
                     : loadSharedDataForSecurity(relatedCode, relatedSec, mainShared, req);
             if (relatedShared != null) {
                 mainShared.getRelatedSecurityData().put(relatedCode, relatedShared);
@@ -4400,18 +4397,9 @@ class SecurityPoolCheckRules {
                     // 构建关联券校验上下文
                     AdjustCheckContext ctx = buildCheckContext(fakeItem, effectiveCount, relatedShared);
                     // 普通申请中到期或已出池的关联券保留失败行，由其余有效代码组成可提交组
-                    String inactiveReason = (excelWarningsOnly && !scheduled) || ctx.getTargetPool() == null ? null
+                    String inactiveReason = excelWarningsOnly || ctx.getTargetPool() == null ? null
                             : RelatedMarketAdjustHelper.inactiveBondReason(relatedSec, ctx.getCategoryType(),
                             mother.getAdjustMode(), relatedShared.getCurrentPoolIds().contains(mother.getTargetPoolId()));
-                    if (scheduled && inactiveReason != null) {
-                        AdjustCheckDto.CheckResultItem noteTarget = manualByGroup.getOrDefault(
-                                mother.getAdjustGroupKey(), mother);
-                        // 将自动补债的跳过原因记在来源调整项上
-                        noteTarget.setWarnings(RelatedMarketAdjustHelper.withSkipWarning(
-                                noteTarget.getWarnings(), relatedCode, mother.getPoolName(), inactiveReason,
-                                mother.getAdjustMode()));
-                        continue;
-                    }
                     ctx.setExcelCompanyFollow(mainShared.isExcelCompanyFollow());
                     List<String> failures = AdjustMode.IN.getCode().equals(mother.getAdjustMode())
                             ? checkInConditions(ctx) : checkOutConditions(ctx);
@@ -4434,17 +4422,10 @@ class SecurityPoolCheckRules {
                     // 同组手工项失败时阻断关联项
                     inheritManualItemFailure(relatedItem, manualItem);
                 }
-                // 关联券来自联动调入时，也只补联动池里缺少的券
-                if (!scheduled || !isSatisfiedLinkedInbound(mother.getItemTag(), relatedItem)) {
-                    relatedResults.add(relatedItem);
-                }
+                relatedResults.add(relatedItem);
             }
         }
-        // 4. 保留仍需执行的关联券，整组校验前跳过主券已满足的联动调入
-        if (scheduled) {
-            // 判断自动补债的联动调入是否只因已在池而失败
-            resultItems.removeIf(item -> isSatisfiedLinkedInbound(item.getItemTag(), item));
-        }
+        // 5. 保留各市场的校验明细，并按入口规则决定是否阻断同组
         resultItems.addAll(relatedResults);
         if (!excelWarningsOnly) {
             // 其余有效市场仍按整组校验
@@ -4460,12 +4441,11 @@ class SecurityPoolCheckRules {
      * 执行顺序：
      * 1. 同时检查来源是联动、方向是调入，且唯一失败原因是证券已在池
      *
-     * @param sourceTag 主券调库项的类型，关联券沿用来源项类型
      * @param item 本次校验的实际证券和目标池
      * @return true=联动池已满足且没有其他校验失败，false=联动池未满足或还有其他校验失败
      */
-    private boolean isSatisfiedLinkedInbound(String sourceTag, AdjustCheckDto.CheckResultItem item) {
-        return ItemType.LINKAGE.getCode().equals(sourceTag)
+    private boolean isSatisfiedLinkedInbound(AdjustCheckDto.CheckResultItem item) {
+        return ItemType.LINKAGE.getCode().equals(item.getItemTag())
                 && AdjustMode.IN.getCode().equals(item.getAdjustMode())
                 && Collections.singletonList(ALREADY_IN_POOL_FAILURE).equals(item.getFailReasons());
     }

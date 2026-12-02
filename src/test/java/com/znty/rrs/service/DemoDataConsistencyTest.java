@@ -43,6 +43,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** 基础 Demo 的跨表业务一致性测试，不连接或修改业务数据库。 */
 public class DemoDataConsistencyTest {
 
+    /**
+     * 检查每条 Demo 任务说明能否写入定时任务配置表
+     */
+    @Test
+    public void scheduledTaskDemoDescriptionsShouldFitSchema() throws Exception {
+        // 1. 从建表脚本读取字段上限，避免在测试里另写一份长度限制
+        String schema = readStatement("rrs_scheduled_task_schema.sql", "CREATE TABLE", "sys_scheduled_task");
+        Matcher column = Pattern.compile("`description`\\s+VARCHAR\\((\\d+)\\)").matcher(schema);
+        assertThat(column.find()).as("定时任务说明字段的长度").isTrue();
+        int maxLength = Integer.parseInt(column.group(1));
+
+        // 2. 按 MySQL 保存时的长度检查每条说明，失败时指出任务编码
+        for (Map<String, String> task : readRows("rrs_scheduled_task_demo_data.sql", "sys_scheduled_task")) {
+            String description = task.get("description");
+            if (description != null) {
+                // MySQL 将脚本中的换行转义保存为一个字符
+                assertThat(description.replace("\\n", "\n").length())
+                        .as("定时任务 %s 的说明长度", task.get("task_code")).isLessThanOrEqualTo(maxLength);
+            }
+        }
+    }
+
     /** 从未成功的 ABS 五字段留空，曾成功入库的 ABS 永久保留主体身份 */
     @Test
     public void absDemoShouldMatchSuccessfulInboundHistory() throws Exception {
@@ -472,6 +494,41 @@ public class DemoDataConsistencyTest {
             }
         }
         assertThat(multiMarketGroups).isEqualTo(3);
+    }
+
+    /**
+     * 检查 C10003 具备黑名单质押库调入资格，且保留三条待同步的同券代码
+     */
+    @Test
+    public void crossMarketCompanyShouldBeEligibleForPledgeBlacklist() throws Exception {
+        // 1. 按机构编码查找有效字典配置，核对初始化当天的 AA- 外评
+        Map<String, Map<String, String>> agencies = index(
+                readRows("rrs_dict_demo_data.sql", "dict_external_rating_agency"), "b_info_creditratingagency");
+        // 外评机构必须在字典中启用，评级日期随 Demo 初始化更新
+        assertThat(readRows("ais_inv_ods_demo_data.sql", "wind_cbondissuerrating")).anySatisfy(rating -> {
+            assertThat(rating.get("s_info_compcode")).isEqualTo("C10003");
+            assertThat(rating.get("b_info_creditrating")).isEqualTo("AA-");
+            assertThat(rating.get("ann_dt")).isEqualTo("DATE_FORMAT(CURDATE(), '%Y%m%d')");
+            assertThat(agencies).containsKey(rating.get("b_info_creditratingagency"));
+            assertThat(agencies.get(rating.get("b_info_creditratingagency")).get("is_deleted")).isEqualTo("0");
+        });
+
+        // 2. 从 Wind 同券数据中找出 C10003 旗下的三个市场代码
+        List<String> codes = new ArrayList<>();
+        // 同时按主体与 ISIN 筛选，避免把主体的其他债券算进来
+        for (Map<String, String> security : readRows("ais_inv_ods_demo_data.sql", "wind_windcustomcode")) {
+            if ("C10003".equals(security.get("S_INFO_COMPCODE")) && "CNDEMO000319".equals(security.get("S_INFO_ISINCODE"))) {
+                codes.add(security.get("S_INFO_WINDCODE"));
+            }
+        }
+        assertThat(codes).containsExactlyInAnyOrder("XYB003.IB", "198103.SH", "128103.SZ");
+        // 3. 只看已生效的池状态，确认主体和三条券都留待调入 17 池
+        codes.add("C10003");
+        // 从 Demo 在池记录中提取有效池状态
+        Map<String, Set<String>> pools = activePools(readRows("rrs_security_pool_adjust_demo_data.sql", "ip_pool_status"));
+        for (String code : codes) {
+            assertThat(pools.getOrDefault(code, new HashSet<>())).as("%s 应保留调入 17 池的空间", code).doesNotContain("17");
+        }
     }
 
     /** 调库记录、步骤和流程定义必须相互对应，确保我的事宜可显示流程名。 */
