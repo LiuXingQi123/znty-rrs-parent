@@ -300,6 +300,17 @@
         LIMIT 1
     </select>
 
+    <!-- 转正前检查正式 CRMW 凭证的未结束申请，覆盖任一标的和投资池 -->
+    <select id="queryFormalCrmwPendingAdjustLogId" resultType="java.lang.Long">
+        SELECT id
+        FROM ip_adjust_log
+        WHERE crmw_scode = #{crmwScode}
+          AND audit_status IN ('00', '11')
+          AND is_deleted = 0
+        ORDER BY id
+        LIMIT 1
+    </select>
+
     <!-- 查询证券类型选项 -->
     <select id="querySecurityTypeList" resultType="com.znty.rrs.entity.tempsecuritycode.TempSecurityCodeDto$SecurityTypeOption">
         SELECT security_type

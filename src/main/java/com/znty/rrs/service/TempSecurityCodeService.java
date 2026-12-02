@@ -490,7 +490,7 @@ public class TempSecurityCodeService {
      * 执行顺序：
      * 1. 检查临时 CRMW 是否选择了正式 CRMW
      * 2. 查询正式代码是否已被其他临时代码关联
-     * 3. 检查所选正式代码及适用的同券市场代码是否已有调库日志
+     * 3. 检查正式代码的调库日志及正式 CRMW 凭证的在途申请
      * 4. 按凭证单码或普通证券同券整组转换
      *
      * @param oldBo 原临时代码记录
@@ -509,7 +509,7 @@ public class TempSecurityCodeService {
         }
         // 2. 查询正式代码是否已被其他临时代码关联
         validateFormalSecurityAssociation(oldBo.getId(), formalSecurity.getSecurityCode());
-        // 3. 检查所选正式代码及适用的同券市场代码是否已有调库日志
+        // 3. 检查正式代码的调库日志及正式 CRMW 凭证的在途申请
         validateFormalSecurityAdjustHistory(formalSecurity.getSecurityCode(), crmwCredential);
         // 4. 按凭证单码或普通证券同券整组转换
         return editTempSecurityCodeToUpdated(oldBo, formalSecurity, oprtSource, false);
@@ -541,6 +541,7 @@ public class TempSecurityCodeService {
      * 执行顺序：
      * 1. 按共用市场集合读取同券代码，CRMW 凭证只检查选中的代码
      * 2. 检查范围内存在任何调库日志时，拒绝临时代码转正
+     * 3. 正式 CRMW 凭证在任一标的或投资池有未结束的申请时，拒绝转正
      *
      * @param securityCode 本次选定的正式证券代码
      * @param crmwCredential 是否为 CRMW 凭证转正
@@ -557,6 +558,14 @@ public class TempSecurityCodeService {
         if (history != null) {
             throw new BizException("正式证券已有调库操作记录，不能用于临时代码转正，证券代码："
                     + history.getSecurityCode() + "，调库记录ID：" + history.getId());
+        }
+        // CRMW 组合的凭证代码单独记录，按凭证检查所有标的和投资池的在途申请
+        if (crmwCredential) {
+            Long pendingLogId = tempSecurityCodeMapper.queryFormalCrmwPendingAdjustLogId(securityCode);
+            if (pendingLogId != null) {
+                throw new BizException("正式CRMW凭证已有在途调库申请，不能用于临时代码转正，凭证代码："
+                        + securityCode + "，调库记录ID：" + pendingLogId);
+            }
         }
     }
 

@@ -495,13 +495,51 @@ public class TempSecurityCodePersistenceTest {
         assertThatThrownBy(() -> service.editTempSecurityCodeToUpdated(req))
                 .hasMessageContaining("已有同一标的", "FORMAL-CRMW.IB", "TARGET.IB", "CRMW池");
         jdbc.update("UPDATE ip_pool_status_crmw SET is_deleted=1 WHERE crmw_scode='FORMAL-CRMW.IB'");
-        addCredentialCombo("FORMAL-CRMW.IB", "TARGET.IB", "11");
+        IpAdjustLogBo formalPending = addCredentialCombo("FORMAL-CRMW.IB", "TARGET.IB", "11");
         assertThatThrownBy(() -> service.editTempSecurityCodeToUpdated(req))
-                .hasMessageContaining("已有同一标的", "FORMAL-CRMW.IB", "TARGET.IB", "CRMW池");
+                .hasMessageContainingAll("已有在途调库申请", "凭证代码：FORMAL-CRMW.IB",
+                        "调库记录ID：" + formalPending.getId());
 
         assertThat(mapper.queryTempSecurityCodeById(temp.getId()).getStatus()).isEqualTo("temporary");
         assertThat(jdbc.queryForObject("SELECT crmw_scode FROM ip_adjust_log WHERE id=?", String.class, pending.getId()))
                 .isEqualTo("TEMP-CRMW.IB");
+        assertThat(count("SELECT COUNT(*) FROM rrs_temp_security_code_update_log")).isZero();
+    }
+
+    /** 临时凭证只有登记时，正式凭证的未删除在途申请仍阻断转正 */
+    @Test
+    public void crmwCredentialShouldRejectFormalPendingWithoutTemporaryBusiness() throws Exception {
+        TempSecurityCodeDto temp = addTemporaryCrmw();
+        IpAdjustLogBo formalPending = addCredentialCombo("FORMAL-CRMW.IB", "TARGET.IB", "00");
+        TempSecurityCodeReq req = operation(temp.getId(), "FORMAL-CRMW.IB");
+
+        assertThatThrownBy(() -> service.editTempSecurityCodeToUpdated(req))
+                .isInstanceOf(BizException.class)
+                .hasMessageContainingAll("已有在途调库申请", "凭证代码：FORMAL-CRMW.IB",
+                        "调库记录ID：" + formalPending.getId());
+        assertThat(mapper.queryTempSecurityCodeById(temp.getId()).getStatus()).isEqualTo("temporary");
+        assertThat(count("SELECT COUNT(*) FROM rrs_temp_security_code_update_log")).isZero();
+
+        jdbc.update("UPDATE ip_adjust_log SET is_deleted=1 WHERE id=?", formalPending.getId());
+        assertThat(service.editTempSecurityCodeToUpdated(req).getStatus()).isEqualTo("updated");
+    }
+
+    /** 定时转正遇到正式凭证有不同标的的驳回待修改申请时，保留临时凭证和原申请 */
+    @Test
+    public void crmwCredentialJobShouldRejectFormalPendingOnDifferentTarget() throws Exception {
+        TempSecurityCodeDto temp = addTemporaryCrmw();
+        addCrmwPool(200L, "[]");
+        IpAdjustLogBo pending = addCredentialCombo("TEMP-CRMW.IB", "FORMAL.IB", "00");
+        IpAdjustLogBo formalPending = addCredentialCombo("FORMAL-CRMW.IB", "TARGET.IB", "11");
+        jdbc.update("UPDATE rrs_temp_security_code SET security_code='FORMAL-CRMW.IB' WHERE id=?", temp.getId());
+
+        assertThatThrownBy(() -> service.editTempSecurityCodeToUpdatedByJob(temp.getId()))
+                .isInstanceOf(BizException.class)
+                .hasMessageContainingAll("已有在途调库申请", "凭证代码：FORMAL-CRMW.IB",
+                        "调库记录ID：" + formalPending.getId());
+        assertThat(mapper.queryTempSecurityCodeById(temp.getId()).getStatus()).isEqualTo("temporary");
+        assertThat(jdbc.queryForMap("SELECT crmw_scode, audit_status FROM ip_adjust_log WHERE id=?", pending.getId()))
+                .containsEntry("crmw_scode", "TEMP-CRMW.IB").containsEntry("audit_status", "00");
         assertThat(count("SELECT COUNT(*) FROM rrs_temp_security_code_update_log")).isZero();
     }
 

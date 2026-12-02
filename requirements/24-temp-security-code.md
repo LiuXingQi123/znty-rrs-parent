@@ -88,6 +88,7 @@
 2. 正式证券从主数据选券校验（`queryFormalSecurityByCode`，排除 temporary 占位）；正式码不能等于临时码。人工更新及 `bond_temp_code_replace` 均按临时登记的类型校验，临时 CRMW 只能转为正式 CRMW
    - **正式代码唯一关联**：人工更新与 `bond_temp_code_replace` 定时转正按所选正式代码精确判重。普通查询 `rrs_temp_security_code` 中除本登记外 `security_code` 相同且 `status=updated` 的记录；存在即报错，提示正式代码、已关联临时代码和登记 ID。只预填正式代码但尚未成功转正、取消或删除的登记不占用关联；已更新记录即使 `is_deleted=1` 也不释放关联。没有任何调库日志也执行此检查。关联写入与转换共用原事务，后续写入失败时一起回滚。不按名称或同券 ISIN 扩大这项判重范围；Wind 换码不套用此判断，已有重复映射不自动改写。
    - **转正前置判断**：人工更新与 `bond_temp_code_replace` 定时转正，在任何转换写入前检查所选正式代码及按相同 ISIN 和共用市场范围关联的全部市场代码，CRMW 凭证只检查所选正式代码。查询 `ip_adjust_log.security_code`；任一代码存在调整日志即报错，提示命中证券代码和调库记录 ID，不区分投资池、CRMW 凭证、调整方向、审批状态或软删除标志。临时代码本身的日志不作为正式代码历史判断依据。即使临时代码没有当前在池或在途业务，也执行该检查。`wind_code_sync` 换码不执行此判断。
+   - **正式 CRMW 凭证在途检查**：人工和定时转正均按所选正式凭证查询 `ip_adjust_log.crmw_scode`。任一标的或投资池存在未删除的流程中（`00`）或驳回待修改（`11`）申请时，拒绝转正并提示正式凭证代码和调库记录 ID。临时凭证只有登记时也执行此检查。
    - 以下转换组件及其既有分支保持不变，仅在通过上述前置判断后执行；后续分支不能绕过正式代码已有调整日志的限制。
 3. 临时字段只读（用库内原值）；正式名称、类型以主数据结果为准，市场经统一服务查询当前正式 Wind 代码的唯一映射；不覆盖正式主档的独立 `sec_id`
 4. **统一转换入口**（`convertTempSecurityBusinessData`）按四阶段组织：①初始化替换及审计参数；②由 `TempSecurityCodeBusinessConverter.prepareOrdinaryPoolConversion` 和 `prepareCrmwConversion` 加载、校验普通池、CRMW 标的和凭证转换所需的数据，全部通过后更新转正登记 `status=updated`（影响行数必须为 1）；③由同组件的 `convertOrdinaryPoolBusinessData` 处理普通池当前在池状态和流程中申请；④由同组件的 `convertCrmwBusinessData` 迁移 CRMW 标的、保存标的转换快照，并更新临时凭证引用。各阶段共用外层事务，任一阶段失败时整次转正回滚。

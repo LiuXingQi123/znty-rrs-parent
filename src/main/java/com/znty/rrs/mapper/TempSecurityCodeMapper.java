@@ -241,6 +241,14 @@ public interface TempSecurityCodeMapper {
     IpAdjustLogBo queryFormalSecurityAdjustHistory(@Param("codes") List<String> codes);
 
     /**
+     * 按凭证代码查询正式 CRMW 凭证首条未删除的在途调库日志 ID
+     *
+     * @param crmwScode 正式 CRMW 凭证代码
+     * @return 在途调库日志 ID，未找到时为 null
+     */
+    Long queryFormalCrmwPendingAdjustLogId(@Param("crmwScode") String crmwScode);
+
+    /**
      * 查询证券类型选项
      *
      * @return 符合条件的证券类型选项列表
