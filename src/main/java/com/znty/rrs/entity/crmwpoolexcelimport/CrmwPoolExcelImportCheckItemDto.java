@@ -12,6 +12,9 @@ import java.util.List;
 @Data
 public class CrmwPoolExcelImportCheckItemDto {
 
+    /** 当前校验明细 ID，用于跨页勾选和流程改选 */
+    private String checkResultId;
+
     /** 服务端校验时核实的标的评级主体 */
     private RatingCompanySelectionReq selectedRatingCompany;
 

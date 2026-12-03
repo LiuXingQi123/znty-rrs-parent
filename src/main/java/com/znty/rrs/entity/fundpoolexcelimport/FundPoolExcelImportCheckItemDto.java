@@ -11,6 +11,9 @@ import lombok.Data;
 @Data
 public class FundPoolExcelImportCheckItemDto {
 
+    /** 当前校验明细 ID，用于跨页勾选和流程改选 */
+    private String checkResultId;
+
     /** 基金代码 */
     private String fundCode;
 

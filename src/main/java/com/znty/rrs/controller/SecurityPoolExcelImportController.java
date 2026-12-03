@@ -1,5 +1,6 @@
 package com.znty.rrs.controller;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.znty.rrs.common.ApiResponse;
 import com.znty.rrs.common.PageResult;
 import com.znty.rrs.entity.securitypoolexcelimport.PoolClearSummaryDto;
@@ -82,6 +83,17 @@ public class SecurityPoolExcelImportController {
     public ApiResponse<SecurityPoolExcelImportDto> editRatingCompany(@RequestBody SecurityPoolExcelImportReq req) {
         // 保存同一证券各导入行的评级主体，并清除旧校验结果
         return ApiResponse.success(securityPoolExcelImportService.editRatingCompany(req));
+    }
+
+    /**
+     * 分页查询调库校验结果或提交确认结果
+     *
+     * @param req 导入批次号、校验版本、筛选条件和跨页勾选范围
+     * @return 当前页明细及符合条件的总条数
+     */
+    @PostMapping("/queryCheckPage")
+    public ApiResponse<PageResult<ObjectNode>> queryCheckPage(@RequestBody SecurityPoolExcelImportReq req) {
+        return ApiResponse.success(securityPoolExcelImportService.queryCheckPage(req));
     }
 
     /**

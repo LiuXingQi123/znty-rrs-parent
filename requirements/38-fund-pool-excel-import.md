@@ -1,5 +1,12 @@
 # 38 基金池 Excel 导入
 
+## 大批量导入与分页
+
+- 单次最多 20,000 个非空 Excel 数据行，按整批执行校验。逐项结果每批最多 1,000 条，写入通用表 `sys_imp_tmp_chk_detl`，导入行与展开结果各自统计。
+- 校验版本 `check_version` 使用北京时间的 `yyyyMMddHHmmssSSS` 格式，同一批次每轮校验使用更新的版本。校验明细可保存备注 `memo`。
+- `queryItemPage` 查询原始明细。`queryCheckPage` 按导入批次及当前校验版本查询结果，导入明细、校验结果和提交弹窗前端默认每页 5 条，最多可选每页 4000 条，显示总条数，支持翻页、换页大小和跳页。校验结果支持调整对象名称、调整对象代码、投资池名称包含查询，并可与状态筛选组合。「有调整提示」只展示仍可调整且有提示的项目。支持跨页保留适用的勾选和流程选择。提交弹窗在已选项中支持同样三个查询条件，显示每项实际投资池与调整方向，筛选只影响当前显示。前端去掉输入的首尾空格。
+- 分页页面提交当前校验版本、适用的勾选范围和改过的流程，后端批量读取快照，沿用既有复核及提交事务。
+
 ## 页面与模板
 
 页面 `fund_pool_excel_import.html` 沿用证券池 Excel 导入的参数卡、模板上传卡、导入明细和调库校验结果页签，以及选择调库流程弹窗。基金业务使用独立接口 `/api/v1/fundPoolExcelImport`。
@@ -9,7 +16,7 @@
 - 投资类型只接受 `stock/equity_hybrid/money_market/bond_hybrid/other`；风管领导审批只接受 `0/1`。预览中文由前端字典显示；非法原始文本仍可查看。
 - 基金名称以 `rrs_fundinfo` 主档为准。原始基金代码保留在导入明细；主档匹配成功后校验、清空保留集合、跨行冲突及提交使用主档权威代码，避免大小写导致误清空或重复申请。
 - `commonFile/downloadTemplate` 使用 `templateCode=fund_pool_import`；模板首表为七列数据，第二表为填写说明，投资类型及风管审批带下拉约束。
-- 仅首 sheet、xls/xlsx、5MB、最多 2000 个非空数据行；保留 Excel 真实行号。
+- 仅解析首个工作表，支持 xls/xlsx，文件不超过 5MB，最多 20000 个非空数据行。保留 Excel 真实行号。导入明细和校验结果每批最多写入 1000 条。
 - 三字段为数字单元格时读取实际数值，避免显示格式把超精度评分或非法审批值舍入成合法值；代码及其他文本沿用既有显示文本读取规则。
 - 调整方向、联动互斥、清空选项及清空专用三字段在上传后锁定。原始明细只读；更改导入参数或原始数据须重置后重新上传。
 - 调整原因和建议各最多 1000 字，可在提交时填写或修改。
@@ -22,7 +29,7 @@
 - 仅允许目标池 `in_flow_id/out_flow_id` 已发布一般流程；不注入快速或批量流程。手工导入显示 `Excel导入`，清空主项显示 `Excel清空`，关系项保留联动/互斥调整类型。
 - 未勾选联动与互斥时只保留主项；主项失败，其关系项不可独立提交。
 - 不同来源组展开到相同基金与目标池时，无论方向是否相同，全部相关组失败；定位前五个来源及总组数，不按基金代码或三字段相等静默合并。
-- 明细 `chk_dscr` 保存最多 500 字的可读摘要；完整原因保留在服务器校验快照并展示于调库校验结果。
+- 明细 `chk_dscr` 保存最多 2000 字的摘要，完整原因保留在服务器校验快照并展示于调库校验结果。
 - 清空仅调入生效；页面须填写清空出库项统一使用的基金评分、投资类型、风管审批三个必填字段。
 - 清空保留集合为全部能解析目标池且代码非空的 Excel 行，包含评分等三字段校验失败行。差集成员取自 `ip_pool_status_fund` 中已审批通过、未删除的当前成员；存在目标池在途流程的差集成员跳过。
 - 清空出库与其关系项同样调用完整基金检查，使用一般调出流程，并使用统一清空三字段。清空失败组不能单独提交关系项。
@@ -36,7 +43,7 @@
 | 接口 | 说明 |
 |---|---|
 | `uploadExcel` | `request` JSON + `file` + 可选原始文件名数组文本 `originalFileNameListJson` |
-| `queryTask` | 批次状态、锁定参数、原始明细首屏、校验快照及提交结果 |
+| `queryTask` | 批次状态、锁定参数、原始明细首屏、校验汇总及提交结果 |
 | `queryItemPage` | 按基金代码/名称及校验状态筛选分页明细 |
 | `checkImport` | 批次加锁，重新校验导入行、清空差集及跨组冲突 |
 | `submitImport` | 批次加锁，仅接纳服务器校验结果允许的一般流程选择并整批提交 |
@@ -44,7 +51,7 @@
 
 复用已注册通用表，无 DDL 和新 SQL 脚本：
 
-- 主表 `sys_imp_tmp`：`biz_type=fund_pool_excel`，`template_code=fund_pool_import`；`fld001` 为方向；原因/建议存现有 TEXT 槽 `fld011/fld012`，不用 VARCHAR(200) 的 `fld002/fld003`。`option_json` 存固定选项及清空三字段，`result_json` 存完整校验与提交快照。
+- 主表 `sys_imp_tmp`：`biz_type=fund_pool_excel`，`template_code=fund_pool_import`；`fld001` 为方向；原因/建议存现有 TEXT 槽 `fld011/fld012`，不用 VARCHAR(200) 的 `fld002/fld003`。`option_json` 存固定选项及清空三字段，`result_json` 存校验版本、主键范围和提交汇总。
 - 明细 `sys_imp_tmp_detl`：`fld001~007` 为原始基金代码、主档名称、父池、子池、评分原文、投资类型原文、风管审批原文；`fld009/010` 为解析池 ID/类型。三字段非法原文不覆盖。
 - 明细 API：`id/rowNo/fundCode/fundName/parentPoolName/childPoolName/fundScoreRaw/fundInvestmentTypeRaw/needRiskLeaderApprovalRaw/targetPoolId/poolType` 及校验/保存状态。
 - 校验项包含来源明细 ID、行号、独立分组键、三字段、方向、来源类型、阻断/警告和 `FundAdjustCheckDto.FlowOption`。客户端仅选择 `selectedFlowId/selectedFlowKey/selectedFlowType`。

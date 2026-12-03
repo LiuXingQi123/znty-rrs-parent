@@ -129,6 +129,28 @@ public class SecurityPoolExcelImportMapperTest {
         }
     }
 
+    /** 一次查询 1000 个主体代码时，能匹配首尾条件 */
+    @Test
+    public void shouldMatchOneThousandCompanyCodesInOneQuery() throws Exception {
+        try (SqlSession session = openSession("company_excel_match_limit")) {
+            try (Statement statement = session.getConnection().createStatement()) {
+                statement.execute("CREATE SCHEMA ais_inv_ods");
+                statement.execute("CREATE TABLE ais_inv_ods.wind_compintroduction "
+                        + "(COMP_ID VARCHAR(40), COMP_NAME VARCHAR(200), COMP_SNAME VARCHAR(100), REGISTERNUMBER VARCHAR(30))");
+                statement.execute("INSERT INTO ais_inv_ods.wind_compintroduction VALUES "
+                        + "('C0', '首个主体', NULL, NULL), ('C999', '最后一个主体', NULL, NULL)");
+            }
+            List<String> values = new ArrayList<>();
+            for (int i = 0; i < 1000; i++) {
+                values.add("C" + i);
+            }
+            SecurityPoolExcelImportMapper mapper = session.getMapper(SecurityPoolExcelImportMapper.class);
+            assertThat(mapper.queryCompanyMatchList(1, values))
+                    .extracting(CompanyImportMatchDto::getLookupValue)
+                    .containsExactlyInAnyOrder("C0", "C999");
+        }
+    }
+
     /** 未发债主体的详情和提交信息由公司简介返回，旧发行人记录不能覆盖主体身份。 */
     @Test
     public void shouldResolveUnissuedCompanyForCheckAndSubmit() throws Exception {

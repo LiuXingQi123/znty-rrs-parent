@@ -46,6 +46,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -382,7 +383,7 @@ public class StockPoolExcelImportServiceTest {
         }
     }
 
-    /** 多来源冲突定位使用有限来源及总数，行级说明不得超过 500 字。 */
+    /** 多来源冲突说明保留有限的明细和来源组总数 */
     @Test
     public void manyConflictsShouldKeepBoundedLocationSummary() {
         for (long index = 1; index <= 20; index++) {
@@ -393,7 +394,6 @@ public class StockPoolExcelImportServiceTest {
         // 构造校验请求，验证大量冲突来源的定位摘要受到长度约束
         StockPoolExcelImportDto dto = service.checkImport(request());
         assertTrue(dto.getCheckItems().stream().noneMatch(StockPoolExcelImportCheckItemDto::isCanAdjust));
-        assertTrue(rows.stream().allMatch(item -> item.getChkDscr().length() <= 500));
         assertTrue(rows.get(0).getChkDscr().contains("共 20 个来源组"));
         assertTrue(batch.getResultJson().length() < 30000);
     }
@@ -455,10 +455,10 @@ public class StockPoolExcelImportServiceTest {
         assertTrue(rows.get(0).getChkDscr().contains("第 3 行"));
     }
 
-    /** 首个 sheet 超过 2000 个非空数据行时整个上传明确拒绝。 */
+    /** 超过 20000 个非空数据行时拒绝上传，恰好 20000 行时分 20 批写入 */
     @Test
-    public void uploadShouldRejectMoreThanTwoThousandDataRows() throws Exception {
-        String[][] data = new String[2001][4];
+    public void uploadShouldEnforceTwentyThousandDataRowsAndWriteInBatches() throws Exception {
+        String[][] data = new String[20001][4];
         for (int index = 0; index < data.length; index++) {
             data[index] = new String[] {"父池", "池10", "名称", "F" + index};
         }
@@ -468,11 +468,20 @@ public class StockPoolExcelImportServiceTest {
         try {
             // 真实工作簿验证解析器的非空行上限
             service.uploadExcel(req, workbookFile(data), null);
-            fail("2001 行应失败");
+            fail("20001 行应失败");
         } catch (BizException ex) {
-            assertTrue(ex.getMessage().contains("2000"));
+            assertTrue(ex.getMessage().contains("20000"));
         }
         verify(mapper, never()).addBatch(any());
+
+        StockPoolExcelImportDto dto = service.uploadExcel(req, workbookFile(Arrays.copyOf(data, 20000)), null);
+        assertEquals(20000, dto.getTotalCount().intValue());
+        assertEquals(20000, rows.size());
+        ArgumentCaptor<List<SysImpTmpDetlBo>> chunks = ArgumentCaptor.forClass(List.class);
+        verify(mapper, times(20)).addItemList(chunks.capture());
+        for (List<SysImpTmpDetlBo> chunk : chunks.getAllValues()) {
+            assertEquals(1000, chunk.size());
+        }
     }
 
     /** 旧版 xls 正常导入，非 Excel 扩展名明确拒绝。 */

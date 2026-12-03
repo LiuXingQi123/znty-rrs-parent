@@ -274,8 +274,15 @@
                , c.COMP_SNAME AS companyShortName
         FROM ais_inv_ods.wind_compintroduction c
         INNER JOIN (
-            <foreach collection="values" item="value" separator="UNION ALL">
+            <!-- 在同一 SQL 内分组，避免长 UNION 链耗尽解析栈 -->
+            <foreach collection="values" item="value" index="index" separator="UNION ALL">
+                <if test="index % 100 == 0">
+                    SELECT lookup_group.lookup_value FROM (
+                </if>
                 SELECT CONCAT(#{value}, '') AS lookup_value
+                <if test="index % 100 == 99 or index == values.size() - 1">
+                    ) lookup_group
+                </if>
             </foreach>
         ) lookup ON
         <choose>

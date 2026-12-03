@@ -1,6 +1,6 @@
 package com.znty.rrs.entity.stockpoolexcelimport;
 
-import com.znty.rrs.common.PageRequest;
+import com.znty.rrs.entity.excelimport.ExcelImportCheckReq;
 import java.util.List;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -10,7 +10,7 @@ import lombok.EqualsAndHashCode;
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class StockPoolExcelImportReq extends PageRequest {
+public class StockPoolExcelImportReq extends ExcelImportCheckReq {
 
     /** 导入批次号 */
     private String impId;

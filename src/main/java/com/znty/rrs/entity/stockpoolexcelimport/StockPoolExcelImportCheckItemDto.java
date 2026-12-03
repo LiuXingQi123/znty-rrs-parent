@@ -10,6 +10,9 @@ import lombok.Data;
 @Data
 public class StockPoolExcelImportCheckItemDto {
 
+    /** 当前校验明细 ID，用于跨页勾选和流程改选 */
+    private String checkResultId;
+
     /** 股票代码 */
     private String stockCode;
 

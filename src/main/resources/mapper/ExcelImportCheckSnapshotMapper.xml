@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.znty.rrs.mapper.ExcelImportCheckSnapshotMapper">
+    <!-- 批量保存本轮校验结果，并回填数据库生成的校验项主键 -->
+    <insert id="addCheckItemList" useGeneratedKeys="true" keyProperty="items.id">
+        INSERT INTO sys_imp_tmp_chk_detl (
+            imp_tmp_id, check_version, source_item_id, source_row_no, adjust_group_key, sort_no
+            , object_code, object_name, target_pool_id, adjust_mode, item_tag, can_adjust
+            , flow_primary, flow_pending, chk_dscr, snapshot_json, memo
+            , crte_time, updt_time
+        ) VALUES
+        <foreach collection="items" item="item" separator=",">
+            (#{item.impTmpId}, #{item.checkVersion}, #{item.sourceItemId}, #{item.sourceRowNo}, #{item.adjustGroupKey}, #{item.sortNo}
+            , #{item.objectCode}, #{item.objectName}, #{item.targetPoolId}, #{item.adjustMode}, #{item.itemTag}, #{item.canAdjust}
+            , #{item.flowPrimary}, #{item.flowPending}, #{item.chkDscr}, #{item.snapshotJson}, #{item.memo}
+            , CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        </foreach>
+    </insert>
+
+    <!-- 按批次、校验版本和主键范围查询结果，可筛选校验结果或本次选中的提交确认项 -->
+    <select id="queryCheckItemList" resultType="com.znty.rrs.entity.bo.SysImpTmpChkDetlBo">
+        SELECT id
+             , source_item_id
+             , flow_primary
+             , snapshot_json
+             , memo
+        FROM sys_imp_tmp_chk_detl
+        WHERE id BETWEEN #{firstId} AND #{lastId}
+          AND imp_tmp_id = #{batchId}
+          AND check_version = #{version}
+        <if test="req != null">
+            <if test="req.checkObjectNamePattern != null">
+                AND (
+                    object_name LIKE #{req.checkObjectNamePattern} ESCAPE '!'
+                    <if test="req.passedFirst">
+                        OR LOWER(JSON_VALUE(snapshot_json, '$.crmwName')) LIKE LOWER(#{req.checkObjectNamePattern}) ESCAPE '!'
+                    </if>
+                )
+            </if>
+            <if test="req.checkObjectCodePattern != null">
+                AND (
+                    object_code LIKE #{req.checkObjectCodePattern} ESCAPE '!'
+                    <if test="req.passedFirst">
+                        OR LOWER(JSON_VALUE(snapshot_json, '$.crmwScode')) LIKE LOWER(#{req.checkObjectCodePattern}) ESCAPE '!'
+                    </if>
+                )
+            </if>
+            <if test="req.checkPoolNamePattern != null">
+                AND LOWER(COALESCE(JSON_VALUE(snapshot_json, '$.targetPoolName'), JSON_VALUE(snapshot_json, '$.poolName')))
+                    LIKE LOWER(#{req.checkPoolNamePattern}) ESCAPE '!'
+            </if>
+            <choose>
+                <when test="req.checkFilter == 'failed'">
+                    AND can_adjust = 0
+                </when>
+                <when test="req.checkFilter == 'passed'">
+                    AND can_adjust = 1
+                </when>
+                <when test="req.checkFilter == 'tips'">
+                    AND can_adjust = 1
+                    AND JSON_EXTRACT(snapshot_json, '$.failReasons[*]', '$.warnings[*]') IS NOT NULL
+                </when>
+                <when test="req.checkFilter == 'pending'">
+                    AND flow_pending = 1
+                </when>
+            </choose>
+            <if test="req.flowConfirmation">
+                AND can_adjust = 1
+                <if test="req.flowPrimaryOnly">
+                    AND flow_primary = 1
+                </if>
+                <if test="req.selectionResultIds != null and !req.selectionResultIds.isEmpty()">
+                    AND id
+                    <if test="req.selectAllResults">NOT</if>
+                    IN
+                    <foreach collection="req.selectionResultIds" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                </if>
+                <if test="!req.selectAllResults and (req.selectionResultIds == null or req.selectionResultIds.isEmpty())">
+                    AND id IS NULL
+                </if>
+            </if>
+        </if>
+        ORDER BY
+        <if test="req != null and req.passedFirst">
+            can_adjust DESC,
+        </if>
+        sort_no ASC, id ASC
+    </select>
+
+    <!-- 按来源行批量读取流程主项，供提交确认页显示主项名称、代码或查找默认流程 -->
+    <select id="queryCheckFlowPrimaryList" resultType="com.znty.rrs.entity.bo.SysImpTmpChkDetlBo">
+        SELECT id
+             , source_item_id
+             , snapshot_json
+        FROM sys_imp_tmp_chk_detl
+        WHERE id BETWEEN #{firstId} AND #{lastId}
+          AND imp_tmp_id = #{batchId}
+          AND check_version = #{version}
+          AND flow_primary = 1
+          AND can_adjust = 1
+          AND source_item_id IN
+        <foreach collection="sourceIds" item="sourceId" open="(" separator="," close=")">
+            #{sourceId}
+        </foreach>
+        ORDER BY sort_no ASC, id ASC
+    </select>
+
+    <!-- 仅删除指定批次和版本范围内已失效的校验明细 -->
+    <delete id="removeCheckItemList">
+        DELETE FROM sys_imp_tmp_chk_detl
+        WHERE id BETWEEN #{firstId} AND #{lastId}
+          AND imp_tmp_id = #{batchId}
+          AND check_version = #{version}
+    </delete>
+
+    <!-- 批量更新当前校验版本中已改选流程的单项结果 -->
+    <update id="editCheckItemList">
+        UPDATE sys_imp_tmp_chk_detl
+        SET snapshot_json = CASE id
+        <foreach collection="items" item="item">
+            WHEN #{item.id} THEN #{item.snapshotJson}
+        </foreach>
+        END
+        , updt_time = CURRENT_TIMESTAMP
+        WHERE imp_tmp_id = #{batchId}
+          AND check_version = #{version}
+          AND id IN
+        <foreach collection="items" item="item" open="(" separator="," close=")">
+            #{item.id}
+        </foreach>
+    </update>
+
+    <!-- 批量回写原始行的校验状态及已解析字段，CRMW 另回写凭证和主体字段 -->
+    <update id="editSourceItemCheckList">
+        UPDATE sys_imp_tmp_detl
+        SET chk_rslt = CASE id
+            <foreach collection="items" item="item">
+                WHEN #{item.id} THEN #{item.chkRslt,jdbcType=VARCHAR}
+            </foreach>
+            END
+          , chk_dscr = CASE id
+            <foreach collection="items" item="item">
+                WHEN #{item.id} THEN #{item.chkDscr,jdbcType=VARCHAR}
+            </foreach>
+            END
+          , fld002 = CASE id
+            <foreach collection="items" item="item">
+                WHEN #{item.id} THEN #{item.fld002,jdbcType=VARCHAR}
+            </foreach>
+            END
+          , fld009 = CASE id
+            <foreach collection="items" item="item">
+                WHEN #{item.id} THEN #{item.fld009,jdbcType=VARCHAR}
+            </foreach>
+            END
+          , fld010 = CASE id
+            <foreach collection="items" item="item">
+                WHEN #{item.id} THEN #{item.fld010,jdbcType=VARCHAR}
+            </foreach>
+            END
+          , updt_time = CASE id
+            <foreach collection="items" item="item">
+                WHEN #{item.id} THEN #{item.updtTime,jdbcType=TIMESTAMP}
+            </foreach>
+            END
+        <if test="crmw">
+          , fld003 = CASE id
+            <foreach collection="items" item="item">
+                WHEN #{item.id} THEN #{item.fld003,jdbcType=VARCHAR}
+            </foreach>
+            END
+          , fld005 = CASE id
+            <foreach collection="items" item="item">
+                WHEN #{item.id} THEN #{item.fld005,jdbcType=VARCHAR}
+            </foreach>
+            END
+          , fld006 = CASE id
+            <foreach collection="items" item="item">
+                WHEN #{item.id} THEN #{item.fld006,jdbcType=VARCHAR}
+            </foreach>
+            END
+          , fld007 = CASE id
+            <foreach collection="items" item="item">
+                WHEN #{item.id} THEN #{item.fld007,jdbcType=VARCHAR}
+            </foreach>
+            END
+          , fld008 = CASE id
+            <foreach collection="items" item="item">
+                WHEN #{item.id} THEN #{item.fld008,jdbcType=VARCHAR}
+            </foreach>
+            END
+          , fld011 = CASE id
+            <foreach collection="items" item="item">
+                WHEN #{item.id} THEN #{item.fld011,jdbcType=VARCHAR}
+            </foreach>
+            END
+
+        </if>
+        WHERE imp_id = #{impId}
+          AND is_deleted = 0
+          AND id IN
+        <foreach collection="items" item="item" open="(" separator="," close=")">
+            #{item.id}
+        </foreach>
+    </update>
+
+    <!-- 按批次号和来源行主键批量标记提交成功 -->
+    <update id="editSourceItemSaveList">
+        UPDATE sys_imp_tmp_detl
+        SET save_rslt = '1'
+          , save_dscr = '提交成功'
+          , updt_time = CURRENT_TIMESTAMP
+        WHERE imp_id = #{impId}
+          AND is_deleted = 0
+          AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+</mapper>

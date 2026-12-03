@@ -27,6 +27,7 @@ import com.znty.rrs.entity.fundpoolexcelimport.FundPoolExcelImportItemDto;
 import com.znty.rrs.entity.fundpoolexcelimport.FundPoolExcelImportReq;
 import com.znty.rrs.entity.investmentpool.InvestmentPoolDto;
 import com.znty.rrs.exception.BizException;
+import com.znty.rrs.service.ExcelImportCheckSnapshotService.SnapshotSummary;
 import com.znty.rrs.mapper.FundPoolAdjustMapper;
 import com.znty.rrs.mapper.FundPoolExcelImportMapper;
 import com.znty.rrs.mapper.InvestmentPoolMapper;
@@ -70,10 +71,17 @@ public class FundPoolExcelImportService {
     private static final int MAX_FILE_BYTES = 5 * 1024 * 1024;
 
     /** 最大非空数据行数 */
-    private static final int MAX_ROWS = 2000;
+    private static final int MAX_ROWS = 20000;
+
+    /** 导入明细一次批量写入的行数 */
+    private static final int DETAIL_BATCH_SIZE = 1000;
 
     /** JSON 快照序列化组件 */
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    /** 导入校验结果明细存储 */
+    @Resource
+    private ExcelImportCheckSnapshotService excelImportCheckSnapshotService;
 
     /** 导入临时表及基金池查询组件 */
     @Resource
@@ -176,8 +184,9 @@ public class FundPoolExcelImportService {
             items.add(item);
         }
         fundPoolExcelImportMapper.addBatch(batch);
-        for (int index = 0; index < items.size(); index += 200) {
-            fundPoolExcelImportMapper.addItemList(items.subList(index, Math.min(index + 200, items.size())));
+        for (int index = 0; index < items.size(); index += DETAIL_BATCH_SIZE) {
+            int end = Math.min(index + DETAIL_BATCH_SIZE, items.size());
+            fundPoolExcelImportMapper.addItemList(items.subList(index, end));
         }
         req.setImpId(impId);
         req.setPageIndex(1);
@@ -190,7 +199,7 @@ public class FundPoolExcelImportService {
      *
      * 执行顺序：
      * 1. 仅加载基金业务的有效批次
-     * 2. 解析批次状态与快照
+     * 2. 读取批次状态和校验摘要，查询本页原始明细
      *
      * @param req 导入批次号及原始明细分页条件
      * @return 基金 Excel 导入结果
@@ -198,29 +207,61 @@ public class FundPoolExcelImportService {
     public FundPoolExcelImportDto queryTask(FundPoolExcelImportReq req) {
         // 1. 仅加载基金业务的有效批次
         SysImpTmpBo batch = requireBatch(req, false);
-        // 2. 解析批次状态与快照
+        // 2. 整理批次状态、校验摘要和本页原始明细
         FundPoolExcelImportDto dto = toTaskDto(batch);
-        dto.setItems(queryItemPage(req));
+        // 按请求的页码和页大小补齐原始导入行
+        dto.setItems(loadItemPage(req));
         return dto;
+    }
+
+    /**
+     * 查询当前校验版本的一页结果
+     *
+     * 执行顺序：
+     * 1. 确认批次属于当前导入业务，再按校验版本、筛选条件和页大小查询结果
+     *
+     * @param req 批次号、当前校验版本和分页筛选条件
+     * @return 校验结果或提交确认项的本页明细和总条数
+     */
+    @Transactional(readOnly = true)
+    public PageResult<ObjectNode> queryCheckPage(FundPoolExcelImportReq req) {
+        // 确认批次归属后查询指定版本的结果
+        return excelImportCheckSnapshotService.queryCheckPage(requireBatch(req, false), req, false);
     }
 
     /**
      * 分页查询基金原始明细
      *
      * 执行顺序：
-     * 1. 拒绝非基金或已取消批次
-     * 2. 按请求的页码和每页条数开启分页，并用筛选条件查询记录
-     * 3. 将本页记录和查询总条数一起返回
+     * 1. 核对批次号和基金导入批次是否有效
+     * 2. 使用已核实的批次查询当前页明细及总条数
      *
      * @param req 导入批次号、校验结果筛选及分页条件
      * @return 基金 Excel 导入明细及分页信息
      */
     public PageResult<FundPoolExcelImportItemDto> queryItemPage(FundPoolExcelImportReq req) {
-        // 拒绝非基金或已取消批次
+        // 1. 核对批次类型和状态
         requireBatch(req, false);
+        // 2. 按已核实的批次查询本页导入明细
+        return loadItemPage(req);
+    }
+
+    /**
+     * 查询已确认批次的原始导入明细
+     *
+     * 执行顺序：
+     * 1. 用校验状态和关键字查询本页原始导入行
+     * 2. 转换本页明细并保留查询总条数
+     *
+     * @param req 批次号、筛选与分页条件
+     * @return 本页原始行及总数
+     */
+    private PageResult<FundPoolExcelImportItemDto> loadItemPage(FundPoolExcelImportReq req) {
+        // 1. 按请求页大小和筛选条件查询原始导入行
         PageHelper.startPage(req.getPageIndex(), req.getPageSize());
         List<SysImpTmpDetlBo> rows = fundPoolExcelImportMapper.queryItemPage(req.getImpId(), req.getChkRslt(), req.getKeyword());
         PageInfo<SysImpTmpDetlBo> page = new PageInfo<>(rows);
+        // 2. 转换本页导入行，保留查询总数
         List<FundPoolExcelImportItemDto> records = new ArrayList<>();
         for (SysImpTmpDetlBo row : rows) {
             // 映射原始字段，非法三字段仍保留原文
@@ -237,9 +278,9 @@ public class FundPoolExcelImportService {
      * 2. 已提交批次不能重校验
      * 3. 用户身份用于实时权限复核
      * 4. 解析上传时固定的参数
-     * 5. 主项失败的关系项不可单独提交
-     * 6. 以完整服务器快照保存校验结果
-     * 7. 回查最新行状态及校验结果
+     * 5. 阻断主项失败的配套项，按原始行汇总并写回校验状态
+     * 6. 保存当前校验版本和批次摘要，旧请求继续保存整批校验结果
+     * 7. 复用本次已更新的原始行组装指定页，旧请求沿用原任务查询
      *
      * @param req 待校验批次号及实时权限复核的操作人
      * @return 基金 Excel 导入结果
@@ -278,36 +319,64 @@ public class FundPoolExcelImportService {
         }
         // 任何方向的同基金同池跨组冲突均阻断所有相关来源组
         markConflicts(checks);
-        // 5. 主项失败的关系项不可单独提交
+        // 5. 阻断失败主项的配套项，再按原始行汇总并回写校验状态
         blockFailedSourceGroups(checks);
+        Map<Long, FundPoolExcelImportCheckItemDto> primaryBySource = new HashMap<>();
+        for (FundPoolExcelImportCheckItemDto item : checks) {
+            if ("manual".equals(item.getItemTag())) {
+                primaryBySource.putIfAbsent(item.getSourceItemId(), item);
+            }
+        }
         int pass = 0;
         for (SysImpTmpDetlBo row : rows) {
-            FundPoolExcelImportCheckItemDto primary = checks.stream()
-                    .filter(item -> Objects.equals(row.getId(), item.getSourceItemId()) && "manual".equals(item.getItemTag()))
-                    .findFirst().orElse(null);
+            FundPoolExcelImportCheckItemDto primary = primaryBySource.get(row.getId());
             boolean ok = primary != null && primary.isCanAdjust();
             row.setChkRslt(ok ? "1" : "2");
-            // 明细说明只保存限长摘要，完整原因保留在服务器校验快照
-            row.setChkDscr(ok ? "校验通过" : primary == null ? "校验无主项" : summarizeFailures(primary.getFailReasons()));
+            // 明细回写校验结论或主项失败原因
+            row.setChkDscr(ok ? "校验通过" : primary == null ? "校验无主项"
+                    : String.join("；", primary.getFailReasons()));
             row.setUpdtTime(new Date());
-            fundPoolExcelImportMapper.editItemCheckResult(row);
+            if (!req.isPagedCheckResults()) {
+                fundPoolExcelImportMapper.editItemCheckResult(row);
+            }
             if (ok) {
                 pass++;
             }
+        }
+        if (req.isPagedCheckResults()) {
+            // 批量保存校验后的原始行状态
+            excelImportCheckSnapshotService.saveSourceChecks(batch.getImpId(), rows, false);
         }
         batch.setPassCount(pass);
         batch.setFailCount(rows.size() - pass);
         long failedChecks = checks.stream().filter(item -> !item.isCanAdjust()).count();
         batch.setChkRslt(failedChecks == 0 ? "1" : "2");
         batch.setChkDscr("导入行通过 " + pass + " 条，失败 " + (rows.size() - pass) + " 条；不可调整项 " + failedChecks + " 条");
-        ObjectNode snapshot = objectMapper.createObjectNode();
-        snapshot.set("checkItems", objectMapper.valueToTree(checks));
-        // 6. 以完整服务器快照保存校验结果
-        batch.setResultJson(writeJson(snapshot));
+        // 6. 保存本轮校验结果和批次摘要
+        if (req.isPagedCheckResults()) {
+            batch.setResultJson(excelImportCheckSnapshotService.replaceFundSnapshot(batch, checks));
+        } else {
+            ObjectNode snapshot = objectMapper.createObjectNode();
+            snapshot.set("checkItems", objectMapper.valueToTree(checks));
+            // 保存旧请求使用的整批校验结果
+            batch.setResultJson(writeJson(snapshot));
+        }
         batch.setUpdtTime(new Date());
         fundPoolExcelImportMapper.editBatchCheckResult(batch);
-        // 7. 回查最新行状态及校验结果
-        return queryTask(req);
+        // 7. 旧请求继续查询任务，分页请求复用本次已读原始行
+        if (!req.isPagedCheckResults()) {
+            // 沿用旧请求的任务及明细查询条件
+            return queryTask(req);
+        }
+        // 按请求页码和页大小从已更新的原始行取数
+        int pageIndex = req.getPageIndex();
+        int pageSize = req.getPageSize();
+        // 根据已经汇总的批次状态生成任务信息
+        FundPoolExcelImportDto dto = toTaskDto(batch);
+        List<FundPoolExcelImportItemDto> details = rows.stream().skip((long) (pageIndex - 1) * pageSize)
+                .limit(pageSize).map(this::toItemDto).collect(Collectors.toList());
+        dto.setItems(new PageResult<>(details, rows.size(), pageIndex, pageSize));
+        return dto;
     }
 
     /**
@@ -317,9 +386,9 @@ public class FundPoolExcelImportService {
      * 1. 原因建议使用 TEXT 业务槽，仍限制用户输入长度
      * 2. 提交与校验、取消共用批次锁
      * 3. 防止重复提交
-     * 4. 业务身份与可提交结果只读取服务器快照
+     * 4. 读取服务器校验结果，分页提交时核对当前版本和改选流程
      * 5. 用完整来源组构造独立基金提交请求
-     * 6. 保存可恢复的提交结果，序列化失败不能静默丢失快照
+     * 6. 回写来源明细和所选流程，保存批次提交结果
      * 7. 返回审批申请结果，池状态仍由最终审批落地
      *
      * @param req 批次号、已有候选流程选择及提交说明
@@ -336,10 +405,16 @@ public class FundPoolExcelImportService {
         if ("0".equals(batch.getChkRslt()) || batch.getResultJson() == null) {
             throw new BizException("请先校验导入数据");
         }
-        // 4. 业务身份与可提交结果只读取服务器快照
-        List<FundPoolExcelImportCheckItemDto> checks = readChecks(batch.getResultJson());
+        // 4. 按快照格式读取校验结果，并核对页面改选流程
+        SnapshotSummary summary = ExcelImportCheckSnapshotService.readSummary(objectMapper, batch);
+        if (summary != null || req.getCheckVersion() != null) {
+            excelImportCheckSnapshotService.requireVersion(summary, req.getCheckVersion());
+        }
+        List<FundPoolExcelImportCheckItemDto> checks = summary == null ? readChecks(batch.getResultJson())
+                : excelImportCheckSnapshotService.queryFundSnapshot(batch, summary);
         // 根据客户端选择核对服务器候选，忽略其业务字段
-        applySelectedFlows(checks, req.getCheckItems());
+        applySelectedFlows(checks, summary == null ? req.getCheckItems()
+                : excelImportCheckSnapshotService.resolveFundSelection(checks, req));
         // 再次阻断失败来源组，避免附属项独立提交
         blockFailedSourceGroups(checks);
         // 5. 用完整来源组构造独立基金提交请求
@@ -367,20 +442,33 @@ public class FundPoolExcelImportService {
         Set<Long> savedSources = checks.stream().filter(FundPoolExcelImportCheckItemDto::isCanAdjust)
                 .filter(item -> "manual".equals(item.getItemTag())).map(FundPoolExcelImportCheckItemDto::getSourceItemId)
                 .collect(Collectors.toSet());
-        for (SysImpTmpDetlBo row : fundPoolExcelImportMapper.queryBatchItemList(batch.getImpId())) {
-            if (savedSources.contains(row.getId())) {
-                row.setSaveRslt("1");
-                row.setSaveDscr("提交成功");
-                row.setUpdtTime(new Date());
-                fundPoolExcelImportMapper.editItemSaveResult(row);
+        if (summary != null) {
+            // 按已提交来源 ID 批量回写，无需再次读取整批原始行
+            excelImportCheckSnapshotService.saveSubmittedSources(batch.getImpId(), savedSources);
+        } else {
+            for (SysImpTmpDetlBo row : fundPoolExcelImportMapper.queryBatchItemList(batch.getImpId())) {
+                if (savedSources.contains(row.getId())) {
+                    row.setSaveRslt("1");
+                    row.setSaveDscr("提交成功");
+                    row.setUpdtTime(new Date());
+                    fundPoolExcelImportMapper.editItemSaveResult(row);
+                }
             }
         }
-        ObjectNode snapshot = objectMapper.createObjectNode();
-        snapshot.set("checkItems", objectMapper.valueToTree(checks));
+        ObjectNode snapshot;
+        if (summary == null) {
+            snapshot = objectMapper.createObjectNode();
+            snapshot.set("checkItems", objectMapper.valueToTree(checks));
+        } else {
+            // 保存基金本次实际选用的流程，供结果页展示
+            excelImportCheckSnapshotService.saveFundSelectedFlows(batch, summary, checks, req.getFlowChoices());
+            // 在分页校验摘要中保留原版本和统计数据
+            snapshot = (ObjectNode) readJson(batch.getResultJson());
+        }
         snapshot.set("logIds", objectMapper.valueToTree(logIds));
         snapshot.set("adjustBatchNoList", objectMapper.valueToTree(batchNos));
         snapshot.put("submitted", true);
-        // 6. 保存可恢复的提交结果，序列化失败不能静默丢失快照
+        // 6. 回写成功提交的来源、流程及批次结果
         batch.setResultJson(writeJson(snapshot));
         batch.setSaveRslt("1");
         batch.setSaveDscr("提交成功，共 " + logIds.size() + " 条基金调库记录");
@@ -400,24 +488,31 @@ public class FundPoolExcelImportService {
      * 取消未提交批次，返回取消前完整上下文及取消状态
      *
      * 执行顺序：
-     * 1. 与提交串行化后取消批次
-     * 2. 已提交申请不能经导入重置取消
-     * 3. 保留取消结果供页面重置
+     * 1. 锁定导入批次，确认尚未提交后才允许取消
+     * 2. 清理本批分页校验结果，再将原始明细和批次标记为删除
+     * 3. 返回已取消的任务信息，供页面重置
      *
      * @param req 待取消的未提交批次号
      * @return 基金 Excel 导入结果
      */
     @Transactional(rollbackFor = Exception.class)
     public FundPoolExcelImportDto cancelImport(FundPoolExcelImportReq req) {
-        // 1. 与提交串行化后取消批次
+        // 1. 锁定批次，并确认尚未提交
         SysImpTmpBo batch = requireBatch(req, true);
-        // 2. 已提交申请不能经导入重置取消
+        // 核对批次尚未提交
         requireUnsubmitted(batch);
+        // 2. 清理本批校验结果，再标记明细和批次已删除
+        SnapshotSummary cancelledSnapshot = ExcelImportCheckSnapshotService.readSummary(objectMapper, batch);
+        if (cancelledSnapshot != null) {
+            // 清除已取消批次的校验明细
+            excelImportCheckSnapshotService.removeSnapshot(batch, cancelledSnapshot);
+            batch.setResultJson(null);
+        }
         fundPoolExcelImportMapper.deleteItemsByImpIdSoft(batch.getImpId());
         fundPoolExcelImportMapper.deleteBatchSoft(batch.getImpId());
         batch.setSaveRslt("3");
         batch.setSaveDscr("已取消");
-        // 3. 保留取消结果供页面重置
+        // 3. 返回已取消的批次状态，供页面重置
         return toTaskDto(batch);
     }
 
@@ -707,27 +802,31 @@ public class FundPoolExcelImportService {
      * 从客户端仅读取服务器已保存项的一般流程选择
      *
      * 执行顺序：
-     * 1. 按分组键和来源行等标识定位服务端明细
-     * 2. 校验客户端选中的流程，再把合法选择写回对应明细
+     * 1. 没有流程改选时直接结束，否则按来源组、来源行、目标池和项类型整理服务端结果
+     * 2. 找到服务器原校验项，核对改选流程来自原候选后写回
      *
      * @param stored 服务器持久化的校验项及可选流程候选
      * @param requested 客户端流程选择，仅用于匹配已有候选
      */
     private void applySelectedFlows(List<FundPoolExcelImportCheckItemDto> stored,
                                    List<FundPoolExcelImportCheckItemDto> requested) {
-        if (requested == null) {
+        // 1. 仅在有改选时整理服务器校验项
+        if (requested == null || requested.isEmpty()) {
             return;
         }
+        Map<List<Object>, FundPoolExcelImportCheckItemDto> bySource = new HashMap<>();
+        for (FundPoolExcelImportCheckItemDto item : stored) {
+            bySource.putIfAbsent(Arrays.asList(item.getAdjustGroupKey(), item.getSourceItemId(),
+                    item.getTargetPoolId(), item.getItemTag()), item);
+        }
+        // 2. 核对业务对象、调整方向和服务器候选流程
         for (FundPoolExcelImportCheckItemDto selection : requested) {
             if (selection == null) {
                 throw new BizException("流程选择项不能为空");
             }
             // 通过来源组、来源明细和目标池定位服务器快照中的原始校验项
-            FundPoolExcelImportCheckItemDto target = stored.stream().filter(item ->
-                    Objects.equals(item.getAdjustGroupKey(), selection.getAdjustGroupKey())
-                    && Objects.equals(item.getSourceItemId(), selection.getSourceItemId())
-                    && Objects.equals(item.getTargetPoolId(), selection.getTargetPoolId())
-                    && Objects.equals(item.getItemTag(), selection.getItemTag())).findFirst().orElse(null);
+            FundPoolExcelImportCheckItemDto target = bySource.get(Arrays.asList(selection.getAdjustGroupKey(),
+                    selection.getSourceItemId(), selection.getTargetPoolId(), selection.getItemTag()));
             if (target == null || !Objects.equals(target.getFundCode(), selection.getFundCode())
                     || !Objects.equals(target.getAdjustDirection(), selection.getAdjustDirection())) {
                 throw new BizException("流程选择与服务器校验结果不一致，请重新校验");
@@ -1012,7 +1111,7 @@ public class FundPoolExcelImportService {
      *
      * 执行顺序：
      * 1. 还原上传时固定参数
-     * 2. 读取已保存的校验快照
+     * 2. 分页格式只读取校验摘要，旧格式读取整批结果，已提交时另补充调库记录
      *
      * @param batch 包含业务参数和校验、提交快照的持久化批次
      * @return 基金 Excel 导入结果
@@ -1046,12 +1145,22 @@ public class FundPoolExcelImportService {
         dto.setClearNeedRiskLeaderApproval(options.path("clearNeedRiskLeaderApproval").isNull() ? null
                 : options.path("clearNeedRiskLeaderApproval").intValue());
         dto.setCheckDone(batch.getResultJson() != null && !"0".equals(batch.getChkRslt()));
-        // 2. 读取已保存的校验快照
-        List<FundPoolExcelImportCheckItemDto> checks = readChecks(batch.getResultJson());
-        dto.setCheckItems(checks);
-        int passed = (int) checks.stream().filter(FundPoolExcelImportCheckItemDto::isCanAdjust).count();
-        dto.setCheckPassCount(passed);
-        dto.setCheckFailCount(checks.size() - passed);
+        // 2. 分页格式回填版本和统计，旧格式回填完整校验结果
+        SnapshotSummary summary = ExcelImportCheckSnapshotService.readSummary(objectMapper, batch);
+        if (summary == null) {
+            List<FundPoolExcelImportCheckItemDto> checks = readChecks(batch.getResultJson());
+            dto.setCheckItems(checks);
+            int passed = (int) checks.stream().filter(FundPoolExcelImportCheckItemDto::isCanAdjust).count();
+            dto.setCheckPassCount(passed);
+            dto.setCheckFailCount(checks.size() - passed);
+        } else {
+            dto.setCheckVersion(summary.getCheckVersion());
+            dto.setCheckPassCount(summary.getCheckPassCount());
+            dto.setCheckPrimaryCount(summary.getCheckPrimaryCount());
+            dto.setCheckFailCount(summary.getCheckFailCount());
+            dto.setMissingFlowIds(summary.getMissingFlowIds());
+            dto.setHasAdjustTips(summary.isHasAdjustTips());
+        }
         if ("1".equals(batch.getSaveRslt())) {
             // 还原已提交批次的基金日志和审批批次号
             JsonNode snapshot = readJson(batch.getResultJson());
@@ -1170,20 +1279,6 @@ public class FundPoolExcelImportService {
                 || (req.getAdjustAdvice() != null && req.getAdjustAdvice().length() > 1000))) {
             throw new BizException("调整原因和调整建议各不能超过 1000 字");
         }
-    }
-
-    /**
-     * 限制行级说明长度，完整失败原因仍可在调库校验结果查看
-     *
-     * 执行顺序：
-     * 1. 用分号连接各条失败原因，长度超过 500 时保留前 460 个字符并提示查看完整结果
-     *
-     * @param failures 保留在完整快照中的行级失败原因
-     * @return 截短后的失败原因汇总
-     */
-    private String summarizeFailures(List<String> failures) {
-        String text = String.join("；", failures);
-        return text.length() <= 500 ? text : text.substring(0, 460) + "…完整原因请查看调库校验结果";
     }
 
     /**

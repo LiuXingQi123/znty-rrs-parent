@@ -1,6 +1,6 @@
 package com.znty.rrs.entity.securitypoolexcelimport;
 
-import com.znty.rrs.common.PageRequest;
+import com.znty.rrs.entity.excelimport.ExcelImportCheckReq;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -11,7 +11,7 @@ import java.util.List;
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class SecurityPoolExcelImportReq extends PageRequest {
+public class SecurityPoolExcelImportReq extends ExcelImportCheckReq {
 
     /** 导入批次号 */
     private String impId;

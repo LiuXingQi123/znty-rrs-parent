@@ -3597,6 +3597,7 @@ public class ScriptToolService {
                 "rrs_temp_fund_code_update_log",
                 "sys_imp_tmp",
                 "sys_imp_tmp_detl",
+                "sys_imp_tmp_chk_detl",
                 "ip_crmw_rule_alert_evt",
                 "ip_crmw_rule_alert"
         );
@@ -3658,7 +3659,9 @@ public class ScriptToolService {
                 // 构建可清空表信息
                 buildTable("znty_rrs", "sys_imp_tmp", "通用导入临时主表"),
                 // 构建可清空表信息
-                buildTable("znty_rrs", "sys_imp_tmp_detl", "通用导入临时明细")
+                buildTable("znty_rrs", "sys_imp_tmp_detl", "通用导入临时明细"),
+                // 将分页校验结果纳入导入临时数据的清空范围
+                buildTable("znty_rrs", "sys_imp_tmp_chk_detl", "通用导入校验结果明细")
         )));
         // 构建可清空表分组
         groups.add(buildTableGroup("security-master", "证券与临时代码", "znty_rrs", Arrays.asList(

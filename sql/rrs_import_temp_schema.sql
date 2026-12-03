@@ -12,6 +12,8 @@ SET NAMES utf8mb4;
 -- ----------------------------------------------------------------------------
 -- 删除旧表（若存在）
 -- ----------------------------------------------------------------------------
+-- 删除通用导入校验结果明细表
+DROP TABLE IF EXISTS sys_imp_tmp_chk_detl;
 -- 删除通用导入临时明细表
 DROP TABLE IF EXISTS `sys_imp_tmp_detl`;
 -- 删除通用导入临时主表
@@ -37,7 +39,7 @@ CREATE TABLE `sys_imp_tmp`
     `pass_count`    INT           DEFAULT NULL COMMENT '校验通过数',
     `fail_count`    INT           DEFAULT NULL COMMENT '校验失败数',
     `chk_rslt`      VARCHAR(1)    DEFAULT NULL COMMENT '批次校验结果：0=未校验 / 1=全部通过 / 2=存在失败',
-    `chk_dscr`      VARCHAR(500)  DEFAULT NULL COMMENT '批次校验说明',
+    `chk_dscr`      VARCHAR(2000) DEFAULT NULL COMMENT '批次校验说明',
     `save_rslt`     VARCHAR(1)    DEFAULT NULL COMMENT '保存结果：0=未保存 / 1=成功 / 2=失败 / 3=已取消',
     `save_dscr`     VARCHAR(500)  DEFAULT NULL COMMENT '保存说明',
     `imp_time`      DATETIME      DEFAULT NULL COMMENT '导入时间',
@@ -84,7 +86,7 @@ CREATE TABLE `sys_imp_tmp_detl`
     `imp_id`      VARCHAR(32)  DEFAULT NULL COMMENT '导入批次号',
     `row_no`      INT          DEFAULT NULL COMMENT 'Excel 行号',
     `chk_rslt`    VARCHAR(1)   DEFAULT NULL COMMENT '校验结果：0=待校验 / 1=通过 / 2=失败',
-    `chk_dscr`    VARCHAR(500) DEFAULT NULL COMMENT '校验说明',
+    `chk_dscr`    VARCHAR(2000) DEFAULT NULL COMMENT '校验说明',
     `save_rslt`   VARCHAR(1)   DEFAULT NULL COMMENT '保存结果：0=未保存 / 1=成功 / 2=失败 / 3=跳过',
     `save_dscr`   VARCHAR(500) DEFAULT NULL COMMENT '保存说明',
     `imp_time`    DATETIME     DEFAULT NULL COMMENT '导入时间',
@@ -128,3 +130,35 @@ CREATE TABLE `sys_imp_tmp_detl`
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci
   COMMENT = '通用导入临时明细表';
+
+-- ----------------------------------------------------------------------------
+-- 3. 通用导入校验结果明细表
+-- 每行保存实际调整项，批次摘要记录当前校验版本及主键查询范围
+-- ----------------------------------------------------------------------------
+CREATE TABLE sys_imp_tmp_chk_detl
+(
+    id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键 ID',
+    imp_tmp_id       BIGINT       DEFAULT NULL COMMENT '导入批次主键',
+    check_version    VARCHAR(17)   DEFAULT NULL COMMENT '校验版本，格式 yyyyMMddHHmmssSSS',
+    source_item_id   BIGINT       DEFAULT NULL COMMENT '原始导入明细主键',
+    source_row_no    INT          DEFAULT NULL COMMENT '来源 Excel 行号',
+    adjust_group_key VARCHAR(300) DEFAULT NULL COMMENT '调整组标识',
+    sort_no          INT          DEFAULT NULL COMMENT '校验结果展示顺序',
+    object_code      VARCHAR(100) DEFAULT NULL COMMENT '实际调整对象代码',
+    object_name      VARCHAR(300) DEFAULT NULL COMMENT '实际调整对象名称',
+    target_pool_id   BIGINT       DEFAULT NULL COMMENT '目标投资池主键',
+    adjust_mode      VARCHAR(16)  DEFAULT NULL COMMENT '调整方向，沿用各业务校验结果代码',
+    item_tag         VARCHAR(32)  DEFAULT NULL COMMENT '调整项标签：manual=手工 / linkage=联动 / mutex=互斥 / related=关联 / clear=清空',
+    can_adjust       TINYINT(1)   DEFAULT NULL COMMENT '是否可调整：0=否 / 1=是',
+    flow_primary     TINYINT(1)   DEFAULT NULL COMMENT '是否为需要确认流程的主项：0=否 / 1=是',
+    flow_pending     TINYINT(1)   DEFAULT NULL COMMENT '是否待选流程：0=否 / 1=是',
+    chk_dscr         VARCHAR(2000) DEFAULT NULL COMMENT '校验说明摘要',
+    snapshot_json    MEDIUMTEXT   DEFAULT NULL COMMENT '单项服务端校验快照',
+    memo             VARCHAR(500) DEFAULT NULL COMMENT '备注',
+    crte_time        DATETIME     DEFAULT NULL COMMENT '创建时间',
+    updt_time        DATETIME     DEFAULT NULL COMMENT '修改时间',
+    PRIMARY KEY (id)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_0900_ai_ci
+  COMMENT = '通用导入校验结果明细表';

@@ -303,7 +303,7 @@ public class SecurityPoolExcelImportServiceTest {
         PageHelper.clearPage();
     }
 
-    /** 3000 个主体的内部校验只需六次匹配查询，重校验重新读取，不跨请求复用。 */
+    /** 3000 个主体分三批匹配，重新校验时按当前数据再次查询 */
     @Test
     public void checkCompany_ShouldBatchThousandsOfMatchesAndRefreshNextRequest() {
         List<SysImpTmpDetlBo> rows = new ArrayList<>();
@@ -316,7 +316,7 @@ public class SecurityPoolExcelImportServiceTest {
             rows.add(row);
             companyMatches.put("0|CREDIT" + i, Collections.singletonList("COMP" + i));
         }
-        // 仅上传限制为 2000 行；此处直接构造存储明细验证批量算法的规模与次数
+        // 使用已上传的主体明细验证分批匹配与查询次数
         SecurityPoolExcelImportReq req = prepareCompanyCheck("out", rows);
         SecurityPoolExcelImportDto result = service.checkImport(req);
         assertEquals(3000, result.getPassCount().intValue());
@@ -326,9 +326,9 @@ public class SecurityPoolExcelImportServiceTest {
         verify(importMapper, never()).queryItemPage(anyString(), any(), any());
         verify(importMapper, never()).queryItemCountByCheckResult(anyString(), any());
         ArgumentCaptor<List<String>> chunks = ArgumentCaptor.forClass(List.class);
-        verify(importMapper, times(6)).queryCompanyMatchList(eq(0), chunks.capture());
+        verify(importMapper, times(3)).queryCompanyMatchList(eq(0), chunks.capture());
         for (List<String> chunk : chunks.getAllValues()) {
-            assertEquals(500, chunk.size());
+            assertEquals(1000, chunk.size());
         }
         verify(importMapper, never()).queryCompanyMatchList(eq(1), anyList());
         verify(importMapper, never()).queryCompanyMatchList(eq(2), anyList());
@@ -336,15 +336,15 @@ public class SecurityPoolExcelImportServiceTest {
         companyMatches.put("0|CREDIT0", Collections.singletonList("CHANGED_COMP"));
         service.checkImport(req);
         assertEquals("CHANGED_COMP", rows.get(0).getFld001());
-        verify(importMapper, times(12)).queryCompanyMatchList(eq(0), anyList());
+        verify(importMapper, times(6)).queryCompanyMatchList(eq(0), anyList());
         verify(batchCompanyAdjustCheckService, times(2)).load(anyMap(), anySet(), anyBoolean());
     }
 
-    /** 1000 行明细分五次写入，并在批次摘要之前保存 */
+    /** 1001 行明细分两批回写，并在批次摘要之前保存 */
     @Test
-    public void checkCompany_ShouldWriteThousandRowsInFiveBatches() {
+    public void checkCompany_ShouldWriteDetailInBatchesOfUpToOneThousand() {
         List<SysImpTmpDetlBo> rows = new ArrayList<>();
-        for (int i = 0; i < 1000; i++) {
+        for (int i = 0; i < 1001; i++) {
             String code = "COMP" + i;
             SysImpTmpDetlBo row = new SysImpTmpDetlBo();
             row.setId((long) i + 1);
@@ -357,14 +357,14 @@ public class SecurityPoolExcelImportServiceTest {
 
         SecurityPoolExcelImportDto result = service.checkImport(req);
 
-        assertEquals(1000, result.getPassCount().intValue());
+        assertEquals(1001, result.getPassCount().intValue());
         InOrder writes = inOrder(importMapper);
-        for (int i = 0; i < rows.size(); i += 200) {
-            writes.verify(importMapper).editItemCheckResultList(
-                    eq(req.getImpId()), eq(rows.subList(i, i + 200)), any(Date.class));
-        }
+        writes.verify(importMapper).editItemCheckResultList(
+                eq(req.getImpId()), eq(rows.subList(0, 1000)), any(Date.class));
+        writes.verify(importMapper).editItemCheckResultList(
+                eq(req.getImpId()), eq(rows.subList(1000, 1001)), any(Date.class));
         writes.verify(importMapper).editBatchCheckResult(any(SysImpTmpBo.class));
-        verify(importMapper, times(5)).editItemCheckResultList(eq(req.getImpId()), anyList(), any(Date.class));
+        verify(importMapper, times(2)).editItemCheckResultList(eq(req.getImpId()), anyList(), any(Date.class));
     }
 
     /** 相同目标池的权限拒绝在当前批次复用，不影响每行失败结果。 */
@@ -953,7 +953,7 @@ public class SecurityPoolExcelImportServiceTest {
         main.setFlowId(112L);
         req.setCheckItems(Collections.singletonList(main));
         List<SecurityPoolExcelImportCheckItemDto> selected = ReflectionTestUtils.invokeMethod(
-                service, "filterSubmittableCheckItems", req, batch);
+                service, "filterSubmittableCheckItems", req, batch, null);
         assertEquals(1, selected.size());
         assertEquals(Long.valueOf(10L), selected.get(0).getSourceItemId());
         assertEquals(Long.valueOf(112L), selected.get(0).getFlowId());

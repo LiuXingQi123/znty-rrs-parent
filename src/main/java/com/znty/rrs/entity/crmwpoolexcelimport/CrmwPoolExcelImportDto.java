@@ -13,6 +13,18 @@ import java.util.List;
 @Data
 public class CrmwPoolExcelImportDto {
 
+    /** 当前批次的校验版本，分页查询和提交时用于核对是否已重新校验 */
+    private String checkVersion;
+
+    /** 需要选择流程的校验项 ID */
+    private List<String> missingFlowIds;
+
+    /** 可调整的流程主项数 */
+    private int checkPrimaryCount;
+
+    /** 是否存在带调整提示的可调整校验项 */
+    private boolean hasAdjustTips;
+
     /** 导入批次号 */
     private String impId;
 

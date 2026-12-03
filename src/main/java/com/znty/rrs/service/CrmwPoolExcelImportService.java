@@ -36,6 +36,7 @@ import com.znty.rrs.entity.securitypooladjust.RatingCompanySelectionReq;
 import com.znty.rrs.entity.securitypooladjust.RelatedRatingCompanyDto;
 import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderDto;
 import com.znty.rrs.exception.BizException;
+import com.znty.rrs.service.ExcelImportCheckSnapshotService.SnapshotSummary;
 import com.znty.rrs.mapper.CrmwPoolExcelImportMapper;
 import com.znty.rrs.mapper.InvestmentPoolMapper;
 import com.znty.rrs.mapper.SecurityPoolAdjustMapper;
@@ -99,10 +100,10 @@ public class CrmwPoolExcelImportService {
     private static final int MAX_FILE_BYTES = 5 * 1024 * 1024;
 
     /** 单次导入最大数据行数 */
-    private static final int MAX_ROWS = 2000;
+    private static final int MAX_ROWS = 20000;
 
-    /** 导入临时表校验说明的字符上限 */
-    private static final int MAX_CHECK_DESCRIPTION_LENGTH = 500;
+    /** 导入明细一次批量写入的行数 */
+    private static final int DETAIL_BATCH_SIZE = 1000;
 
     /** 导入批次号序号生成器 */
     private static final AtomicInteger IMP_SEQ = new AtomicInteger(0);
@@ -112,6 +113,10 @@ public class CrmwPoolExcelImportService {
 
     /** JSON 序列化/反序列化（option_json、result_json） */
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    /** 导入校验结果明细存储 */
+    @Resource
+    private ExcelImportCheckSnapshotService excelImportCheckSnapshotService;
 
     /** CRMW 池 Excel 导入数据访问组件 */
     @Resource
@@ -305,7 +310,7 @@ public class CrmwPoolExcelImportService {
             if (!preFail.isEmpty()) {
                 item.setChkRslt("2");
                 // 整理导入失败原因以便保存
-                item.setChkDscr(joinReasons(preFail));
+                item.setChkDscr(String.join("；", preFail));
             }
             items.add(item);
         }
@@ -324,16 +329,15 @@ public class CrmwPoolExcelImportService {
 
         // 5. 保存批次及明细，再回查任务和第一页明细
         crmwPoolExcelImportMapper.addBatch(batch);
-        int batchSize = 200;
-        for (int i = 0; i < items.size(); i += batchSize) {
-            int end = Math.min(i + batchSize, items.size());
+        for (int i = 0; i < items.size(); i += DETAIL_BATCH_SIZE) {
+            int end = Math.min(i + DETAIL_BATCH_SIZE, items.size());
             crmwPoolExcelImportMapper.addItemList(items.subList(i, end));
         }
 
         CrmwPoolExcelImportReq pageReq = new CrmwPoolExcelImportReq();
         pageReq.setImpId(impId);
         pageReq.setPageIndex(1);
-        pageReq.setPageSize(20);
+        pageReq.setPageSize(req.getPageSize());
         return queryTask(pageReq);
     }
 
@@ -341,7 +345,7 @@ public class CrmwPoolExcelImportService {
      * 查询 CRMW Excel 导入任务
      *
      * 执行顺序：
-     * 1. 按批次 ID 查询任务并转换成展示数据
+     * 1. 按批次号查询批次状态和校验摘要
      * 2. 请求指定页码时补充导入明细分页
      *
      * @param req 导入批次号和可选的明细分页条件
@@ -354,18 +358,35 @@ public class CrmwPoolExcelImportService {
         CrmwPoolExcelImportDto dto = toTaskDto(batch);
         // 2. 请求指定页码时查询本页导入明细
         if (req != null && req.getPageIndex() > 0) {
-            dto.setItems(queryItemPage(req));
+            dto.setItems(loadItemPage(req));
         }
         return dto;
+    }
+
+    /**
+     * 查询当前校验版本的一页结果
+     *
+     * 执行顺序：
+     * 1. 按 CRMW 页面要求将可调整项排在前面
+     * 2. 核对批次归属并分页查询，提交确认时补充配套项来源主项的凭证和标的名称及代码
+     *
+     * @param req 批次号、当前校验版本和分页筛选条件
+     * @return 校验结果或提交确认项的本页明细和总条数
+     */
+    @Transactional(readOnly = true)
+    public PageResult<ObjectNode> queryCheckPage(CrmwPoolExcelImportReq req) {
+        // 1. 将可调整的 CRMW 校验项排在前面
+        req.setPassedFirst(true);
+        // 2. 确认批次归属后查询指定版本的结果
+        return excelImportCheckSnapshotService.queryCheckPage(requireBatch(req.getImpId()), req, true);
     }
 
     /**
      * 分页查询 CRMW Excel 导入明细
      *
      * 执行顺序：
-     * 1. 校验批次号并确认导入批次存在
-     * 2. 按校验状态和关键字查询本页导入明细
-     * 3. 转换明细并补齐本页评级主体候选与自选权益人
+     * 1. 核对批次号和CRMW导入批次是否有效
+     * 2. 使用已核实的批次查询当前页明细及总条数
      *
      * @param req 批次号、校验状态、关键字和分页条件
      * @return 导入明细分页结果
@@ -377,19 +398,35 @@ public class CrmwPoolExcelImportService {
         }
         // 取得 Excel 导入批次
         requireBatch(req.getImpId());
-        // 2. 按校验状态和关键字查询本页导入明细
+        // 2. 按已核实的批次查询本页导入明细
+        return loadItemPage(req);
+    }
+
+    /**
+     * 查询已确认批次的原始导入明细
+     *
+     * 执行顺序：
+     * 1. 用校验状态和关键字查询本页原始导入行
+     * 2. 转换本页明细并保留查询总条数
+     * 3. 补齐本页评级主体候选和自选权益人
+     *
+     * @param req 批次号、筛选与分页条件
+     * @return 本页原始行及总数
+     */
+    private PageResult<CrmwPoolExcelImportItemDto> loadItemPage(CrmwPoolExcelImportReq req) {
+        // 1. 按请求页大小和筛选条件查询原始导入行
         PageHelper.startPage(req.getPageIndex(), req.getPageSize());
         List<SysImpTmpDetlBo> list = crmwPoolExcelImportMapper.queryItemPage(
                 // 统一未填或纯空白的值，保留非空文本
                 req.getImpId().trim(), trimToNull(req.getChkRslt()), trimToNull(req.getKeyword()));
         PageInfo<SysImpTmpDetlBo> pageInfo = new PageInfo<>(list);
-        // 3. 转换明细并补齐本页评级主体候选与自选权益人
+        // 2. 转换本页导入行，保留查询总数
         List<CrmwPoolExcelImportItemDto> records = new ArrayList<>();
         for (SysImpTmpDetlBo bo : list) {
             // 将保存的导入明细转换成展示对象
             records.add(toItemDto(bo));
         }
-        // 回填当前页的评级主体候选和自选权益人
+        // 3. 补齐当前页的评级主体候选和自选权益人
         fillRatingCompanyOptions(records);
         return new PageResult<>(records, pageInfo.getTotal(), req.getPageIndex(), req.getPageSize());
     }
@@ -458,8 +495,9 @@ public class CrmwPoolExcelImportService {
      * 为当前页补齐标的证券的主体候选和自选权益人
      *
      * 执行顺序：
-     * 1. 每个标的代码只查一次 ABS 标识和关联评级主体
-     * 2. 按已保存的自选代码回填主体和内评
+     * 1. 按标的代码查询证券主档，查到主档后再查关联评级主体，同一标的复用本页查询结果
+     * 2. 回填证券类型、ABS 标识、担保信息和关联评级主体候选
+     * 3. 按已保存的自选权益人代码查询并回填主体，同一代码复用本页查询结果
      *
      * @param records 当前页导入明细
      */
@@ -468,7 +506,7 @@ public class CrmwPoolExcelImportService {
         Map<String, List<RelatedRatingCompanyDto>> relatedMap = new HashMap<>();
         Map<String, SelfSelectedRightsHolderDto> selfMap = new HashMap<>();
         for (CrmwPoolExcelImportItemDto dto : records) {
-            // 使用证券代码关联候选，不使用 Excel 填写的名称匹配主体
+            // 1. 按标的证券代码查主档和关联主体，同一代码复用本页结果
             String code = trimToEmpty(dto.getSecurityCode());
             if (!securityInfoMap.containsKey(code)) {
                 SecurityInfoBo info = securityPoolAdjustMapper.querySecurityBoByCode(code);
@@ -478,6 +516,7 @@ public class CrmwPoolExcelImportService {
                 relatedMap.put(code, related == null ? Collections.emptyList() : related);
                 absIdentityService.rememberRelated(code, related);
             }
+            // 2. 回填证券属性、担保信息和关联评级主体候选
             SecurityInfoBo info = securityInfoMap.get(code);
             if (info != null) {
                 dto.setSecurityType(info.getSecurityType());
@@ -488,7 +527,7 @@ public class CrmwPoolExcelImportService {
             }
             List<RelatedRatingCompanyDto> related = relatedMap.get(code);
             dto.setRelatedRatingCompanies(related);
-            // 判断文本是否未填写
+            // 3. 已保存自选权益人代码时回填对应主体，同一代码复用本页结果
             if (!isBlank(dto.getSelfSelectedRightsHolderCode())) {
                 String selfCode = dto.getSelfSelectedRightsHolderCode();
                 if (!selfMap.containsKey(selfCode)) {
@@ -558,6 +597,11 @@ public class CrmwPoolExcelImportService {
         batch.setFailCount(0);
         batch.setChkRslt("0");
         batch.setChkDscr("主体选择已更新，请重新校验");
+        SnapshotSummary invalidated = ExcelImportCheckSnapshotService.readSummary(objectMapper, batch);
+        if (invalidated != null) {
+            // 主体修改使整批校验结果失效
+            excelImportCheckSnapshotService.removeSnapshot(batch, invalidated);
+        }
         batch.setResultJson(null);
         batch.setUpdtTime(now);
         crmwPoolExcelImportMapper.editBatchCheckResult(batch);
@@ -573,8 +617,8 @@ public class CrmwPoolExcelImportService {
      * 取消未提交的 CRMW Excel 导入任务
      *
      * 执行顺序：
-     * 1. 查询批次并确认未提交
-     * 2. 先标记批次明细删除，再标记导入批次删除
+     * 1. 锁定导入批次，确认尚未提交后才允许取消
+     * 2. 清理本批分页校验结果，再将原始明细和批次标记为删除
      *
      * @param req 待取消任务的导入批次号
      */
@@ -589,7 +633,13 @@ public class CrmwPoolExcelImportService {
         if ("1".equals(batch.getSaveRslt())) {
             throw new BizException("该批次已提交，不能取消");
         }
-        // 2. 依次将批次明细和批次标为删除
+        // 2. 清理本批校验结果，再标记明细和批次已删除
+        SnapshotSummary cancelledSnapshot = ExcelImportCheckSnapshotService.readSummary(objectMapper, batch);
+        if (cancelledSnapshot != null) {
+            // 清除已取消批次的校验明细
+            excelImportCheckSnapshotService.removeSnapshot(batch, cancelledSnapshot);
+            batch.setResultJson(null);
+        }
         crmwPoolExcelImportMapper.deleteItemsByImpIdSoft(batch.getImpId());
         crmwPoolExcelImportMapper.deleteBatchSoft(batch.getImpId());
     }
@@ -603,9 +653,10 @@ public class CrmwPoolExcelImportService {
      * 1. 检查批次未提交、明细非空，并校验目标池和当前用户导入权限
      * 2. 检查重复组合和本批 ABS 主体冲突，逐行回填凭证和标的主档
      * 3. 同凭证已展开的关联标的沿用校验结果，其余行执行 Excel 调库校验，保留业务提示
-     * 4. 映射主项及联动、互斥、关联项，回写来源明细的校验状态
+     * 4. 映射主项及联动、互斥、关联项，记录来源明细的校验状态
      * 5. 按实际组合、目标池和方向去重，显式手工项优先，再汇总可提交和失败条数
-     * 6. 保存批次汇总与校验快照，返回本批任务及当前页明细
+     * 6. 分页请求批量回写原始明细并保存校验版本，旧请求保存整批结果
+     * 7. 按请求的页大小返回本批任务和首屏明细
      *
      * @param req 批次号、当前用户及分页条件
      * @return 包含逐行结果、调整提示和流程候选的导入任务
@@ -687,8 +738,8 @@ public class CrmwPoolExcelImportService {
             item.setFld010(PoolType.CRMW.getCode());
 
             if (!preReasons.isEmpty()) {
-                // 将导入明细标记为校验失败并回写临时表
-                markItemFail(item, preReasons, now);
+                // 记录当前行前置校验失败，按请求类型决定何时回写
+                markItemFail(item, preReasons, now, req.isPagedCheckResults());
                 // 构建前置失败的手工校验结果项
                 checkItems.add(buildFailManualItem(item, pool, adjustMode, preReasons));
                 continue;
@@ -701,7 +752,9 @@ public class CrmwPoolExcelImportService {
                 item.setChkRslt(expanded.isCanAdjust() ? "1" : "2");
                 item.setChkDscr("已并入第" + expanded.getSourceRowNo() + "行同券组");
                 item.setUpdtTime(now);
-                crmwPoolExcelImportMapper.editItemCheckResult(item);
+                if (!req.isPagedCheckResults()) {
+                    crmwPoolExcelImportMapper.editItemCheckResult(item);
+                }
                 continue;
             }
 
@@ -741,7 +794,7 @@ public class CrmwPoolExcelImportService {
             } catch (BizException e) {
                 List<String> reasons = Collections.singletonList(e.getMessage());
                 // 将导入明细标记为校验失败并回写临时表
-                markItemFail(item, reasons, now);
+                markItemFail(item, reasons, now, req.isPagedCheckResults());
                 // 构建前置失败的手工校验结果项
                 checkItems.add(buildFailManualItem(item, pool, adjustMode, reasons));
                 continue;
@@ -749,7 +802,7 @@ public class CrmwPoolExcelImportService {
 
             List<AdjustCheckDto.CheckResultItem> resultItems =
                     checkDto.getItems() == null ? new ArrayList<>() : checkDto.getItems();
-            // 4. 映射展开项，并按手工主项结果回写来源明细状态
+            // 4. 映射展开项，并按手工主项记下来源行的校验状态
             boolean manualPass = false;
             List<String> tips = new ArrayList<>();
             String identityFailure = identityFailures.get(securityCode);
@@ -784,14 +837,11 @@ public class CrmwPoolExcelImportService {
             if (manualPass) {
                 item.setChkRslt("1");
                 String description = tips.isEmpty() ? "校验通过" : "调整提示：" + String.join("；", tips);
-                // 明细摘要受临时表字段长度限制，结果页仍保留完整提示
-                if (description.codePointCount(0, description.length()) > MAX_CHECK_DESCRIPTION_LENGTH) {
-                    int end = description.offsetByCodePoints(0, MAX_CHECK_DESCRIPTION_LENGTH - 1);
-                    description = description.substring(0, end) + "…";
-                }
                 item.setChkDscr(description);
                 item.setUpdtTime(now);
-                crmwPoolExcelImportMapper.editItemCheckResult(item);
+                if (!req.isPagedCheckResults()) {
+                    crmwPoolExcelImportMapper.editItemCheckResult(item);
+                }
             } else {
                 List<String> failReasons = new ArrayList<>();
                 for (CrmwPoolExcelImportCheckItemDto ci : checkItems) {
@@ -806,7 +856,7 @@ public class CrmwPoolExcelImportService {
                     failReasons.add("校验未通过");
                 }
                 // 将导入明细标记为校验失败并回写临时表
-                markItemFail(item, failReasons, now);
+                markItemFail(item, failReasons, now, req.isPagedCheckResults());
             }
         }
 
@@ -840,7 +890,10 @@ public class CrmwPoolExcelImportService {
                 checkFail++;
             }
         }
-        // 6. 保存批次汇总及完整校验快照，返回任务和当前页明细
+        // 6. 先批量回写原始行，再保存本轮校验结果和批次摘要
+        if (req.isPagedCheckResults()) {
+            excelImportCheckSnapshotService.saveSourceChecks(batch.getImpId(), items, true);
+        }
         batch.setPassCount(pass);
         batch.setFailCount(fail);
         boolean allOk = fail == 0 && checkFail == 0;
@@ -854,14 +907,17 @@ public class CrmwPoolExcelImportService {
             batch.setChkDscr("导入行失败 " + fail + " 条，校验结果失败 " + checkFail + " 条");
         }
         // 将调库校验结果序列化写入 result_json
-        batch.setResultJson(buildCheckResultJson(checkItems, checkPass, checkFail));
+        batch.setResultJson(req.isPagedCheckResults()
+                ? excelImportCheckSnapshotService.replaceCrmwSnapshot(batch, checkItems)
+                : buildCheckResultJson(checkItems, checkPass, checkFail));
         batch.setUpdtTime(now);
         crmwPoolExcelImportMapper.editBatchCheckResult(batch);
 
+        // 7. 使用请求页大小返回校验后的首屏明细
         CrmwPoolExcelImportReq pageReq = new CrmwPoolExcelImportReq();
         pageReq.setImpId(batch.getImpId());
         pageReq.setPageIndex(1);
-        pageReq.setPageSize(20);
+        pageReq.setPageSize(req.getPageSize());
         return queryTask(pageReq);
     }
 
@@ -877,7 +933,7 @@ public class CrmwPoolExcelImportService {
      * 4. 存在直通项时，携带 Excel 来源按最终审批口径提前复核整批
      * 5. 保留实际流程选择，逐组委托核心服务写日志、步骤和申请快照
      * 6. 按手工主项回写来源明细保存结果，并更新批次提交状态和结果快照
-     * 7. 回查任务，附上本次调库日志 ID 后返回
+     * 7. 返回批次状态和调库日志 ID，旧请求另外返回完整校验结果
      *
      * @param req 批次号、经办人、原因意见及已选择流程的校验项
      * @return 提交后的导入任务及调库日志 ID
@@ -897,12 +953,21 @@ public class CrmwPoolExcelImportService {
         if ("0".equals(batch.getChkRslt()) || isBlank(batch.getResultJson())) {
             throw new BizException("请先完成导入校验");
         }
-        // 从导入批次的 JSON 读取校验明细
-        List<CrmwPoolExcelImportCheckItemDto> savedCheckItems = parseCheckItems(batch.getResultJson());
+        // 分页校验先核对版本，再读取服务器保存的校验结果
+        SnapshotSummary summary = ExcelImportCheckSnapshotService.readSummary(objectMapper, batch);
+        if (summary != null || req.getCheckVersion() != null) {
+            excelImportCheckSnapshotService.requireVersion(summary, req.getCheckVersion());
+        }
+        List<CrmwPoolExcelImportCheckItemDto> savedCheckItems = summary == null ? parseCheckItems(batch.getResultJson())
+                : excelImportCheckSnapshotService.queryCrmwSnapshot(batch, summary);
         if (savedCheckItems == null) {
             throw new BizException("校验结果数据不完整，请重新校验");
         }
         // 从服务端校验结果匹配本次勾选项及手工项的流程
+        if (summary != null) {
+            // 将跨页勾选和流程改选还原为本次提交项
+            req.setCheckItems(excelImportCheckSnapshotService.resolveCrmwSelection(savedCheckItems, req));
+        }
         List<CrmwPoolExcelImportCheckItemDto> checkItems = filterSubmittableCheckItems(req, savedCheckItems);
         // 2. 确定经办人及原因意见，复核目标池导入权限
         String opterId = !isBlank(req.getCurrentUserId()) ? req.getCurrentUserId().trim() : batch.getOpterId();
@@ -1007,12 +1072,17 @@ public class CrmwPoolExcelImportService {
 
         // 6. 回写来源明细和批次的提交结果及快照
         Date now = new Date();
-        for (Long sourceId : groupMap.keySet()) {
-            SysImpTmpDetlBo source = sourceMap.get(sourceId);
-            source.setSaveRslt("1");
-            source.setSaveDscr("提交成功");
-            source.setUpdtTime(now);
-            crmwPoolExcelImportMapper.editItemSaveResult(source);
+        if (summary != null) {
+            // 按已提交来源批量更新状态
+            excelImportCheckSnapshotService.saveSubmittedSources(batch.getImpId(), groupMap.keySet());
+        } else {
+            for (Long sourceId : groupMap.keySet()) {
+                SysImpTmpDetlBo source = sourceMap.get(sourceId);
+                source.setSaveRslt("1");
+                source.setSaveDscr("提交成功");
+                source.setUpdtTime(now);
+                crmwPoolExcelImportMapper.editItemSaveResult(source);
+            }
         }
 
         try {
@@ -1029,9 +1099,11 @@ public class CrmwPoolExcelImportService {
         batch.setUpdtTime(now);
         crmwPoolExcelImportMapper.editBatchSaveResult(batch);
 
-        // 7. 回查任务，附加本次生成的调库日志 ID
-        CrmwPoolExcelImportDto dto = toTaskDto(crmwPoolExcelImportMapper.queryByImpId(batch.getImpId()));
-        dto.setCheckItems(savedCheckItems);
+        // 7. 分页请求用已保存的批次组装结果，旧请求沿用回查和整批回显
+        CrmwPoolExcelImportDto dto = summary == null ? toTaskDto(crmwPoolExcelImportMapper.queryByImpId(batch.getImpId())) : toTaskDto(batch);
+        if (summary == null) {
+            dto.setCheckItems(savedCheckItems);
+        }
         dto.setLogIds(logIds);
         return dto;
     }
@@ -2164,6 +2236,17 @@ public class CrmwPoolExcelImportService {
         dto.setResultJson(batch.getResultJson());
         dto.setImpTime(batch.getImpTime());
         // 3. 读取校验结果，补齐检查状态及通过、失败数量
+        SnapshotSummary summary = ExcelImportCheckSnapshotService.readSummary(objectMapper, batch);
+        if (summary != null) {
+            dto.setCheckVersion(summary.getCheckVersion());
+            dto.setCheckPassCount(summary.getCheckPassCount());
+            dto.setCheckPrimaryCount(summary.getCheckPrimaryCount());
+            dto.setCheckFailCount(summary.getCheckFailCount());
+            dto.setMissingFlowIds(summary.getMissingFlowIds());
+            dto.setHasAdjustTips(summary.isHasAdjustTips());
+            dto.setCheckDone(summary.getCheckPassCount() + summary.getCheckFailCount() > 0);
+            return dto;
+        }
         List<CrmwPoolExcelImportCheckItemDto> checkItems = parseCheckItems(batch.getResultJson());
         dto.setCheckItems(checkItems == null ? new ArrayList<CrmwPoolExcelImportCheckItemDto>() : checkItems);
         int checkPass = 0;
@@ -2312,18 +2395,22 @@ public class CrmwPoolExcelImportService {
      *
      * 执行顺序：
      * 1. 将明细标为失败，保存合并后的原因和检查时间
-     * 2. 更新该明细的校验记录
+     * 2. 旧请求立即更新该行，分页请求交由调用方统一批量写入
      *
      * @param item 当前调整项
      * @param reasons 用于展示或保存的失败原因
      * @param now 本次操作时间
+     * @param batchWrite true=之后批量回写，false=当前方法逐行写回
      */
-    private void markItemFail(SysImpTmpDetlBo item, List<String> reasons, Date now) {
+    private void markItemFail(SysImpTmpDetlBo item, List<String> reasons, Date now, boolean batchWrite) {
+        // 1. 把本行标为校验失败并记录失败原因和时间
         item.setChkRslt("2");
-        // 整理导入失败原因以便保存
-        item.setChkDscr(joinReasons(reasons));
+        item.setChkDscr(String.join("；", reasons));
         item.setUpdtTime(now);
-        crmwPoolExcelImportMapper.editItemCheckResult(item);
+        // 2. 旧请求直接回写当前行，分页请求等整批一起写入
+        if (!batchWrite) {
+            crmwPoolExcelImportMapper.editItemCheckResult(item);
+        }
     }
 
     /**
@@ -2405,28 +2492,6 @@ public class CrmwPoolExcelImportService {
     private String buildCombinationKey(String crmwScode, String securityCode) {
         // 清理首尾空白，未填写时使用空字符串
         return trimToEmpty(crmwScode) + "|" + trimToEmpty(securityCode);
-    }
-
-    /**
-     * 整理导入失败原因以便保存
-     *
-     * 执行顺序：
-     * 1. 按原顺序用中文分号合并原因
-     * 2. 超过五百字符时截取前五百字符
-     *
-     * @param reasons 用于展示或保存的失败原因
-     * @return 写入导入明细的失败说明
-     */
-    private String joinReasons(List<String> reasons) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < reasons.size(); i++) {
-            if (i > 0) {
-                sb.append("；");
-            }
-            sb.append(reasons.get(i));
-        }
-        String text = sb.toString();
-        return text.length() > MAX_CHECK_DESCRIPTION_LENGTH ? text.substring(0, MAX_CHECK_DESCRIPTION_LENGTH) : text;
     }
 
     /**

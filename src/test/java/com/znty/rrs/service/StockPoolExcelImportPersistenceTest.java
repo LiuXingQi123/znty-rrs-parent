@@ -72,13 +72,13 @@ public class StockPoolExcelImportPersistenceTest {
         jdbc.execute("CREATE TABLE sys_imp_tmp (id BIGINT AUTO_INCREMENT PRIMARY KEY"
                 + ",imp_id VARCHAR(32),biz_type VARCHAR(32),template_code VARCHAR(64),file_name VARCHAR(256)"
                 + ",file_size BIGINT,option_json VARCHAR(2000),total_count INT,pass_count INT,fail_count INT"
-                + ",chk_rslt VARCHAR(1),chk_dscr VARCHAR(500),save_rslt VARCHAR(1),save_dscr VARCHAR(500)"
+                + ",chk_rslt VARCHAR(1),chk_dscr VARCHAR(2000),save_rslt VARCHAR(1),save_dscr VARCHAR(500)"
                 + ",imp_time TIMESTAMP,opter_id VARCHAR(32),opter_name VARCHAR(64),result_json CLOB"
                 + ",fld001 VARCHAR(200),fld002 VARCHAR(200),fld003 VARCHAR(200),fld011 CLOB,fld012 CLOB"
                 + ",is_deleted INT,crte_time TIMESTAMP,updt_time TIMESTAMP)");
         jdbc.execute("CREATE TABLE sys_imp_tmp_detl (id BIGINT AUTO_INCREMENT PRIMARY KEY"
                 + ",imp_detl_id VARCHAR(32),imp_id VARCHAR(32),row_no INT,chk_rslt VARCHAR(1)"
-                + ",chk_dscr VARCHAR(500),save_rslt VARCHAR(1),save_dscr VARCHAR(500),imp_time TIMESTAMP"
+                + ",chk_dscr VARCHAR(2000),save_rslt VARCHAR(1),save_dscr VARCHAR(500),imp_time TIMESTAMP"
                 + ",opter_id VARCHAR(32),fld001 VARCHAR(200),fld002 VARCHAR(200),fld003 VARCHAR(200)"
                 + ",fld004 VARCHAR(200),fld005 VARCHAR(200),fld006 VARCHAR(200),fld007 VARCHAR(200)"
                 + ",fld009 VARCHAR(200),fld010 VARCHAR(200),is_deleted INT,crte_time TIMESTAMP,updt_time TIMESTAMP)");

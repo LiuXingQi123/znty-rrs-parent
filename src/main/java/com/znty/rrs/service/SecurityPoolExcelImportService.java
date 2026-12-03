@@ -43,6 +43,7 @@ import com.znty.rrs.entity.securitypooladjust.RatingCompanySelectionReq;
 import com.znty.rrs.entity.securitypooladjust.SecurityPoolAdjustSubmitReq;
 import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderDto;
 import com.znty.rrs.exception.BizException;
+import com.znty.rrs.service.ExcelImportCheckSnapshotService.SnapshotSummary;
 import com.znty.rrs.mapper.FlowMapper;
 import com.znty.rrs.mapper.InvestmentPoolMapper;
 import com.znty.rrs.mapper.BatchSecurityCheckMapper;
@@ -109,13 +110,13 @@ public class SecurityPoolExcelImportService {
     private static final int MAX_FILE_BYTES = 5 * 1024 * 1024;
 
     /** 单次导入最大数据行数 */
-    private static final int MAX_ROWS = 2000;
+    private static final int MAX_ROWS = 20000;
 
     /** 导入明细一次批量写入的行数 */
-    private static final int DETAIL_BATCH_SIZE = 200;
+    private static final int DETAIL_BATCH_SIZE = 1000;
 
     /** 主体匹配每批最大条件数，避免生成过长 SQL */
-    private static final int COMPANY_QUERY_BATCH_SIZE = 500;
+    private static final int COMPANY_QUERY_BATCH_SIZE = 1000;
 
     /** 导入批次号序号生成器 */
     private static final AtomicInteger IMP_SEQ = new AtomicInteger(0);
@@ -125,6 +126,10 @@ public class SecurityPoolExcelImportService {
 
     /** JSON 序列化/反序列化（option_json、result_json） */
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    /** 导入校验结果明细存储 */
+    @Resource
+    private ExcelImportCheckSnapshotService excelImportCheckSnapshotService;
 
     /** 证券/主体 Excel 导入数据访问组件（临时表 + 目标池解析） */
     @Resource
@@ -310,7 +315,7 @@ public class SecurityPoolExcelImportService {
             if (!preFail.isEmpty()) {
                 item.setChkRslt("2");
                 // 拼接前置失败原因
-                item.setChkDscr(joinReasons(preFail));
+                item.setChkDscr(String.join("；", preFail));
             }
         }
         if (IMPORT_TYPE_SECURITY.equals(importType)) {
@@ -336,7 +341,7 @@ public class SecurityPoolExcelImportService {
         SecurityPoolExcelImportReq pageReq = new SecurityPoolExcelImportReq();
         pageReq.setImpId(impId);
         pageReq.setPageIndex(1);
-        pageReq.setPageSize(20);
+        pageReq.setPageSize(req.getPageSize());
         // 7. 回查批次任务信息并返回
         return queryTask(pageReq);
     }
@@ -346,32 +351,46 @@ public class SecurityPoolExcelImportService {
      *
      * 执行顺序：
      * 1. 加载导入批次
-     * 2. 主表转任务 DTO
+     * 2. 整理批次状态和校验摘要，按请求补充本页导入明细
      *
-     * @param req 携带批次号、明细 ID、主体选择和分页条件的修改请求
+     * @param req 导入批次号和明细分页条件
      * @return 证券或主体 Excel 导入结果
      */
     public SecurityPoolExcelImportDto queryTask(SecurityPoolExcelImportReq req) {
         // 1. 加载导入批次
         SysImpTmpBo batch = requireBatch(req == null ? null : req.getImpId());
-        // 2. 主表转任务 DTO
+        // 2. 整理批次状态和校验摘要，按请求补充明细
         SecurityPoolExcelImportDto dto = toTaskDto(batch);
         if (req != null && req.getPageIndex() > 0) {
-            // 附带首屏明细分页
-            dto.setItems(queryItemPage(req));
+            // 按请求的页码和页大小查询本页原始明细
+            dto.setItems(loadItemPage(req, batch));
         }
         return dto;
+    }
+
+    /**
+     * 查询当前校验版本的一页结果
+     *
+     * 执行顺序：
+     * 1. 确认批次归属并分页查询，提交确认时补充配套项来源主项的名称和代码
+     *
+     * @param req 批次号、当前校验版本和分页筛选条件
+     * @return 校验结果或提交确认项的本页明细和总条数
+     */
+    @Transactional(readOnly = true)
+    public PageResult<ObjectNode> queryCheckPage(SecurityPoolExcelImportReq req) {
+        // 确认批次归属后查询指定版本的结果
+        return excelImportCheckSnapshotService.queryCheckPage(requireBatch(req.getImpId()), req, true);
     }
 
     /**
      * 分页查询导入明细
      *
      * 执行顺序：
-     * 1. 校验批次存在
-     * 2. 按请求的页码和每页条数开启分页，并用筛选条件查询记录
-     * 3. 将本页记录和查询总条数一起返回
+     * 1. 核对批次号和证券或主体导入批次是否有效
+     * 2. 使用已核实的批次查询当前页明细及总条数
      *
-     * @param req 携带批次号、明细 ID、主体选择和分页条件的修改请求
+     * @param req 批次号、校验状态、查询关键字和分页条件
      * @return 证券或主体 Excel 导入明细及分页信息
      */
     public PageResult<SecurityPoolExcelImportItemDto> queryItemPage(SecurityPoolExcelImportReq req) {
@@ -381,12 +400,30 @@ public class SecurityPoolExcelImportService {
         }
         // 校验批次存在
         SysImpTmpBo batch = requireBatch(req.getImpId());
-        // 2. 按过滤条件分页查询明细并组装展示数据
+        // 2. 按已核实的批次查询本页导入明细
+        return loadItemPage(req, batch);
+    }
+
+    /**
+     * 查询已确认批次的原始导入明细
+     *
+     * 执行顺序：
+     * 1. 用校验状态和关键字查询本页原始导入行
+     * 2. 转换本页明细并保留查询总条数
+     * 3. 证券导入时给本页补充评级主体候选、自选权益人和内评
+     *
+     * @param req 批次号、筛选与分页条件
+     * @param batch 已加载的导入批次
+     * @return 本页原始行及总数
+     */
+    private PageResult<SecurityPoolExcelImportItemDto> loadItemPage(SecurityPoolExcelImportReq req, SysImpTmpBo batch) {
+        // 1. 按请求页大小和筛选条件查询原始导入行
         PageHelper.startPage(req.getPageIndex(), req.getPageSize());
         List<SysImpTmpDetlBo> list = securityPoolExcelImportMapper.queryItemPage(
                 // 空白串转为 null
                 req.getImpId().trim(), trimToNull(req.getChkRslt()), trimToNull(req.getKeyword()));
         PageInfo<SysImpTmpDetlBo> pageInfo = new PageInfo<>(list);
+        // 2. 转换本页导入行，保留查询总数
         List<SecurityPoolExcelImportItemDto> records = new ArrayList<>();
         for (SysImpTmpDetlBo bo : list) {
             // 明细 Bo 转 DTO
@@ -587,6 +624,11 @@ public class SecurityPoolExcelImportService {
         batch.setFailCount(0);
         batch.setChkRslt("0");
         batch.setChkDscr("主体选择已更新，请重新校验");
+        SnapshotSummary invalidated = ExcelImportCheckSnapshotService.readSummary(objectMapper, batch);
+        if (invalidated != null) {
+            // 主体修改使整批校验结果失效
+            excelImportCheckSnapshotService.removeSnapshot(batch, invalidated);
+        }
         batch.setResultJson(null);
         batch.setUpdtTime(now);
         securityPoolExcelImportMapper.editBatchCheckResult(batch);
@@ -602,22 +644,28 @@ public class SecurityPoolExcelImportService {
      * 取消导入批次（逻辑删除主表与明细）
      *
      * 执行顺序：
-     * 1. 检查导入批次号不能为空
-     * 2. 读取本次要取消的批次
-     * 3. 该批次已提交，不能取消时终止处理
-     * 4. 删除明细列表
+     * 1. 检查批次号并读取批次，已提交时拒绝取消
+     * 2. 清理本批分页校验结果，再将原始明细和批次标记为删除
      *
-     * @param req 携带批次号、明细 ID、主体选择和分页条件的修改请求
+     * @param req 待取消任务的导入批次号
      */
     @Transactional(rollbackFor = Exception.class)
     public void cancelImport(SecurityPoolExcelImportReq req) {
+        // 1. 检查批次号，并确认导入批次尚未提交
         if (req == null || req.getImpId() == null || req.getImpId().trim().isEmpty()) {
             throw new BizException("导入批次号不能为空");
         }
-        // 读取本次要取消的批次
+        // 读取要取消的导入批次
         SysImpTmpBo batch = requireBatch(req.getImpId());
         if ("1".equals(batch.getSaveRslt())) {
             throw new BizException("该批次已提交，不能取消");
+        }
+        // 2. 清理本批校验结果，再标记明细和批次已删除
+        SnapshotSummary cancelledSnapshot = ExcelImportCheckSnapshotService.readSummary(objectMapper, batch);
+        if (cancelledSnapshot != null) {
+            // 清除已取消批次的校验明细
+            excelImportCheckSnapshotService.removeSnapshot(batch, cancelledSnapshot);
+            batch.setResultJson(null);
         }
         securityPoolExcelImportMapper.deleteItemsByImpIdSoft(batch.getImpId());
         securityPoolExcelImportMapper.deleteBatchSoft(batch.getImpId());
@@ -634,14 +682,14 @@ public class SecurityPoolExcelImportService {
      *
      * 执行顺序：
      * 1. 读取本次要校验的批次
-     * 2. 解析是否允许联动与互斥
-     * 3. 解析导入类型（证券/主体）
-     * 4. 是否主体导入
-     * 5. 序列化调库校验结果写入主表
+     * 2. 读取联动与互斥设置
+     * 3. 判断本批导入证券还是主体
+     * 4. 按导入类型执行调库校验并汇总结果
+     * 5. 分页请求保存校验明细及版本，旧请求保存整批结果
      * 6. 先保存各行校验结果，再写入依赖这些结果的批次摘要
      * 7. 本次已按分页顺序读取并回写全部明细，直接组装校验首屏
      *
-     * @param req 携带批次号、明细 ID、主体选择和分页条件的修改请求
+     * @param req 导入批次号、当前操作人和明细分页条件
      * @return 证券或主体 Excel 导入结果
      */
     @Transactional(rollbackFor = Exception.class)
@@ -667,7 +715,7 @@ public class SecurityPoolExcelImportService {
         // 3. 解析导入类型（证券/主体）
         String importType = parseImportType(batch.getOptionJson(), batch.getBizType());
         Date now = new Date();
-        // 4. 是否主体导入
+        // 4. 按证券或主体分别执行调库校验
         boolean companyImport = IMPORT_TYPE_COMPANY.equals(importType);
 
         List<SecurityPoolExcelImportCheckItemDto> checkItems;
@@ -712,8 +760,10 @@ public class SecurityPoolExcelImportService {
         } else {
             batch.setChkDscr("导入行失败 " + fail + " 条，校验结果失败 " + checkFail + " 条");
         }
-        // 5. 序列化调库校验结果写入主表
-        batch.setResultJson(buildCheckResultJson(checkItems, checkPass, checkFail, allowLinkMutex, importType));
+        // 5. 保存分页校验版本或旧格式的整批结果
+        batch.setResultJson(req.isPagedCheckResults()
+                ? excelImportCheckSnapshotService.replaceSecuritySnapshot(batch, checkItems)
+                : buildCheckResultJson(checkItems, checkPass, checkFail, allowLinkMutex, importType));
         batch.setUpdtTime(now);
         // 6. 先保存各行校验结果，再写入依赖这些结果的批次摘要
         for (int i = 0; i < items.size(); i += DETAIL_BATCH_SIZE) {
@@ -726,7 +776,7 @@ public class SecurityPoolExcelImportService {
         int pending = (int) items.stream().filter(row -> "0".equals(row.getChkRslt())).count();
         // 使用已知待校验行数构造任务响应
         SecurityPoolExcelImportDto dto = toTaskDto(batch, pending);
-        int pageSize = 20;
+        int pageSize = req.getPageSize();
         List<SecurityPoolExcelImportItemDto> firstPage = items.stream().limit(pageSize)
                 // 临时表明细转前端明细 DTO
                 .map(this::toItemDto).collect(Collectors.toList());
@@ -934,6 +984,7 @@ public class SecurityPoolExcelImportService {
                         tips.addAll(ci.getFailReasons());
                     }
                 }
+                // 导入明细只保存摘要，完整提示随调库校验结果保存
                 item.setChkDscr(tips.isEmpty() ? "校验通过" : "调整提示：" + String.join("；", tips));
             } else {
                 List<String> failReasons = new ArrayList<>();
@@ -1375,6 +1426,7 @@ public class SecurityPoolExcelImportService {
 
             if (manualPass) {
                 item.setChkRslt("1");
+                // 导入明细只保存摘要，完整提示随调库校验结果保存
                 item.setChkDscr(tips.isEmpty() ? "校验通过" : "调整提示：" + String.join("；", tips));
                 item.setUpdtTime(now);
             } else {
@@ -1409,7 +1461,8 @@ public class SecurityPoolExcelImportService {
      * 1. 读取本次提交的批次，拒绝重复提交及未校验、主体修改后尚未重新校验的批次
      * 2. 依据校验快照核对逐条勾选的调整项，确定经办人、原因和意见
      * 3. 复核在途和在池状态，按导入类型提交证券或主体，证券使用各来源行保存的主体选择
-     * 4. 回写实际提交项对应的来源明细，更新批次状态并返回调库日志 ID 和批次号
+     * 4. 回写实际提交项对应的来源明细和批次状态
+     * 5. 返回批次状态、调库日志 ID 和批次号，旧请求另回显完整校验结果
      *
      * @param req 携带批次号、经办人、原因意见及可提交校验项的提交请求
      * @return 提交后的批次任务及调库记录信息
@@ -1429,7 +1482,8 @@ public class SecurityPoolExcelImportService {
             throw new BizException("请先校验，修改主体选择后需要重新校验");
         }
         // 2. 校验勾选项，确定本次经办人、原因和意见
-        List<SecurityPoolExcelImportCheckItemDto> checkItems = filterSubmittableCheckItems(req, batch);
+        SnapshotSummary summary = ExcelImportCheckSnapshotService.readSummary(objectMapper, batch);
+        List<SecurityPoolExcelImportCheckItemDto> checkItems = filterSubmittableCheckItems(req, batch, summary);
         String opterId = req.getCurrentUserId() != null && !req.getCurrentUserId().trim().isEmpty()
                 ? req.getCurrentUserId().trim() : batch.getOpterId();
         String opterName = req.getCurrentUserName() != null && !req.getCurrentUserName().trim().isEmpty()
@@ -1500,7 +1554,14 @@ public class SecurityPoolExcelImportService {
         securityPoolExcelImportMapper.editBatchSaveResult(batch);
 
         // 5. 组装任务结果，补齐调库日志 ID 和批次号
-        SecurityPoolExcelImportDto dto = toTaskDto(securityPoolExcelImportMapper.queryBatchByImpId(batch.getImpId()));
+        SecurityPoolExcelImportDto dto = summary == null
+                ? toTaskDto(securityPoolExcelImportMapper.queryBatchByImpId(batch.getImpId())) : toTaskDto(batch, 0);
+        if (summary != null) {
+            // 分页请求返回批次摘要和调库记录，页面保留跨页改选
+            dto.setAdjustBatchNoList(batchNos);
+            dto.setLogIds(logIds);
+            return dto;
+        }
         for (SecurityPoolExcelImportCheckItemDto item : dto.getCheckItems()) {
             if (!item.isCanAdjust()) {
                 continue;
@@ -2851,8 +2912,7 @@ public class SecurityPoolExcelImportService {
      */
     private void markItemFail(SysImpTmpDetlBo item, List<String> reasons, Date now) {
         item.setChkRslt("2");
-        // 拼接失败原因
-        item.setChkDscr(joinReasons(reasons));
+        item.setChkDscr(String.join("；", reasons));
         item.setUpdtTime(now);
     }
 
@@ -2907,23 +2967,29 @@ public class SecurityPoolExcelImportService {
      * 按校验快照核对勾选项并读取其审批流程选择
      *
      * 执行顺序：
-     * 1. 按来源行、对象、池、方向和类型核对逐条勾选的调整项
-     * 2. 按快照顺序保留已勾选的可调整项，采用已选手工项的流程
+     * 1. 核对当前校验版本，读出服务器保存的校验结果
+     * 2. 按来源行、对象、池、方向和类型核对勾选项，采用合法的手工项流程
      * 3. 仅勾选配套项的来源行由首个已选项使用来源主项的默认流程
      *
      * @param req 携带勾选项的提交请求
      * @param batch 已保存校验结果的导入批次
+     * @param summary 当前分页校验版本和明细范围，旧格式时为空
      * @return 本次实际提交的调整项
      */
     private List<SecurityPoolExcelImportCheckItemDto> filterSubmittableCheckItems(
-            SecurityPoolExcelImportReq req, SysImpTmpBo batch) {
-        // 1. 从校验快照读取可用调整项
-        List<SecurityPoolExcelImportCheckItemDto> snapshot = parseCheckItems(batch.getResultJson());
+            SecurityPoolExcelImportReq req, SysImpTmpBo batch, SnapshotSummary summary) {
+        // 1. 核对版本并从服务器快照读取可调整项
+        if (summary != null || req.getCheckVersion() != null) {
+            excelImportCheckSnapshotService.requireVersion(summary, req.getCheckVersion());
+        }
+        List<SecurityPoolExcelImportCheckItemDto> snapshot = summary == null ? parseCheckItems(batch.getResultJson())
+                : excelImportCheckSnapshotService.querySecuritySnapshot(batch, summary);
         if (snapshot == null) {
             throw new BizException("校验结果缺失，请重新校验");
         }
         // 2. 检查已勾选的项并按快照顺序匹配
-        List<SecurityPoolExcelImportCheckItemDto> requested = req.getCheckItems();
+        List<SecurityPoolExcelImportCheckItemDto> requested = summary == null ? req.getCheckItems()
+                : excelImportCheckSnapshotService.resolveSecuritySelection(snapshot, req);
         if (requested == null || requested.isEmpty()) {
             throw new BizException("请先勾选要提交的调库项");
         }
@@ -3523,6 +3589,17 @@ public class SecurityPoolExcelImportService {
         // 3. 回填导入类型
         dto.setImportType(parseImportType(batch.getOptionJson(), batch.getBizType()));
         // 4. 解析批次校验快照
+        SnapshotSummary summary = ExcelImportCheckSnapshotService.readSummary(objectMapper, batch);
+        if (summary != null) {
+            dto.setCheckVersion(summary.getCheckVersion());
+            dto.setCheckPassCount(summary.getCheckPassCount());
+            dto.setCheckPrimaryCount(summary.getCheckPrimaryCount());
+            dto.setCheckFailCount(summary.getCheckFailCount());
+            dto.setMissingFlowIds(summary.getMissingFlowIds());
+            dto.setHasAdjustTips(summary.isHasAdjustTips());
+            dto.setCheckDone(summary.getCheckPassCount() + summary.getCheckFailCount() > 0);
+            return dto;
+        }
         List<SecurityPoolExcelImportCheckItemDto> checkItems = parseCheckItems(batch.getResultJson());
         dto.setCheckItems(checkItems == null ? new ArrayList<>() : checkItems);
         int checkPass = 0;
@@ -3742,28 +3819,6 @@ public class SecurityPoolExcelImportService {
         } catch (Exception e) {
             return 0;
         }
-    }
-
-    /**
-     * 将失败原因列表拼接为校验说明（最长 500）
-     *
-     * 执行顺序：
-     * 1. 按顺序拼接每条失败原因
-     * 2. 长度超过 500 字符时只保留前 500 字符
-     *
-     * @param reasons 用于展示或保存的失败原因
-     * @return 写入导入明细的失败说明
-     */
-    private String joinReasons(List<String> reasons) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < reasons.size(); i++) {
-            if (i > 0) {
-                sb.append("；");
-            }
-            sb.append(reasons.get(i));
-        }
-        String text = sb.toString();
-        return text.length() > 500 ? text.substring(0, 500) : text;
     }
 
     /**

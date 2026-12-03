@@ -1,6 +1,6 @@
 package com.znty.rrs.entity.fundpoolexcelimport;
 
-import com.znty.rrs.common.PageRequest;
+import com.znty.rrs.entity.excelimport.ExcelImportCheckReq;
 import java.math.BigDecimal;
 import java.util.List;
 import lombok.Data;
@@ -11,7 +11,7 @@ import lombok.EqualsAndHashCode;
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class FundPoolExcelImportReq extends PageRequest {
+public class FundPoolExcelImportReq extends ExcelImportCheckReq {
 
     /** 导入批次号 */
     private String impId;

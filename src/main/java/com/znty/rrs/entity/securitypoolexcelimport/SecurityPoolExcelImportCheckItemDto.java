@@ -11,6 +11,9 @@ import java.util.List;
 @Data
 public class SecurityPoolExcelImportCheckItemDto {
 
+    /** 当前校验明细 ID，用于跨页勾选和流程改选 */
+    private String checkResultId;
+
     /** 来源导入明细 ID */
     private Long sourceItemId;
 

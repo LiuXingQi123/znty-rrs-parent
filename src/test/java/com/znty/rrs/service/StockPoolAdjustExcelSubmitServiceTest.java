@@ -1,9 +1,16 @@
 package com.znty.rrs.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInterceptor;
 import com.znty.rrs.common.PageResult;
 import com.znty.rrs.entity.bo.*;
+import com.znty.rrs.entity.excelimport.ExcelImportCheckReq;
+import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportCheckItemDto;
+import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportReq;
 import com.znty.rrs.entity.stockpooladjust.*;
 import com.znty.rrs.entity.investmentpool.InvestmentPoolDto;
 import com.znty.rrs.entity.stockpoolexcelimport.*;
@@ -83,7 +90,8 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         PageInterceptor paging = new PageInterceptor();
         Properties properties = new Properties(); properties.setProperty("helperDialect", "h2");
         paging.setProperties(properties); config.addInterceptor(paging);
-        for (String name : Arrays.asList("StockPoolAdjust", "InvestmentPool", "SysAttachment", "Report", "StockPoolExcelImport")) {
+        for (String name : Arrays.asList("StockPoolAdjust", "InvestmentPool", "SysAttachment", "Report",
+                "StockPoolExcelImport", "ExcelImportCheckSnapshot")) {
             String resource = "mapper/" + name + "Mapper.xml";
             try (InputStream stream = getClass().getClassLoader().getResourceAsStream(resource)) {
                 new XMLMapperBuilder(stream, config, resource, config.getSqlFragments()).parse();
@@ -239,6 +247,395 @@ public class StockPoolAdjustExcelSubmitServiceTest {
             audit.submitAdjustAudit(auditReq(group, "5", "approve"));
         }
         assertThat(count("ip_pool_status_stock")).isEqualTo(2);
+    }
+
+    /** 验证新版本分页、旧版本拒绝及整批提交 */
+    @Test public void pagedImportShouldKeepWholeBatchSubmitAndRejectStaleVersion() throws Exception {
+        StockPoolExcelImportService imports = importService();
+        StockPoolExcelImportReq req = upload(imports, false, false, "in", "600001.SH", "600001.SH");
+        req.setPagedCheckResults(true);
+        StockPoolExcelImportDto checked = imports.checkImport(req);
+        assertThat(checked.getCheckVersion()).isNotBlank();
+        assertThat(checked.getCheckItems()).isNull();
+        assertThat(checked.getCheckPassCount()).isEqualTo(2);
+        req.setCheckVersion(checked.getCheckVersion());
+        req.setPageSize(1);
+        assertThat(imports.queryCheckPage(req).getTotal()).isEqualTo(2);
+        assertThat(imports.queryCheckPage(req).getRecords()).hasSize(1);
+        assertThat(jdbc.queryForObject("SELECT result_json FROM sys_imp_tmp", String.class))
+                .contains("firstResultId", "lastResultId").doesNotContain("checkItems");
+        StockPoolExcelImportDto rechecked = imports.checkImport(req);
+        assertThat(rechecked.getCheckVersion()).isNotEqualTo(checked.getCheckVersion());
+        assertThat(count("sys_imp_tmp_chk_detl")).isEqualTo(2);
+        assertThatThrownBy(() -> imports.submitImport(req)).isInstanceOf(BizException.class)
+                .hasMessageContaining("校验结果已更新");
+        assertThat(count("ip_adjust_log_stock")).isZero();
+        req.setCheckVersion(rechecked.getCheckVersion());
+        assertThat(imports.submitImport(req).getLogIds()).hasSize(2);
+        assertThat(jdbc.queryForList("SELECT audit_status FROM ip_adjust_log_stock", String.class)).containsOnly("00");
+        assertThat(jdbc.queryForList("SELECT save_rslt FROM sys_imp_tmp_detl", String.class)).containsOnly("1");
+        assertThat(count("ip_pool_status_stock")).isZero();
+    }
+
+    /** 以目标规模验证真实 Mapper 分块入库、分页及跨批次隔离 */
+    @Test public void snapshotShouldPageLargeResultAndIsolateBatches() {
+        ExcelImportCheckSnapshotService service = snapshotService();
+        SysImpTmpBo batch = new SysImpTmpBo();
+        batch.setId(101L);
+        List<StockPoolExcelImportCheckItemDto> rows = new ArrayList<>();
+        for (int index = 1; index <= 20000; index++) {
+            StockPoolExcelImportCheckItemDto row = new StockPoolExcelImportCheckItemDto();
+            row.setStockCode("A" + index);
+            row.setItemTag("manual");
+            row.setSourceItemId((long) index);
+            row.setCanAdjust(index <= 10000);
+            row.setSelectedFlowKey("stock_normal");
+            rows.add(row);
+        }
+        batch.setResultJson(service.replaceStockSnapshot(batch, rows));
+        SysImpTmpBo other = new SysImpTmpBo();
+        other.setId(102L);
+        other.setResultJson(service.replaceStockSnapshot(other, rows.subList(0, 1)));
+        ExcelImportCheckSnapshotService.SnapshotSummary summary =
+                ExcelImportCheckSnapshotService.readSummary(new ObjectMapper(), batch);
+        assertThat(summary.getCheckVersion()).matches("[0-9]{17}");
+        StockPoolExcelImportReq req = new StockPoolExcelImportReq();
+        req.setCheckVersion(summary.getCheckVersion());
+        req.setCheckFilter("failed");
+        req.setPageIndex(200);
+        req.setPageSize(50);
+        PageResult<ObjectNode> failures = service.queryCheckPage(batch, req, false);
+        assertThat(failures.getTotal()).isEqualTo(10000);
+        assertThat(failures.getRecords()).hasSize(50);
+        assertThat(failures.getRecords().get(49).path("stockCode").asText()).isEqualTo("A20000");
+        req.setCheckFilter("");
+        req.setPageIndex(1);
+        req.setFlowConfirmation(true);
+        req.setFlowPrimaryOnly(true);
+        req.setSelectionResultIds(Collections.singletonList(Long.toString(summary.getFirstResultId())));
+        PageResult<ObjectNode> confirmation = service.queryCheckPage(batch, req, false);
+        assertThat(confirmation.getTotal()).isEqualTo(9999);
+        assertThat(confirmation.getRecords()).hasSize(50);
+        assertThat(confirmation.getRecords().get(0).path("stockCode").asText()).isEqualTo("A2");
+
+        req.setPageSize(4000);
+        PageResult<ObjectNode> largeConfirmation = service.queryCheckPage(batch, req, false);
+        assertThat(largeConfirmation.getPageSize()).isEqualTo(4000);
+        assertThat(largeConfirmation.getRecords()).hasSize(4000);
+        assertThat(largeConfirmation.getRecords().get(3999).path("stockCode").asText()).isEqualTo("A4001");
+
+        req.setFlowConfirmation(false);
+        req.setFlowPrimaryOnly(false);
+        req.setPageSize(4001);
+        PageResult<ObjectNode> largeCheckPage = service.queryCheckPage(batch, req, false);
+        assertThat(largeCheckPage.getPageSize()).isEqualTo(4000);
+        assertThat(largeCheckPage.getTotal()).isEqualTo(20000);
+        assertThat(largeCheckPage.getRecords()).hasSize(4000);
+        assertThat(largeCheckPage.getRecords().get(3999).path("stockCode").asText()).isEqualTo("A4000");
+        assertThat(count("sys_imp_tmp_chk_detl")).isEqualTo(20001);
+    }
+
+    /** 重复校验使用更新的毫秒版本，并清除带备注的上一轮结果 */
+    @Test public void snapshotShouldAdvanceTimeVersionAndRoundTripMemo() {
+        String oldVersion = "20991231235959999";
+        SysImpTmpBo batch = new SysImpTmpBo();
+        batch.setId(109L);
+        SysImpTmpChkDetlBo previous = new SysImpTmpChkDetlBo();
+        previous.setImpTmpId(batch.getId());
+        previous.setCheckVersion(oldVersion);
+        previous.setMemo("上一轮备注");
+        ExcelImportCheckSnapshotMapper mapper = session.getMapper(ExcelImportCheckSnapshotMapper.class);
+        mapper.addCheckItemList(Collections.singletonList(previous));
+        Long previousId = previous.getId();
+        assertThat(mapper.queryCheckItemList(batch.getId(), oldVersion, previousId, previousId, null))
+                .extracting(SysImpTmpChkDetlBo::getMemo).containsExactly("上一轮备注");
+        batch.setResultJson("{\"checkVersion\":\"" + oldVersion + "\",\"firstResultId\":"
+                + previousId + ",\"lastResultId\":" + previousId + "}");
+
+        ExcelImportCheckSnapshotService service = snapshotService();
+        StockPoolExcelImportCheckItemDto item = new StockPoolExcelImportCheckItemDto();
+        item.setStockCode("STOCK-01");
+        batch.setResultJson(service.replaceStockSnapshot(batch, Collections.singletonList(item)));
+
+        ExcelImportCheckSnapshotService.SnapshotSummary summary =
+                ExcelImportCheckSnapshotService.readSummary(new ObjectMapper(), batch);
+        assertThat(summary.getCheckVersion()).isEqualTo("21000101000000000");
+        assertThatThrownBy(() -> service.requireVersion(summary, oldVersion)).isInstanceOf(BizException.class);
+        assertThat(jdbc.queryForList("SELECT check_version FROM sys_imp_tmp_chk_detl", String.class))
+                .containsExactly(summary.getCheckVersion());
+        assertThat(jdbc.queryForObject("SELECT memo FROM sys_imp_tmp_chk_detl", String.class)).isNull();
+    }
+
+    /** 校验快照中的说明达到 2000 字时仍原样写入 */
+    @Test public void snapshotShouldKeepTwoThousandCharacterDescription() {
+        ExcelImportCheckSnapshotService service = snapshotService();
+        SysImpTmpBo batch = new SysImpTmpBo();
+        batch.setId(107L);
+        String description = String.join("", Collections.nCopies(1999, "校")) + "验";
+        StockPoolExcelImportCheckItemDto item = new StockPoolExcelImportCheckItemDto();
+        item.setStockCode("STOCK-01");
+        item.setFailReasons(Collections.singletonList(description));
+
+        batch.setResultJson(service.replaceStockSnapshot(batch, Collections.singletonList(item)));
+
+        assertThat(jdbc.queryForObject("SELECT chk_dscr FROM sys_imp_tmp_chk_detl", String.class))
+                .isEqualTo(description);
+        ExcelImportCheckSnapshotService.SnapshotSummary summary =
+                ExcelImportCheckSnapshotService.readSummary(new ObjectMapper(), batch);
+        assertThat(service.queryStockSnapshot(batch, summary).get(0).getFailReasons()).containsExactly(description);
+    }
+
+    /** 原始导入行的 2000 字校验说明直接赋值并原样写回 */
+    @Test public void sourceCheckShouldKeepTwoThousandCharacterDescription() {
+        SysImpTmpDetlBo source = new SysImpTmpDetlBo();
+        source.setId(108L);
+        source.setChkRslt("2");
+        String description = String.join("", Collections.nCopies(1999, "校")) + "验";
+        source.setChkDscr(description);
+        assertThat(source.getChkDscr()).isEqualTo(description);
+        jdbc.update("INSERT INTO sys_imp_tmp_detl (id, imp_id, is_deleted) VALUES (108, 'IMP-SUMMARY', 0)");
+
+        snapshotService().saveSourceChecks("IMP-SUMMARY", Collections.singletonList(source), false);
+
+        assertThat(jdbc.queryForObject("SELECT chk_dscr FROM sys_imp_tmp_detl WHERE id = 108", String.class))
+                .isEqualTo(description);
+    }
+
+    /** 配套项可以展示同页或被搜索条件隐藏的来源主项 */
+    @Test public void companionConfirmationShouldShowSourcePrimaryAcrossPages() {
+        ExcelImportCheckSnapshotService service = snapshotService();
+        SysImpTmpBo batch = new SysImpTmpBo();
+        batch.setId(110L);
+        SecurityPoolExcelImportCheckItemDto primary = new SecurityPoolExcelImportCheckItemDto();
+        primary.setSourceItemId(901L);
+        primary.setSecurityShortName("24能源信用");
+        primary.setSecurityCode("198103.SH");
+        primary.setItemTag("manual");
+        primary.setCanAdjust(true);
+        SecurityPoolExcelImportCheckItemDto.FlowOptionDto flow = new SecurityPoolExcelImportCheckItemDto.FlowOptionDto();
+        flow.setFlowKey("bond_normal");
+        flow.setSelectable(true);
+        primary.setFlowOptions(Collections.singletonList(flow));
+        SecurityPoolExcelImportCheckItemDto companion = new SecurityPoolExcelImportCheckItemDto();
+        companion.setSourceItemId(901L);
+        companion.setSecurityCode("128103.SZ");
+        companion.setItemTag("related");
+        companion.setCanAdjust(true);
+        batch.setResultJson(service.replaceSecuritySnapshot(batch, Arrays.asList(primary, companion)));
+        ExcelImportCheckSnapshotService.SnapshotSummary summary =
+                ExcelImportCheckSnapshotService.readSummary(new ObjectMapper(), batch);
+        SecurityPoolExcelImportReq req = new SecurityPoolExcelImportReq();
+        req.setCheckVersion(summary.getCheckVersion());
+        req.setFlowConfirmation(true);
+        req.setPageSize(2);
+
+        PageResult<ObjectNode> first = service.queryCheckPage(batch, req, true);
+        JsonNode samePage = first.getRecords().get(1).path("sourceCheckPrimary");
+        assertThat(samePage.path("securityShortName").asText()).isEqualTo("24能源信用");
+        assertThat(samePage.path("securityCode").asText()).isEqualTo("198103.SH");
+        assertThat(samePage.path("selected").asBoolean()).isTrue();
+
+        req.setPageSize(1);
+        req.setPageIndex(2);
+        PageResult<ObjectNode> second = service.queryCheckPage(batch, req, true);
+        assertThat(second.getRecords().get(0).path("sourceCheckPrimary")).isEqualTo(samePage);
+
+        req.setPageIndex(1);
+        req.setCheckObjectCode("128103.SZ");
+        PageResult<ObjectNode> filtered = service.queryCheckPage(batch, req, true);
+        assertThat(filtered.getRecords().get(0).path("sourceCheckPrimary")).isEqualTo(samePage);
+
+        req.setSelectionResultIds(Collections.singletonList(first.getRecords().get(0).path("checkResultId").asText()));
+        JsonNode unselected = service.queryCheckPage(batch, req, true).getRecords().get(0).path("sourceCheckPrimary");
+        assertThat(unselected.path("selected").asBoolean()).isFalse();
+        assertThat(unselected.path("flowOptions").get(0).path("flowKey").asText()).isEqualTo("bond_normal");
+    }
+
+    /** 证券改选使用候选项的标识，保留原服务器校验结果 */
+    @Test public void securitySnapshotShouldKeepOptionKeyWhenChangingFlow() {
+        ExcelImportCheckSnapshotService service = snapshotService();
+        SysImpTmpBo batch = new SysImpTmpBo();
+        batch.setId(105L);
+        SecurityPoolExcelImportCheckItemDto row = new SecurityPoolExcelImportCheckItemDto();
+        row.setSecurityCode("BOND-01");
+        row.setCanAdjust(true);
+        row.setSelectedFlowKey("original");
+        SecurityPoolExcelImportCheckItemDto.FlowOptionDto option = new SecurityPoolExcelImportCheckItemDto.FlowOptionDto();
+        option.setOptionKey("normal|new-flow");
+        option.setFlowId(17L);
+        option.setFlowKey("new-flow");
+        option.setFlowType("normal");
+        option.setSelectable(true);
+        row.setFlowOptions(Collections.singletonList(option));
+        batch.setResultJson(service.replaceSecuritySnapshot(batch, Collections.singletonList(row)));
+        ExcelImportCheckSnapshotService.SnapshotSummary summary =
+                ExcelImportCheckSnapshotService.readSummary(new ObjectMapper(), batch);
+        List<SecurityPoolExcelImportCheckItemDto> stored = service.querySecuritySnapshot(batch, summary);
+        ExcelImportCheckReq.FlowChoice choice = new ExcelImportCheckReq.FlowChoice();
+        choice.setResultId(stored.get(0).getCheckResultId());
+        choice.setFlowId(17L);
+        choice.setFlowKey("new-flow");
+        choice.setFlowType("normal");
+        SecurityPoolExcelImportReq req = new SecurityPoolExcelImportReq();
+        req.setSelectAllResults(true);
+        req.setFlowChoices(Collections.singletonList(choice));
+
+        List<SecurityPoolExcelImportCheckItemDto> selection = service.resolveSecuritySelection(stored, req);
+        assertThat(selection).hasSize(1);
+        assertThat(selection.get(0).getFlowKey()).isEqualTo("new-flow");
+        assertThat(selection.get(0).getSelectedFlowKey()).isEqualTo("normal|new-flow");
+        assertThat(stored.get(0).getSelectedFlowKey()).isEqualTo("original");
+    }
+
+    /** 股票清空项参与流程确认，改选后按当前版本回显实际流程 */
+    @Test public void stockSnapshotShouldPersistChangedFlowForClearItem() {
+        ExcelImportCheckSnapshotService service = snapshotService();
+        SysImpTmpBo batch = new SysImpTmpBo();
+        batch.setId(106L);
+        StockPoolExcelImportCheckItemDto row = new StockPoolExcelImportCheckItemDto();
+        row.setStockCode("STOCK-01");
+        row.setItemTag("clear");
+        row.setCanAdjust(true);
+        row.setSelectedFlowKey("original");
+        StockAdjustCheckDto.FlowOption option = new StockAdjustCheckDto.FlowOption();
+        option.setFlowId(17L);
+        option.setFlowKey("new-flow");
+        option.setFlowType("normal");
+        option.setSelectable(true);
+        row.setFlowOptions(Collections.singletonList(option));
+        batch.setResultJson(service.replaceStockSnapshot(batch, Collections.singletonList(row)));
+        ExcelImportCheckSnapshotService.SnapshotSummary summary =
+                ExcelImportCheckSnapshotService.readSummary(new ObjectMapper(), batch);
+        assertThat(summary.getCheckPrimaryCount()).isEqualTo(1);
+        List<StockPoolExcelImportCheckItemDto> stored = service.queryStockSnapshot(batch, summary);
+        ExcelImportCheckReq.FlowChoice choice = new ExcelImportCheckReq.FlowChoice();
+        choice.setResultId(stored.get(0).getCheckResultId());
+        choice.setFlowId(17L);
+        choice.setFlowKey("new-flow");
+        choice.setFlowType("normal");
+        StockPoolExcelImportReq req = new StockPoolExcelImportReq();
+        req.setFlowChoices(Collections.singletonList(choice));
+
+        List<StockPoolExcelImportCheckItemDto> edits = service.resolveStockSelection(stored, req);
+        service.saveStockSelectedFlows(batch, summary, edits, req.getFlowChoices());
+        StockPoolExcelImportCheckItemDto saved = service.queryStockSnapshot(batch, summary).get(0);
+        assertThat(saved.getSelectedFlowId()).isEqualTo(17L);
+        assertThat(saved.getSelectedFlowKey()).isEqualTo("new-flow");
+        assertThat(saved.getSelectedFlowType()).isEqualTo("normal");
+    }
+
+    /** 校验结果按三个字段组合筛选后再分页 */
+    @Test public void snapshotShouldSearchDisplayedNamesAndCodesBeforePaging() {
+        jdbc.execute("CREATE ALIAS JSON_VALUE FOR '"
+                + StockPoolAdjustExcelSubmitServiceTest.class.getName() + ".readJsonValue'");
+        ExcelImportCheckSnapshotService service = snapshotService();
+        SysImpTmpBo batch = new SysImpTmpBo();
+        batch.setId(103L);
+        List<StockPoolExcelImportCheckItemDto> rows = new ArrayList<>();
+        for (String code : Arrays.asList("A101", "A_02", "A_03", "A_04")) {
+            StockPoolExcelImportCheckItemDto row = new StockPoolExcelImportCheckItemDto();
+            row.setStockCode(code);
+            row.setStockShortName("股 票" + code);
+            row.setPoolName("股票库/" + ("A_04".equals(code) ? "其他库" : "基 础库"));
+            row.setItemTag("manual");
+            row.setCanAdjust(!"A_03".equals(code));
+            rows.add(row);
+        }
+        batch.setResultJson(service.replaceStockSnapshot(batch, rows));
+        StockPoolExcelImportReq req = new StockPoolExcelImportReq();
+        req.setCheckVersion(ExcelImportCheckSnapshotService.readSummary(new ObjectMapper(), batch).getCheckVersion());
+        req.setPageSize(1);
+        req.setCheckObjectName(" 股 票 ");
+        req.setCheckObjectCode("A_");
+        req.setCheckPoolName(" 基 础库 ");
+        PageResult<ObjectNode> firstPage = service.queryCheckPage(batch, req, false);
+        assertThat(firstPage.getTotal()).isEqualTo(2);
+        assertThat(firstPage.getRecords().get(0).path("stockCode").asText()).isEqualTo("A_02");
+        req.setPageIndex(2);
+        assertThat(service.queryCheckPage(batch, req, false).getRecords().get(0).path("stockCode").asText()).isEqualTo("A_03");
+        req.setPageIndex(1);
+        req.setCheckFilter("failed");
+        assertThat(service.queryCheckPage(batch, req, false).getTotal()).isEqualTo(1);
+        req.setCheckPoolName("基础库");
+        assertThat(service.queryCheckPage(batch, req, false).getTotal()).isZero();
+        req.setCheckFilter("");
+        req.setCheckPoolName("基 础库");
+        req.setFlowConfirmation(true);
+        req.setSelectionResultIds(Collections.singletonList(firstPage.getRecords().get(0).path("checkResultId").asText()));
+        assertThat(service.queryCheckPage(batch, req, false).getTotal()).isZero();
+    }
+
+    /** 调整提示筛选同时支持两种提示列表，排除不可调整项 */
+    @Test public void snapshotShouldPageAdjustableItemsWithTipsOnly() {
+        jdbc.execute("CREATE ALIAS JSON_EXTRACT FOR '"
+                + StockPoolAdjustExcelSubmitServiceTest.class.getName() + ".extractJsonArrayElements'");
+        ObjectMapper mapper = new ObjectMapper();
+        StockPoolExcelImportCheckItemDto withReason = new StockPoolExcelImportCheckItemDto();
+        withReason.setStockCode("REASON-01");
+        withReason.setCanAdjust(true);
+        withReason.setFailReasons(Collections.singletonList("目标池不在入库矩阵允许范围内"));
+        StockPoolExcelImportCheckItemDto stock = new StockPoolExcelImportCheckItemDto();
+        stock.setStockCode("STOCK-01");
+        stock.setCanAdjust(true);
+        stock.setItemTag("linkage");
+        stock.setWarnings(Collections.singletonList("调整提示"));
+        StockPoolExcelImportCheckItemDto ordinary = new StockPoolExcelImportCheckItemDto();
+        ordinary.setStockCode("STOCK-02");
+        ordinary.setCanAdjust(true);
+        ordinary.setAdjustmentNote("Excel导入");
+        ordinary.setWarnings(Collections.emptyList());
+        StockPoolExcelImportCheckItemDto blocked = new StockPoolExcelImportCheckItemDto();
+        blocked.setStockCode("BLOCKED-01");
+        blocked.setFailReasons(Collections.singletonList("股票已在目标池"));
+
+        SysImpTmpBo batch = new SysImpTmpBo();
+        batch.setId(104L);
+        ExcelImportCheckSnapshotService service = snapshotService();
+        batch.setResultJson(service.replaceStockSnapshot(batch, Arrays.asList(withReason, stock, ordinary, blocked)));
+
+        StockPoolExcelImportReq req = new StockPoolExcelImportReq();
+        req.setCheckVersion(ExcelImportCheckSnapshotService.readSummary(mapper, batch).getCheckVersion());
+        req.setCheckFilter("tips");
+        req.setPageSize(1);
+        PageResult<ObjectNode> first = service.queryCheckPage(batch, req, false);
+        assertThat(first.getTotal()).isEqualTo(2);
+        assertThat(first.getRecords()).hasSize(1);
+        assertThat(first.getRecords().get(0).path("stockCode").asText()).isEqualTo("REASON-01");
+        req.setPageIndex(2);
+        assertThat(service.queryCheckPage(batch, req, false).getRecords().get(0).path("stockCode").asText()).isEqualTo("STOCK-01");
+        req.setPageIndex(1);
+        req.setCheckObjectCode("STOCK");
+        PageResult<ObjectNode> matched = service.queryCheckPage(batch, req, false);
+        assertThat(matched.getTotal()).isEqualTo(1);
+        assertThat(matched.getRecords().get(0).path("stockCode").asText()).isEqualTo("STOCK-01");
+    }
+
+    /** H2 中提供测试所需的 MySQL 数组通配路径语义 */
+    public static String extractJsonArrayElements(String json, String firstPath, String secondPath) throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        JsonNode document = mapper.readTree(json);
+        ArrayNode matched = mapper.createArrayNode();
+        for (String path : Arrays.asList(firstPath, secondPath)) {
+            JsonNode value = document.path(path.substring(2, path.length() - 3));
+            if (value.isArray()) {
+                matched.addAll((ArrayNode) value);
+            }
+        }
+        return matched.isEmpty() ? null : matched.toString();
+    }
+
+    /** H2 中提供测试所需的 MySQL JSON 标量路径语义 */
+    public static String readJsonValue(String json, String path) throws Exception {
+        return new ObjectMapper().readTree(json).path(path.substring(2)).asText(null);
+    }
+
+    /** 通用快照使用真实 SQL 和同一个 H2 测试库 */
+    private ExcelImportCheckSnapshotService snapshotService() {
+        ExcelImportCheckSnapshotService service = new ExcelImportCheckSnapshotService();
+        ReflectionTestUtils.setField(service, "objectMapper", new ObjectMapper());
+        ReflectionTestUtils.setField(service, "excelImportCheckSnapshotMapper",
+                session.getMapper(ExcelImportCheckSnapshotMapper.class));
+        return service;
     }
 
     /** 调出API方向转换为内部调出编码，提交时仍保留当前成员。 */
@@ -424,6 +821,7 @@ public class StockPoolAdjustExcelSubmitServiceTest {
                 "UPDATE ip_investment_pool SET parent_id=10 WHERE id IN (1,2,3)");
         StockPoolExcelImportService target = new StockPoolExcelImportService();
         ReflectionTestUtils.setField(target, "stockPoolExcelImportMapper", session.getMapper(StockPoolExcelImportMapper.class));
+        ReflectionTestUtils.setField(target, "excelImportCheckSnapshotService", snapshotService());
         ReflectionTestUtils.setField(target, "stockPoolAdjustMapper", adjustments);
         ReflectionTestUtils.setField(target, "stockPoolAdjustService", apply);
         ReflectionTestUtils.setField(target, "investmentPoolMapper", pools);
