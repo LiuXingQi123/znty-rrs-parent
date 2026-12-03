@@ -57,6 +57,7 @@
 
 - 接口：`POST /api/v1/crmwPoolAdjust/queryCrmwPage`，请求体 `{ securityCode, securityShortName, issuer, pageIndex, pageSize }`，返回 `PageResult<SecurityInfoDto>`。
 - SQL（`queryCrmwPage`）：`FROM rrs_securityinfo si LEFT JOIN dict_security_type dst ... WHERE si.security_type='crmw'`，按 `wind_code`/`short_name`/`issuer` 模糊，`ORDER BY si.ts DESC, si.wind_code DESC`。
+- 凭证列表展示凭证主档的发行人（`issuer`）和主体内评分（`innerIssuerRating`），缺值留空。
 - 分页：`crmwPagination: {pageIndex:1, pageSize:5, total:0}`，`page-sizes=[5,10,20,50]`。
 
 ### 2.2 可绑定证券列表（`searchForm`）
@@ -234,7 +235,7 @@
 - **批次号前缀**：`CRMW`（证券池用 `BOND`）。
 - **校验强制 poolType**：`validateCheckAdjustReq`/`validateSubmitReq`/`validateSubmitTargetPools` 均强制 `PoolType.CRMW.getCode()='crmw'`。
 - **提交参数**：`CrmwPoolAdjustSubmitReq` 多 CRMW 元数据字段，`crmwStype` 必须为 `'crmw'`。
-- **详情页多 CRMW基本信息 section**（只读展示 CRMW 全称/名称/代码/证券类型/发行人）。
+- **CRMW 基本信息**只读展示凭证主档中的全称、名称、代码、证券类型、发行人名称和主体内评分，缺值留空。
 - 审批流转、校验规则、流程快照、状态枚举与证券池调库**完全同构**。
 - **证券信息快照**：提交成功后写入 `ip_adjust_security_snapshot_crmw`（标的证券字段 + `crmw_name/scode/stype`），**不修改**主档；`querySecurityDetail` 有日志 ID 时优先读本笔快照。新申请无日志 ID 且传 `newAdjustment: true` 时，标的证券基本信息（含证券期限）取 `rrs_securityinfo`。其他查询无本笔快照时以主档打底，使用该券最近快照覆盖可编辑字段。
 
