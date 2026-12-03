@@ -20,7 +20,7 @@ import java.util.function.Function;
 /**
  * 核对同券不同市场的调库范围，并为各实际代码构建调库记录
  *
- * 关联债券的摘牌和在池状态按实际代码判断，自动补债复用到期判断
+ * 按实际代码判断关联债券的证券状态和在池情况
  * 手工调库提交时核对同券组的代码清单，关联调库记录沿用来源记录的流程、批次和调整原因
  */
 public final class RelatedMarketAdjustHelper {
@@ -28,7 +28,7 @@ public final class RelatedMarketAdjustHelper {
     /** 关联代码调库记录的调整类型 */
     public static final String ADJUST_TYPE = "关联调整";
 
-    /** 已退市或已过摘牌日的债券校验提示 */
+    /** 主档状态为 D 的债券校验提示 */
     static final String BOND_EXPIRED = "债券已到期";
 
     /**
@@ -38,17 +38,24 @@ public final class RelatedMarketAdjustHelper {
     }
 
     /**
-     * 根据证券状态和摘牌日判断是否已退市或到期
-     *
-     * 执行顺序：
-     * 1. 状态为退市时直接判定，其他情况检查摘牌日是否早于当天
+     * 按主档状态判断证券是否已退市，债券状态为 D 时视为已到期
      *
      * @param security 当前实际代码的主档
-     * @return true=状态为退市或摘牌日早于当天，false=状态未退市且摘牌日为空或未早于当天
+     * @return 主档状态为 D 时返回 true
      */
-    static boolean isDelistedOrExpired(SecurityInfoBo security) {
+    static boolean isDelisted(SecurityInfoBo security) {
+        return SecurityStatus.DELISTED.getCode().equals(security.getSecurityStatus());
+    }
+
+    /**
+     * 按自动补债原有规则判断债券是否已退市或到期
+     *
+     * @param security 当前实际代码的主档
+     * @return 主档状态为 D 或摘牌日早于当天时返回 true
+     */
+    static boolean isDelistedOrExpiredForScheduledAdjust(SecurityInfoBo security) {
         String delistDate = security.getDelistDate();
-        return SecurityStatus.DELISTED.getCode().equals(security.getSecurityStatus())
+        return isDelisted(security)
                 || (delistDate != null && !delistDate.isEmpty()
                 && delistDate.compareTo(LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)) < 0);
     }
@@ -64,7 +71,7 @@ public final class RelatedMarketAdjustHelper {
      * @return true=主档存在且为已退市或到期的债券，false=主档缺失、证券非债券或未命中退市到期规则
      */
     static boolean isExpiredBond(SecurityInfoBo security, Function<String, String> findCategory) {
-        return security != null && isDelistedOrExpired(security)
+        return security != null && isDelisted(security)
                 && CategoryType.BOND.getCode().equals(findCategory.apply(security.getSecurityType()));
     }
 
@@ -90,7 +97,7 @@ public final class RelatedMarketAdjustHelper {
         if (outbound && !inTargetPool) {
             return "当前不在目标池";
         }
-        return isDelistedOrExpired(security) ? BOND_EXPIRED : null;
+        return isDelisted(security) ? BOND_EXPIRED : null;
     }
 
     /**

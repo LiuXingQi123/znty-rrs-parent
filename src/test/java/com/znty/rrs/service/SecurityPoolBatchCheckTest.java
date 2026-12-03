@@ -93,7 +93,7 @@ public class SecurityPoolBatchCheckTest {
         Fixture fixture = new Fixture();
         fixture.relateMarkets("A.IB", "A.SH", "A.SZ");
         SecurityInfoBo expired = bond("A.IB");
-        expired.setDelistDate("20000101");
+        expired.setSecurityStatus("D");
         when(fixture.batch.querySecurities(anyList()))
                 .thenReturn(Arrays.asList(expired, bond("A.SH"), bond("A.SZ")));
 

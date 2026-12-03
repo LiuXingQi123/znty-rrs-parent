@@ -69,7 +69,7 @@ public class HsPoolManualExportService {
         }
         // 4. 按指定的全量或增量模式生成恒生格式 Excel
         try {
-            // 根据导出模式复用对应定时任务的数据口径和工作簿格式
+            // 根据导出模式复用查询和工作簿格式
             return MODE_INCREMENT.equals(req.getExportMode())
                     ? incrementExportService.exportManual(req.getPoolIds(), startTime, endTime)
                     : fullExportService.exportManual(req.getPoolIds(), startTime, endTime);

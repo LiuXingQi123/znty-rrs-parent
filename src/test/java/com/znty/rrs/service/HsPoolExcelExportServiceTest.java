@@ -8,13 +8,15 @@ import com.znty.rrs.entity.schedule.HsPoolExportRowDto;
 import com.znty.rrs.mapper.HsPoolExcelExportMapper;
 import com.znty.rrs.mapper.ScheduledTaskMapper;
 import com.znty.rrs.schedule.ScheduledTaskResult;
+import org.apache.ibatis.builder.xml.XMLMapperBuilder;
+import org.apache.ibatis.session.Configuration;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.ByteArrayInputStream;
 import java.io.FileInputStream;
-import java.nio.charset.StandardCharsets;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -485,24 +487,26 @@ public class HsPoolExcelExportServiceTest {
         }
     }
 
-    /** 验证全量 SQL 按主档状态或摘牌日排除到期普通证券 */
+    /** 验证恒生全量导出按主档状态排除到期普通证券 */
     @Test
-    public void fullExportSqlShouldExcludeExpiredOrdinarySecurities() throws Exception {
-        Path mapperPath = Paths.get("src/main/resources/mapper/HsPoolExcelExportMapper.xml");
-        String mapperXml = new String(Files.readAllBytes(mapperPath), StandardCharsets.UTF_8);
-        int ordinaryBlockStart = mapperXml.indexOf("<!-- 普通证券当前状态");
-        int crmwBlockStart = mapperXml.indexOf("<!-- CRMW 当前状态");
-        int crmwBlockEnd = mapperXml.indexOf(") export_row", crmwBlockStart);
+    public void fullExportSqlShouldApplyOnlyOrdinarySecurityStatus() throws Exception {
+        String resource = "mapper/HsPoolExcelExportMapper.xml";
+        Configuration configuration = new Configuration();
+        try (InputStream stream = getClass().getClassLoader().getResourceAsStream(resource)) {
+            new XMLMapperBuilder(stream, configuration, resource, configuration.getSqlFragments()).parse();
+        }
+        String statement = HsPoolExcelExportMapper.class.getName() + ".queryFullExportRowList";
+        Map<String, Object> params = new HashMap<>();
+        params.put("poolId", 15L);
+        params.put("includeExpired", false);
+        String excludingExpiredSql = configuration.getMappedStatement(statement).getBoundSql(params).getSql();
+        assertThat(excludingExpiredSql).contains("si.security_status != 'D'").doesNotContain("delist_date", "maturity_date");
+        assertThat(excludingExpiredSql.substring(excludingExpiredSql.indexOf("UNION ALL")))
+                .doesNotContain("security_status");
 
-        assertThat(ordinaryBlockStart).isGreaterThanOrEqualTo(0);
-        assertThat(crmwBlockStart).isGreaterThanOrEqualTo(0);
-        assertThat(crmwBlockEnd).isGreaterThan(crmwBlockStart);
-        assertThat(mapperXml.substring(ordinaryBlockStart, crmwBlockStart))
-                .contains("<if test=\"!includeExpired\">", "AND si.security_status != 'D'",
-                        "si.delist_date IS NULL",
-                        "si.delist_date >= DATE_FORMAT(CURDATE(), '%Y%m%d')")
-                .doesNotContain("maturity_date");
-        assertThat(mapperXml.substring(crmwBlockStart, crmwBlockEnd)).doesNotContain("maturity_date", "delist_date", "security_status");
+        params.put("includeExpired", true);
+        String includingExpiredSql = configuration.getMappedStatement(statement).getBoundSql(params).getSql();
+        assertThat(includingExpiredSql).doesNotContain("security_status", "delist_date", "maturity_date");
     }
 
     /** 验证恒生市场编码与外部市场定义一致。 */

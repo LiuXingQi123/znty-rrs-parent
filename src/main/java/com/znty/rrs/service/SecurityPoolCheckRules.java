@@ -47,7 +47,6 @@ import com.znty.rrs.entity.bo.NodeApprovalHandlerBo;
 import org.springframework.stereotype.Service;
 import javax.annotation.Resource;
 import java.math.BigDecimal;
-import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -2813,7 +2812,7 @@ class SecurityPoolCheckRules {
     /**
      * 股票类型特有调入校验
      *
-     * 含股票退市校验（delist_date 早于今日则禁止调入）
+     * 含股票退市校验（主档状态为 D 时禁止调入）
      *
      * 执行顺序：
      * 1. 检查股票退市限制，记录未通过原因
@@ -3166,7 +3165,7 @@ class SecurityPoolCheckRules {
     /**
      * 股票类型特有调出校验
      *
-     * 含股票退市校验（delist_date 早于今日则禁止调出）
+     * 含股票退市校验（主档状态为 D 时禁止调出）
      *
      * 执行顺序：
      * 1. 股票退市校验
@@ -3208,79 +3207,76 @@ class SecurityPoolCheckRules {
     }
 
     /**
-     * 规则：债券到期（delist_date）
+     * 检查债券主档状态为 D 时是否应阻断调入
      *
-     * 债券已退市或摘牌日早于今日时禁止调入
+     * 自动补债仍按主档状态和摘牌日判断
      *
      * 执行顺序：
-     * 1. 读取债券摘牌日，有值且早于当天时返回到期调入提示
+     * 1. 按证券主档状态返回到期提示
      *
      * @param ctx 调库校验上下文
      * @return 债券到期提示，未命中时为 null
      */
     private String inCheckBondMaturity(AdjustCheckContext ctx) {
-        return RelatedMarketAdjustHelper.isDelistedOrExpired(ctx.getSecurityInfo())
+        return isBondMatured(ctx)
                 ? RelatedMarketAdjustHelper.BOND_EXPIRED : null;
     }
 
     /**
-     * 规则：股票退市（delist_date）
-     *
-     * 股票摘牌日早于今日则禁止调入。对应老项目 checkInPool:956（ptype=2000 股票分支）
+     * 检查股票主档状态为 D 时是否应阻断调入
      *
      * 执行顺序：
-     * 1. 读取股票摘牌日，有值且早于当天时返回退市调入提示
+     * 1. 按证券主档状态返回退市提示
      *
      * @param ctx 调库校验上下文
      * @return 股票退市提示，未命中时为 null
      */
     private String inCheckStockDelist(AdjustCheckContext ctx) {
-        String delistDate = ctx.getSecurityInfo().getDelistDate();
-        if (delistDate != null && !delistDate.isEmpty()) {
-            String today = new SimpleDateFormat("yyyyMMdd").format(new Date());
-            if (delistDate.compareTo(today) < 0) {
-                return "股票已退市";
-            }
-        }
-        return null;
+        return RelatedMarketAdjustHelper.isDelisted(ctx.getSecurityInfo())
+                ? "股票已退市" : null;
     }
 
     /**
-     * 规则：债券到期（delist_date，调出）
+     * 检查债券主档状态为 D 时是否应阻断调出
      *
-     * 债券已退市或摘牌日早于今日时禁止普通调出
+     * 自动补债仍按主档状态和摘牌日判断
      *
      * 执行顺序：
-     * 1. 将债券摘牌日与当天比较，已过摘牌日时返回调出校验提示
+     * 1. 按证券主档状态返回到期提示
      *
      * @param ctx 调库校验上下文
      * @return 债券到期提示，未命中时为 null
      */
     private String outCheckBondMaturity(AdjustCheckContext ctx) {
-        return RelatedMarketAdjustHelper.isDelistedOrExpired(ctx.getSecurityInfo())
+        return isBondMatured(ctx)
                 ? RelatedMarketAdjustHelper.BOND_EXPIRED : null;
     }
 
     /**
-     * 规则：股票退市（delist_date，调出）
-     *
-     * 股票摘牌日早于今日则禁止调出。对应老项目 checkOutPool 退市校验
+     * 检查股票主档状态为 D 时是否应阻断调出
      *
      * 执行顺序：
-     * 1. 将股票摘牌日与当天比较，已过摘牌日时返回调出校验提示
+     * 1. 按证券主档状态返回退市提示
      *
      * @param ctx 调库校验上下文
      * @return 股票退市提示，未命中时为 null
      */
     private String outCheckStockDelist(AdjustCheckContext ctx) {
-        String delistDate = ctx.getSecurityInfo().getDelistDate();
-        if (delistDate != null && !delistDate.isEmpty()) {
-            String today = new SimpleDateFormat("yyyyMMdd").format(new Date());
-            if (delistDate.compareTo(today) < 0) {
-                return "股票已退市";
-            }
+        return RelatedMarketAdjustHelper.isDelisted(ctx.getSecurityInfo())
+                ? "股票已退市" : null;
+    }
+
+    /**
+     * 按调库来源判断债券是否到期
+     *
+     * @param ctx 调库校验上下文
+     * @return 债券符合当前调库来源的到期条件时返回 true
+     */
+    private boolean isBondMatured(AdjustCheckContext ctx) {
+        if (ctx.getBatchData() != null && ctx.getBatchData().scheduled) {
+            return RelatedMarketAdjustHelper.isDelistedOrExpiredForScheduledAdjust(ctx.getSecurityInfo());
         }
-        return null;
+        return RelatedMarketAdjustHelper.isDelisted(ctx.getSecurityInfo());
     }
 
     /**

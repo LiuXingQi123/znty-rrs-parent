@@ -68,7 +68,7 @@ public class BatchStockPoolAdjustMapperTest {
                 + "('S6', '非股票', '', 'fund', 'L', 'SSE', 'A02', NULL, 0), "
                 + "('S7', '未上市股票', '', 'stock_a', 'N', 'SSE', 'A02', NULL, 0), "
                 + "('S8', '不支持市场', '', 'stock_a', 'L', 'BSE', 'A02', NULL, 0), "
-                + "('S9', '到期退市股票', '', 'stock_a', 'L', 'SSE', 'A02', '2000-01-01', 0)");
+                + "('S9', '摘牌日已过但仍上市', '', 'stock_a', 'L', 'SSE', 'A02', '2000-01-01', 0)");
         jdbc.update("INSERT INTO ip_pool_status_stock VALUES ('S1', 10, '20', 0), ('S1', 10, '20', 0), "
                 + "('S2', 10, '00', 0), ('S3', 10, '20', 1)");
         jdbc.update("INSERT INTO rrs_stock_rating VALUES (1, 'S2', 'neutral', '2026-01-01', 0), "
@@ -95,12 +95,12 @@ public class BatchStockPoolAdjustMapperTest {
         }
     }
 
-    /** 调入候选排除在池、退市、删除、未上市、非股票及不支持市场。 */
+    /** 调入候选按上市状态筛选，摘牌日已过但状态为 L 的股票仍可选 */
     @Test
     public void inboundCandidatesShouldUseOnlyEligibleStocksAndLatestRatings() {
         // 以调入方向查询未有效在池的股票
         BatchStockPoolAdjustReq req = request("in");
-        assertThat(mapper.queryStockPage(req)).extracting(StockInfoDto::getStockCode).containsExactly("S2", "S3");
+        assertThat(mapper.queryStockPage(req)).extracting(StockInfoDto::getStockCode).containsExactly("S2", "S3", "S9");
         StockInfoDto candidate = mapper.queryStockPage(req).get(0);
         assertThat(candidate.getLatestRating()).isEqualTo("buy");
         assertThat(candidate.getPreviousRating()).isEqualTo("neutral");
@@ -138,7 +138,7 @@ public class BatchStockPoolAdjustMapperTest {
         assertThat(mapper.queryStockPage(req)).isEmpty();
         req.setStockShortName(null); req.setIndustryCode("missing");
         assertThat(mapper.queryStockPage(req)).isEmpty();
-        req.setIndustryCode(null); req.setMarketCode("SSE");
+        req.setIndustryCode(null); req.setMarketCode("BSE");
         assertThat(mapper.queryStockPage(req)).isEmpty();
         req.setMarketCode(null); req.setSecurityType("fund");
         assertThat(mapper.queryStockPage(req)).isEmpty();

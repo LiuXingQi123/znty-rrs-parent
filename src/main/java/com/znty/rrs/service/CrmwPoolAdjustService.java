@@ -3828,71 +3828,59 @@ public class CrmwPoolAdjustService {
     // ═══════════════════════════════════════════════════════════
 
     /**
-     * 检查已到期债券能否调入
+     * 检查债券主档状态为 D 时是否应阻断调入
      *
      * 执行顺序：
-     * 1. 有到期日时按 yyyyMMdd 与当天比较，到期日早于当天则提示已到期
+     * 1. 按证券主档状态返回到期提示
      *
-     * @param ctx 当前组合和目标池的校验数据
+     * @param ctx 调库校验上下文
      * @return 债券到期提示，未命中时为 null
      */
     private String inCheckBondMaturity(AdjustCheckContext ctx) {
-        return RelatedMarketAdjustHelper.isDelistedOrExpired(ctx.getSecurityInfo())
+        return RelatedMarketAdjustHelper.isDelisted(ctx.getSecurityInfo())
                 ? RelatedMarketAdjustHelper.BOND_EXPIRED : null;
     }
 
     /**
-     * 检查已退市股票能否调入
+     * 检查股票主档状态为 D 时是否应阻断调入
      *
      * 执行顺序：
-     * 1. 有退市日时按 yyyyMMdd 与当天比较，退市日早于当天则提示已退市
+     * 1. 按证券主档状态返回退市提示
      *
-     * @param ctx 当前组合和目标池的校验数据
+     * @param ctx 调库校验上下文
      * @return 股票退市提示，未命中时为 null
      */
     private String inCheckStockDelist(AdjustCheckContext ctx) {
-        String delistDate = ctx.getSecurityInfo().getDelistDate();
-        if (delistDate != null && !delistDate.isEmpty()) {
-            String today = new SimpleDateFormat("yyyyMMdd").format(new Date());
-            if (delistDate.compareTo(today) < 0) {
-                return "股票已退市";
-            }
-        }
-        return null;
+        return RelatedMarketAdjustHelper.isDelisted(ctx.getSecurityInfo())
+                ? "股票已退市" : null;
     }
 
     /**
-     * 检查已到期债券能否调出
+     * 检查债券主档状态为 D 时是否应阻断调出
      *
      * 执行顺序：
-     * 1. 有到期日时按 yyyyMMdd 与当天比较，到期日早于当天则提示已到期
+     * 1. 按证券主档状态返回到期提示
      *
-     * @param ctx 含标的到期日的调出检查数据
+     * @param ctx 调库校验上下文
      * @return 债券到期提示，未命中时为 null
      */
     private String outCheckBondMaturity(AdjustCheckContext ctx) {
-        return RelatedMarketAdjustHelper.isDelistedOrExpired(ctx.getSecurityInfo())
+        return RelatedMarketAdjustHelper.isDelisted(ctx.getSecurityInfo())
                 ? RelatedMarketAdjustHelper.BOND_EXPIRED : null;
     }
 
     /**
-     * 检查已退市股票能否调出
+     * 检查股票主档状态为 D 时是否应阻断调出
      *
      * 执行顺序：
-     * 1. 有退市日时按 yyyyMMdd 与当天比较，退市日早于当天则提示已退市
+     * 1. 按证券主档状态返回退市提示
      *
-     * @param ctx 含标的退市日的调出检查数据
+     * @param ctx 调库校验上下文
      * @return 股票退市提示，未命中时为 null
      */
     private String outCheckStockDelist(AdjustCheckContext ctx) {
-        String delistDate = ctx.getSecurityInfo().getDelistDate();
-        if (delistDate != null && !delistDate.isEmpty()) {
-            String today = new SimpleDateFormat("yyyyMMdd").format(new Date());
-            if (delistDate.compareTo(today) < 0) {
-                return "股票已退市";
-            }
-        }
-        return null;
+        return RelatedMarketAdjustHelper.isDelisted(ctx.getSecurityInfo())
+                ? "股票已退市" : null;
     }
 
     /**

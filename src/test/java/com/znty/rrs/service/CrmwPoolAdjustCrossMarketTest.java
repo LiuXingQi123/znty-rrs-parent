@@ -82,9 +82,9 @@ public class CrmwPoolAdjustCrossMarketTest {
     /** 关联标的单独摘牌时保留失败行，其余有效市场仍按组校验 */
     @Test
     public void expiredUnderlyingShouldRemainVisibleAndOnlyPendingShouldBlockActiveMarkets() {
-        // 沪市标的已过摘牌日，其他有效市场继续调入
+        // 沪市标的状态为 D，其他有效市场继续调入
         SecurityInfoBo expired = security("A.SH");
-        expired.setDelistDate("20000101");
+        expired.setSecurityStatus("D");
         when(mapper.querySecurityBoByCode("A.SH")).thenReturn(expired);
         List<AdjustCheckDto.CheckResultItem> items = expand();
         assertThat(items).extracting(AdjustCheckDto.CheckResultItem::getSecurityCode)

@@ -106,13 +106,17 @@ public class SecurityPoolAdjustCrossMarketTest {
         assertThat(items.get(1).getFailReasons()).anyMatch(reason -> reason.contains("进行中"));
     }
 
-    /** 同券沪市已过摘牌日，普通调库保留该行失败并允许另外两个市场调整 */
+    /** 同券沪市状态为 D，普通调库保留该行失败并允许另外两个市场调整 */
     @Test
     public void expiredRelatedBondShouldRemainVisibleWithoutBlockingActiveMarkets() {
         // 模拟沪市代码单独摘牌
         SecurityInfoBo expired = security("A.SH");
-        expired.setDelistDate("20000101");
+        expired.setSecurityStatus("D");
         stub("querySecurityBoByCode", expired, "A.SH");
+        SecurityInfoBo listed = security("A.SZ");
+        listed.setSecurityStatus("L");
+        listed.setDelistDate("20000101");
+        stub("querySecurityBoByCode", listed, "A.SZ");
         List<AdjustCheckDto.CheckResultItem> items = expand();
         assertThat(items).extracting(AdjustCheckDto.CheckResultItem::getSecurityCode)
                 .containsExactly("A.IB", "A.SH", "A.SZ");
@@ -141,9 +145,9 @@ public class SecurityPoolAdjustCrossMarketTest {
     /** 调出保留未在池的代码及仍在池但已到期的代码 */
     @Test
     public void outboundShouldKeepAbsentAndExpiredRelatedMarkets() {
-        // 沪市已出池，深市仍在池但已过摘牌日
+        // 沪市已出池，深市仍在池但状态为 D
         SecurityInfoBo expired = security("A.SZ");
-        expired.setDelistDate("20000101");
+        expired.setSecurityStatus("D");
         stub("querySecurityBoByCode", expired, "A.SZ");
         stub("querySecurityCurrentPoolIdList", Collections.singletonList(4L), "A.SZ");
         AdjustCheckDto.CheckResultItem main = manual(4L);
@@ -286,7 +290,7 @@ public class SecurityPoolAdjustCrossMarketTest {
         when(investmentPoolMapper.queryPoolList()).thenReturn(Collections.singletonList(pool));
         ReflectionTestUtils.setField(service, "investmentPoolMapper", investmentPoolMapper);
         SecurityInfoBo expired = security("A.SZ");
-        expired.setDelistDate("20000101");
+        expired.setSecurityStatus("D");
         stub("querySecurityBoByCode", expired, "A.SZ");
         IpAdjustLogBo log = new IpAdjustLogBo();
         log.setSecurityCode("A.SZ");

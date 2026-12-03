@@ -50,7 +50,7 @@
         ORDER BY p.id ASC
     </select>
 
-    <!-- 合并普通池状态与独立 CRMW 状态：普通证券按任务参数决定是否排除已到期数据，CRMW 按老系统口径不校验到期日 -->
+    <!-- 合并普通池状态与独立 CRMW 状态：普通证券按主档状态判断到期，独立 CRMW 组合按在池状态导出 -->
     <select id="queryFullExportRowList" resultType="com.znty.rrs.entity.schedule.HsPoolExportRowDto">
         SELECT export_row.securityShortName
                , export_row.security_code
@@ -70,7 +70,6 @@
               AND dst.category_type = 'bond'
               <if test="!includeExpired">
                   AND si.security_status != 'D'
-                  AND (si.delist_date IS NULL OR si.delist_date >= DATE_FORMAT(CURDATE(), '%Y%m%d'))
               </if>
             UNION ALL
             <!-- CRMW 当前状态：导出凭证本身，按状态表中的凭证代码输出，名称保留原回显口径 -->

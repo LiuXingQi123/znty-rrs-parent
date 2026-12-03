@@ -2366,8 +2366,7 @@ public class StockPoolAdjustService {
         if (stock == null) {
             throw new BizException("股票不存在或已删除");
         }
-        if (!"L".equals(stock.getSecurityStatus()) || (stock.getDelistDate() != null
-                && !stock.getDelistDate().after(new Date()))) {
+        if (!"L".equals(stock.getSecurityStatus())) {
             throw new BizException("已终止或退市股票不能发起调库");
         }
         // 通过统一市场白名单检查锁定主档是否仍支持股票调库
@@ -2398,8 +2397,7 @@ public class StockPoolAdjustService {
         if (stock == null) {
             throw new BizException("股票不存在或已删除");
         }
-        if (requireActive && (!"L".equals(stock.getSecurityStatus()) || (stock.getDelistDate() != null
-                && !stock.getDelistDate().after(new Date())))) {
+        if (requireActive && !"L".equals(stock.getSecurityStatus())) {
             throw new BizException("已终止或退市股票不能发起调库");
         }
         // 发起调库时限制市场范围，详情查询仍可读取非活动股票

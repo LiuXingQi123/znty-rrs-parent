@@ -51,7 +51,7 @@ public class SecurityPoolExcelWarningOnlyTest {
         ReflectionTestUtils.setField(f.service, "batchSecurityCheckMapper", batch);
         ReflectionTestUtils.setField(f.service, "sysAttachmentService", attachments);
         f.pool.setStatus("disabled");
-        f.security.setDelistDate("20000101");
+        f.security.setSecurityStatus("D");
         when(f.mapper.queryCategoryTypeBySecurityType("bond")).thenReturn("bond");
         List<String> codes = Collections.singletonList("BOND.IB");
         when(batch.querySecurities(codes)).thenReturn(Collections.singletonList(f.security));
@@ -236,7 +236,7 @@ public class SecurityPoolExcelWarningOnlyTest {
             security.setWindCode(code);
             security.setSecurityType("bond");
             if ("BOND.SH".equals(code)) {
-                security.setDelistDate("20000101");
+                security.setSecurityStatus("D");
             }
             when(f.mapper.querySecurityBoByCode(code)).thenReturn(security);
         }

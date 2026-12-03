@@ -71,7 +71,6 @@
             AND si.is_deleted = 0
             AND si.security_status = 'L'
             AND si.market_code IN ('SSE', 'SZSE', 'HKEX')
-            AND (si.delist_date IS NULL OR si.delist_date > NOW())
             <if test="direction == 'in'">
                 AND NOT EXISTS (
                     SELECT 1 FROM ip_pool_status_stock ps

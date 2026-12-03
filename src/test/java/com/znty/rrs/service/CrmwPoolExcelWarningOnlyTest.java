@@ -92,7 +92,7 @@ public class CrmwPoolExcelWarningOnlyTest {
                 .allMatch(item -> !item.isCanAdjust());
     }
 
-    /** 已过摘牌日的关联券和明确录入的退市主券都保留三行，只在实际失败的行提示 */
+    /** 状态为 D 的关联券和明确录入的退市主券都保留三行，只在实际失败的行提示 */
     @Test
     public void expiredMarketsShouldKeepAllExcelRowsAndWarnOnTheActualMarket() {
         Fixture f = new Fixture();
@@ -104,7 +104,7 @@ public class CrmwPoolExcelWarningOnlyTest {
         SecurityInfoBo expired = new SecurityInfoBo();
         expired.setWindCode("A.SH");
         expired.setSecurityType("bond");
-        expired.setDelistDate("20000101");
+        expired.setSecurityStatus("D");
         when(f.mapper.querySecurityBoByCode("A.SH")).thenReturn(expired);
         SecurityInfoBo active = new SecurityInfoBo();
         active.setWindCode("A.SZ");
@@ -120,7 +120,8 @@ public class CrmwPoolExcelWarningOnlyTest {
         assertThat(rows.get(0).getFailReasons()).doesNotContain("债券已到期");
         assertThat(rows.get(2).getFailReasons()).doesNotContain("债券已到期");
 
-        expired.setDelistDate(null);
+        expired.setSecurityStatus("L");
+        expired.setDelistDate("20000101");
         f.security.setSecurityStatus("D");
         rows = f.service.checkExcelAdjust(f.request()).getItems();
         assertThat(rows).hasSize(3).allMatch(AdjustCheckDto.CheckResultItem::isCanAdjust);

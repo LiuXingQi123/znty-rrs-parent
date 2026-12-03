@@ -722,9 +722,10 @@ public class SecurityPoolAdjustServiceStepTest {
         ctx.setTargetPoolRelations(Collections.<String, List<Long>>emptyMap());
         ctx.setPoolMap(Collections.<Long, InvestmentPoolBo>singletonMap(1L, pool));
 
-        List<String> failures = service.checkInConditions(ctx);
-
-        assertThat(failures).contains("债券已到期");
+        assertThat(service.checkInConditions(ctx)).doesNotContain("债券已到期");
+        sec.setDelistDate("20991231");
+        sec.setSecurityStatus("D");
+        assertThat(service.checkInConditions(ctx)).contains("债券已到期");
     }
 
     /** 验证股票已退市时调入校验应失败（类型特有 checkStockIn）。 */
@@ -737,6 +738,7 @@ public class SecurityPoolAdjustServiceStepTest {
         pool.setId(1L);
         SecurityInfoBo sec = new SecurityInfoBo();
         sec.setDelistDate("20200101");
+        sec.setSecurityStatus("L");
         AdjustCheckContext ctx = new AdjustCheckContext();
         ctx.setSecurityInfo(sec);
         ctx.setTargetPool(pool);
@@ -747,9 +749,10 @@ public class SecurityPoolAdjustServiceStepTest {
         ctx.setTargetPoolRelations(Collections.<String, List<Long>>emptyMap());
         ctx.setPoolMap(Collections.<Long, InvestmentPoolBo>singletonMap(1L, pool));
 
-        List<String> failures = service.checkInConditions(ctx);
-
-        assertThat(failures).contains("股票已退市");
+        assertThat(service.checkInConditions(ctx)).doesNotContain("股票已退市");
+        sec.setDelistDate(null);
+        sec.setSecurityStatus("D");
+        assertThat(service.checkInConditions(ctx)).contains("股票已退市");
     }
 
     /** 验证证券在全局禁投池时调入校验应失败。 */
@@ -1134,8 +1137,7 @@ public class SecurityPoolAdjustServiceStepTest {
         sec.setSecurityType("corporate_bond");
         // 摘牌日早于今日
         sec.setMaturityDate("20991231");
-        sec.setDelistDate("20200101");
-        sec.setSecurityStatus("L");
+        sec.setSecurityStatus("D");
         AdjustCheckContext ctx = new AdjustCheckContext();
         ctx.setTargetPool(pool);
         ctx.setSecurityInfo(sec);

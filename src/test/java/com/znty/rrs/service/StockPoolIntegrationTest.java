@@ -189,6 +189,8 @@ public class StockPoolIntegrationTest {
 
     /** 一般申请仅在终审生效，事宜按处理人分派，名称行业评级留痕不随基础变化。 */
     @Test public void normalFlowShouldReachMattersQueryHistoryAndReports() throws Exception {
+        // 上市状态仍为 L，已过摘牌日也能提交并通过终审
+        sql("UPDATE rrs_stockinfo SET delist_date='2000-01-01' WHERE stock_code='600001.SH'");
         sql("INSERT INTO rrs_stock_rating(stock_code,rating_code,rating_date,is_deleted) VALUES('600001.SH','buy','2026-10-01',0)");
         StockAdjustSubmitDto submitted = apply.addAdjustLog(request("600001.SH", false, 1L));
         assertThat(count("ip_pool_status_stock")).isZero();

@@ -3,6 +3,7 @@ package com.znty.rrs.service;
 import com.znty.rrs.common.constants.BusinessSwitches;
 import com.znty.rrs.common.constants.ProductInboundPoolCodes;
 import com.znty.rrs.common.enums.AdjustMode;
+import com.znty.rrs.common.enums.CategoryType;
 import com.znty.rrs.common.enums.ItemType;
 import com.znty.rrs.common.enums.MarketCode;
 import com.znty.rrs.common.util.CreditBondSpecialInboundRule;
@@ -195,7 +196,9 @@ public class BatchSecurityCheckService {
                 }
                 SecurityInfoBo security = data.securities.get(code);
                 // 退市或已过摘牌日的关联券只返回跳过记录
-                if (RelatedMarketAdjustHelper.isExpiredBond(security, data.categories::get)) {
+                if (security != null
+                        && RelatedMarketAdjustHelper.isDelistedOrExpiredForScheduledAdjust(security)
+                        && CategoryType.BOND.getCode().equals(data.categories.get(security.getSecurityType()))) {
                     results.add(new ScheduledInboundCheck(index, code, null));
                     continue;
                 }
