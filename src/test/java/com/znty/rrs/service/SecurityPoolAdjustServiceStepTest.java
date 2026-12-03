@@ -3628,9 +3628,9 @@ public class SecurityPoolAdjustServiceStepTest {
         assertThat(relatedMissing.getFailReasons().get(0)).contains("在系统中不存在");
     }
 
-    /** 验证单券调库详情接口默认带出同发行人180天内最新证券分析 */
+    /** 新发起调库直接读取主档和期限，证券分析仍按同发行人回填 */
     @Test
-    public void querySecurityDetailShouldDefaultLatestAnalysisOfIssuerWithinDays() {
+    public void queryNewAdjustmentDetailShouldUseMasterAndDefaultLatestIssuerAnalysis() {
         SecurityPoolAdjustMapper mapper = mock(SecurityPoolAdjustMapper.class);
         SecurityMarketService marketService = mock(SecurityMarketService.class);
         SecurityPoolAdjustService service = AbsIdentityTestSupport.withIdentity(new SecurityPoolAdjustService());
@@ -3641,17 +3641,54 @@ public class SecurityPoolAdjustServiceStepTest {
         master.setWindCode("BOND1.IB");
         master.setSecurityType("bond");
         master.setIssuerCode("C10001");
+        master.setMaturityDate("20991231");
+        master.setCouponRate("3.2");
+        master.setDateExistsStr("2年");
         when(mapper.querySecurityDetail("BOND1.IB")).thenReturn(master);
-        when(mapper.queryLatestSecuritySnapshotDetailByWindCode("BOND1.IB")).thenReturn(null);
         when(mapper.queryLatestAnalysisByIssuerWithinDays("BOND1.IB", 180))
                 .thenReturn("同发行人最新证券分析内容");
 
         SecurityPoolAdjustReq req = new SecurityPoolAdjustReq();
         req.setSecurityCode("BOND1.IB");
+        req.setNewAdjustment(true);
 
         SecurityInfoDetailDto detail = service.querySecurityDetail(req);
 
+        assertThat(detail.getCouponRate()).isEqualTo("3.2");
+        assertThat(detail.getDateExistsStr()).isEqualTo("2年");
         assertThat(detail.getAnalysis()).isEqualTo("同发行人最新证券分析内容");
+        verify(mapper, never()).queryLatestSecuritySnapshotDetailByWindCode("BOND1.IB");
         verify(mapper).queryLatestAnalysisByIssuerWithinDays("BOND1.IB", 180);
+    }
+
+    /** 历史查询缺少本笔快照时仍由主档打底并回填同券最近快照 */
+    @Test
+    public void queryHistoryDetailWithoutExactSnapshotShouldUseLatestSnapshot() {
+        SecurityPoolAdjustMapper mapper = mock(SecurityPoolAdjustMapper.class);
+        SecurityPoolAdjustService service = AbsIdentityTestSupport.withIdentity(new SecurityPoolAdjustService());
+        ReflectionTestUtils.setField(service, "securityPoolAdjustMapper", mapper);
+        ReflectionTestUtils.setField(service, "securityMarketService", mock(SecurityMarketService.class));
+
+        SecurityInfoDetailDto master = new SecurityInfoDetailDto();
+        master.setWindCode("BOND1.IB");
+        master.setSecurityType("bond");
+        master.setFullName("当前主档名称");
+        master.setCouponRate("3.2");
+        SecurityInfoDetailDto snapshot = new SecurityInfoDetailDto();
+        snapshot.setCouponRate("3.8");
+        snapshot.setDateExistsStr("5年");
+        when(mapper.querySecurityDetail("BOND1.IB")).thenReturn(master);
+        when(mapper.queryLatestSecuritySnapshotDetailByWindCode("BOND1.IB")).thenReturn(snapshot);
+
+        SecurityPoolAdjustReq req = new SecurityPoolAdjustReq();
+        req.setSecurityCode("BOND1.IB");
+        req.setAdjustLogId(123L);
+
+        SecurityInfoDetailDto detail = service.querySecurityDetail(req);
+
+        assertThat(detail.getFullName()).isEqualTo("当前主档名称");
+        assertThat(detail.getCouponRate()).isEqualTo("3.8");
+        assertThat(detail.getDateExistsStr()).isEqualTo("5年");
+        verify(mapper).querySecuritySnapshotDetailByAdjustLogId(123L, "BOND1.IB");
     }
 }

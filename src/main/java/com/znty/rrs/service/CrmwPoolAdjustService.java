@@ -258,11 +258,11 @@ public class CrmwPoolAdjustService {
     /**
      * 查询 CRMW 标的证券详情
      *
-     * 历史申请优先显示当时的证券快照，新申请仍保留主数据中未开放编辑的字段
+     * 历史申请优先显示当时的证券快照，新申请以当前标的证券主档为准
      *
      * 执行顺序：
      * 1. 校验证券代码，有调库日志 ID 时优先读取该日志的证券快照
-     * 2. 没有对应快照时读取主数据，并用最近快照覆盖可编辑字段
+     * 2. 新申请读取标的证券主档，历史查询缺少本笔快照时沿用最近快照兜底
      * 3. 确认标的不是 CRMW 凭证，新发起的 ABS 补充当前身份
      * 4. 非主体类标的补充市场和同券代码
      *
@@ -280,7 +280,7 @@ public class CrmwPoolAdjustService {
             dto = crmwPoolAdjustMapper.querySecuritySnapshotDetailByAdjustLogId(
                     req.getAdjustLogId(), req.getSecurityCode());
         }
-        // 2. 没有对应快照时，以主数据为底补入最近快照的可编辑字段
+        // 2. 新申请读取标的证券主档，历史查询缺少本笔快照时沿用最近快照兜底
         if (dto == null) {
             SecurityInfoDetailDto master = crmwPoolAdjustMapper.querySecurityDetail(req.getSecurityCode());
             if (master == null) {
@@ -291,10 +291,12 @@ public class CrmwPoolAdjustService {
             }
             currentMaster = new SecurityInfoBo();
             BeanUtils.copyProperties(master, currentMaster);
-            SecurityInfoDetailDto latestSnapshot =
-                    crmwPoolAdjustMapper.queryLatestSecuritySnapshotDetailByWindCode(req.getSecurityCode());
-            // 用最近的调库快照回填可编辑字段
-            overlayEditableFieldsFromSnapshot(master, latestSnapshot);
+            if (!req.isNewAdjustment() || req.getAdjustLogId() != null) {
+                SecurityInfoDetailDto latestSnapshot =
+                        crmwPoolAdjustMapper.queryLatestSecuritySnapshotDetailByWindCode(req.getSecurityCode());
+                // 用最近的调库快照回填可编辑字段
+                overlayEditableFieldsFromSnapshot(master, latestSnapshot);
+            }
             dto = master;
         }
         if (dto == null) {

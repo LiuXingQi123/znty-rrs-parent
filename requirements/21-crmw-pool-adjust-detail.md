@@ -78,7 +78,7 @@
 
 | 路径 | 请求体字段 | 返回结构 | 用途 |
 |---|---|---|---|
-| `crmwPoolAdjust/querySecurityDetail` | securityCode | `SecurityInfoDetailDto` | 标的证券详情 |
+| `crmwPoolAdjust/querySecurityDetail` | securityCode，可选 adjustLogId、newAdjustment | `SecurityInfoDetailDto` | adjust 模式无日志 ID 时传 newAdjustment=true，从标的主档初始化；只读详情优先回显本笔快照 |
 | `crmwPoolAdjust/queryCrmwDetail` | securityCode | `SecurityInfoDetailDto` | CRMW 凭证详情 |
 | `crmwPoolAdjust/queryCrmwAdjustPoolList` | securityCode, adjustDirection, currentUserId | `List<PoolDto>` | 可调入/调出池 |
 | `crmwPoolAdjust/queryCrmwPoolStatus` | securityCode | `SecurityPoolStatusDto` | 当前证券/主体所在池 |
@@ -134,7 +134,7 @@ view 模式纯读：`ip_pool_status_crmw`（查询当前池）、`ip_adjust_log`
 
 ## 标的证券主档差异提示
 
-CRMW 申请、详情、审核的证券基本信息区保留既有快照回显、编辑权限、选池、校验与提交行为，复用 `js/security_master_diff.js` 和 `css/security_master_diff.css`。独立调用 `POST /api/v1/securityPoolAdjust/querySecurityMasterDetail`（入参 `{ securityCode: 标的证券代码 }`，返回 `SecurityInfoDetailDto`）只读查询当前主档，不传凭证代码或申请 ID，不合并快照、不写数据库。
+CRMW 申请、详情、审核的证券基本信息区复用 `js/security_master_diff.js` 和 `css/security_master_diff.css`。独立调用 `POST /api/v1/securityPoolAdjust/querySecurityMasterDetail`（入参 `{ securityCode: 标的证券代码 }`，返回 `SecurityInfoDetailDto`）只读查询当前主档，不传凭证代码或申请 ID，不合并快照、不写数据库。
 
 与主档不同的字段标签以橙色轻度突出，悬停或键盘聚焦显示页面值、主档值和本次读取时间；空值提示“（空）”。日期格式及数字小数位按业务值比较，零值与空值不同。编辑即时更新标记，不重新请求。申请/详情调整模式的担保人名称、内评分取当前选择控件；详情只读模式及审核取原页面快照值。ABS 权益人/自选权益人名称和市场关联代码不参与比较。
 

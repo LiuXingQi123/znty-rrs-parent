@@ -267,8 +267,8 @@ public class SecurityPoolAdjustService {
      * 查询证券详情（调库页面顶部基础信息展示）
      *
      * 执行顺序：
-     * 1. ① 有调库日志：该笔提交快照整包回显（审批/详情精确留痕）
-     * 2. ② 无 log 或该 log 无快照：主档打底 + 该券最新快照覆盖可编辑字段（标识类始终跟主档）
+     * 1. 有调库日志时优先回显该笔提交快照
+     * 2. 新申请读取主档，保留临时证券期限和同主体证券分析回填；历史查询缺少本笔快照时沿用最近快照兜底
      * 3. 回填证券品种大类（dict_security_type.category_type），供前端按类型差异化展示（如基金评分输入）
      * 4. 关联市场实时读取 Wind，历史快照仍保留其余业务字段
      *
@@ -281,20 +281,20 @@ public class SecurityPoolAdjustService {
         }
         SecurityInfoDetailDto dto = null;
         SecurityInfoBo currentMaster = null;
-        // 1. ① 有调库日志：该笔提交快照整包回显（审批/详情精确留痕）
+        boolean newAdjustment = req.isNewAdjustment() && req.getAdjustLogId() == null;
+        // 1. 有调库日志时优先回显该笔提交快照
         if (req.getAdjustLogId() != null) {
             dto = securityPoolAdjustMapper.querySecuritySnapshotDetailByAdjustLogId(
                     req.getAdjustLogId(), req.getSecurityCode());
         }
-        // 2. ② 无 log 或该 log 无快照：主档打底 + 该券最新快照覆盖可编辑字段（标识类始终跟主档）
+        // 2. 新申请读取主档，历史查询缺少本笔快照时沿用最近快照兜底
         if (dto == null) {
             SecurityInfoDetailDto master = securityPoolAdjustMapper.querySecurityDetail(req.getSecurityCode());
             if (master == null) {
                 throw new BizException(404, "证券不存在");
             }
-            SecurityInfoDetailDto latestSnapshot =
-                    securityPoolAdjustMapper.queryLatestSecuritySnapshotDetailByWindCode(req.getSecurityCode());
-            // 有历史快照时仅覆盖表单可编辑业务字段，避免只读标识与主档不一致
+            SecurityInfoDetailDto latestSnapshot = newAdjustment ? null
+                    : securityPoolAdjustMapper.queryLatestSecuritySnapshotDetailByWindCode(req.getSecurityCode());
             // 保留已读取主档供当前身份恢复，历史表单覆盖不需要另查主档
             currentMaster = new SecurityInfoBo();
             BeanUtils.copyProperties(master, currentMaster);
@@ -307,8 +307,8 @@ public class SecurityPoolAdjustService {
                     && !latestSnapshot.getDateExistsStr().trim().isEmpty()) {
                 // 无本笔快照时，有回退快照则取上次快照保存的证券期限
                 master.setDateExistsStr(latestSnapshot.getDateExistsStr());
-            } else {
-                // 从未有过快照时，按打开页面当天日期与到期日重算证券期限
+            } else if (!newAdjustment) {
+                // 历史兜底无可用快照期限时，按打开页面当天日期与到期日重算
                 master.setDateExistsStr(CreditBondRemainTermUtil.resolveDetailRemainTermText(master));
             }
             // 默认带出同发行人近 180 天内最新已审批通过调入业务的证券分析

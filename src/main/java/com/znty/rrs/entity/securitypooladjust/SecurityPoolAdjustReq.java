@@ -62,6 +62,9 @@ public class SecurityPoolAdjustReq extends PageRequest {
     /** 调库记录 ID（查询流程步骤及审批改判候选池时使用） */
     private Long adjustLogId;
 
+    /** 是否新发起调库（仅无调库记录 ID 时启用主档取值） */
+    private boolean newAdjustment;
+
     /** 财务报告日期（yyyyMMdd，按指定报告期查询时使用） */
     private Long reportDate;
 

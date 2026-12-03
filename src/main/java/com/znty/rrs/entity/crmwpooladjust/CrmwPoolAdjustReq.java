@@ -56,6 +56,9 @@ public class CrmwPoolAdjustReq extends PageRequest {
     /** 调库记录 ID（查询流程步骤时使用） */
     private Long adjustLogId;
 
+    /** 是否新发起调库（仅无调库记录 ID 时启用主档取值） */
+    private boolean newAdjustment;
+
     /** 调库批次号（查询同批次共用流程步骤时使用） */
     private String adjustBatchNo;
 }

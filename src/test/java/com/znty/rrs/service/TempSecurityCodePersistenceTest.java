@@ -199,6 +199,7 @@ public class TempSecurityCodePersistenceTest {
         ReflectionTestUtils.setField(detailService, "securityMarketService", markets);
         SecurityPoolAdjustReq detailReq = new SecurityPoolAdjustReq();
         detailReq.setSecurityCode(req.getTempSecurityCode());
+        detailReq.setNewAdjustment(true);
         assertThat(detailService.querySecurityDetail(detailReq).getDateExistsStr()).startsWith("2年");
         assertThat(detailService.querySecurityDetail(detailReq).getMaturityDate()).isEqualTo(expectedDate);
         assertThat(detailService.querySecurityMasterDetail(detailReq).getDateExistsStr()).isNull();

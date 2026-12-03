@@ -10,6 +10,7 @@ import com.znty.rrs.entity.crmwpooladjust.AdjustCheckDto;
 import com.znty.rrs.entity.crmwpooladjust.AdjustSharedData;
 import com.znty.rrs.entity.crmwpooladjust.CrmwPoolAdjustReq;
 import com.znty.rrs.entity.crmwpooladjust.CrmwPoolAdjustSubmitReq;
+import com.znty.rrs.entity.crmwpooladjust.SecurityInfoDetailDto;
 import com.znty.rrs.exception.BizException;
 import com.znty.rrs.mapper.CrmwPoolAdjustMapper;
 import com.znty.rrs.mapper.FlowMapper;
@@ -30,6 +31,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -40,6 +42,44 @@ import static org.mockito.Mockito.when;
  * 确认 CRMW 链路与证券池链路同构，并落实 CRMW 链路特有的组合键校验。
  */
 public class CrmwPoolAdjustServiceTest {
+
+    /** CRMW 新申请读取当前主档，历史查询仍可回填最近快照 */
+    @Test
+    public void querySecurityDetailShouldUseMasterOnlyForNewAdjustment() {
+        CrmwPoolAdjustMapper mapper = mock(CrmwPoolAdjustMapper.class);
+        CrmwPoolAdjustService service = AbsIdentityTestSupport.withIdentity(new CrmwPoolAdjustService());
+        ReflectionTestUtils.setField(service, "crmwPoolAdjustMapper", mapper);
+        ReflectionTestUtils.setField(service, "securityMarketService", mock(SecurityMarketService.class));
+
+        SecurityInfoDetailDto master = new SecurityInfoDetailDto();
+        master.setWindCode("BOND001");
+        master.setSecurityType("mtn");
+        master.setCouponRate("3.2");
+        master.setDateExistsStr("2年");
+        SecurityInfoDetailDto snapshot = new SecurityInfoDetailDto();
+        snapshot.setCouponRate("3.8");
+        snapshot.setDateExistsStr("5年");
+        when(mapper.querySecurityDetail("BOND001")).thenReturn(master);
+        when(mapper.queryLatestSecuritySnapshotDetailByWindCode("BOND001")).thenReturn(snapshot);
+
+        CrmwPoolAdjustReq req = new CrmwPoolAdjustReq();
+        req.setSecurityCode("BOND001");
+        req.setNewAdjustment(true);
+        SecurityInfoDetailDto detail = service.querySecurityDetail(req);
+        assertThat(detail.getCouponRate()).isEqualTo("3.2");
+        assertThat(detail.getDateExistsStr()).isEqualTo("2年");
+        verify(mapper, never()).queryLatestSecuritySnapshotDetailByWindCode("BOND001");
+
+        req.setNewAdjustment(false);
+        req.setAdjustLogId(123L);
+        SecurityInfoDetailDto history = service.querySecurityDetail(req);
+        assertThat(history.getCouponRate()).isEqualTo("3.8");
+        assertThat(history.getDateExistsStr()).isEqualTo("2年");
+        verify(mapper).querySecuritySnapshotDetailByAdjustLogId(123L, "BOND001");
+
+        when(mapper.querySecuritySnapshotDetailByAdjustLogId(123L, "BOND001")).thenReturn(snapshot);
+        assertThat(service.querySecurityDetail(req).getDateExistsStr()).isEqualTo("5年");
+    }
 
     /** CRMW 标的证券应复用证券池调库的评级主体校验口径。 */
     @Test

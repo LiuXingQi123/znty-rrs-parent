@@ -53,7 +53,7 @@
 `created` 设 baseURL，调 `initStandaloneDetailPage`：
 1. 从 URL 取 `securityCode`/`windCode`、`targetPoolId`、`adjustLogId`/`adjust_log_id`、`adjustBatchNo`/`adjust_batch_no`、`entryMode`；`adjustStep=1`。
 2. 调 `loadDetailData(securityCode)`，用 `Promise.all` **并发**5 个接口：
-   - `querySecurityDetail` `{ securityCode }` → 证券基本信息
+   - `querySecurityDetail` `{ securityCode }` → 证券基本信息。adjust 模式且无调库日志 ID 时传 `newAdjustment: true`，按主档初始化新申请
    - `queryAdjustPoolList` `{ securityCode, adjustDirection:'in', currentUserId }` → 可调入池
    - `queryAdjustPoolList` `{ securityCode, adjustDirection:'out', currentUserId }` → 可调出池
    - `querySecurityPoolStatus` `{ securityCode }` → 当前所在池（证券+主体）
@@ -161,7 +161,7 @@
 |---|---|---|---|
 | `securityPoolAdjust/querySecurityPage` | securityCode, securityShortName, securityType, issuer, pageIndex, pageSize | `PageResult<SecurityInfoDto>` | 列表页分页查询证券，证券代码按前缀匹配 |
 | `securityPoolAdjust/querySecurityTypeList` | `{}` | `List<{securityType, securityTypeName}>` | 列表页证券类型下拉 |
-| `securityPoolAdjust/querySecurityDetail` | securityCode | `SecurityInfoDetailDto`（29+证券字段） | 详情页顶部证券基本信息 |
+| `securityPoolAdjust/querySecurityDetail` | securityCode，可选 adjustLogId、newAdjustment | `SecurityInfoDetailDto`（29+证券字段） | 详情页顶部证券基本信息 |
 | `securityPoolAdjust/queryAdjustPoolList` | securityCode, adjustDirection(in/out), currentUserId | `List<PoolDto>`（含互斥关系，树由前端组装） | 可调入/调出投资池 |
 | `securityPoolAdjust/querySecurityPoolStatus` | securityCode | `SecurityPoolStatusDto`（securityCurrentPools + issuerCurrentPools） | 当前证券所在池 + 主体所在池 |
 | `securityPoolAdjust/queryAdjustLogList` | securityCode, adjustBatchNo? | `List<AdjustLogDto>` | 调库记录（无批次时排除终态） |

@@ -80,7 +80,7 @@
 
 | 接口 | 请求体 | 用途 |
 |---|---|---|
-| `querySecurityDetail` | `{ securityCode }` | 标的证券基本信息 → `bondDetail` |
+| `querySecurityDetail` | `{ securityCode }`，新申请传 `newAdjustment: true`，有申请日志时传 `adjustLogId` | 标的证券基本信息 → `bondDetail` |
 | `queryCrmwAdjustPoolList` | `{ securityCode, adjustDirection:'in', currentUserId }` | 可调入池 |
 | `queryCrmwAdjustPoolList` | `{ securityCode, adjustDirection:'out', currentUserId }` | 可调出池 |
 | `queryCrmwPoolStatus` | `{ securityCode }` | 当前证券所在池 + 主体所在池 |
@@ -236,7 +236,7 @@
 - **提交参数**：`CrmwPoolAdjustSubmitReq` 多 CRMW 元数据字段，`crmwStype` 必须为 `'crmw'`。
 - **详情页多 CRMW基本信息 section**（只读展示 CRMW 全称/名称/代码/证券类型/发行人）。
 - 审批流转、校验规则、流程快照、状态枚举与证券池调库**完全同构**。
-- **证券信息快照**：提交成功后写入 `ip_adjust_security_snapshot_crmw`（标的证券字段 + `crmw_name/scode/stype`），**不修改**主档；`querySecurityDetail`：有 adjustLogId 用该笔快照整包；否则主档打底 + 最新快照覆盖可编辑字段（标识类跟主档）。
+- **证券信息快照**：提交成功后写入 `ip_adjust_security_snapshot_crmw`（标的证券字段 + `crmw_name/scode/stype`），**不修改**主档；`querySecurityDetail` 有日志 ID 时优先读本笔快照。新申请无日志 ID 且传 `newAdjustment: true` 时，标的证券基本信息（含证券期限）取 `rrs_securityinfo`。其他查询无本笔快照时以主档打底，使用该券最近快照覆盖可编辑字段。
 
 ---
 
@@ -261,7 +261,7 @@
 
 ## 标的证券主档差异提示
 
-CRMW 申请、详情、审核的证券基本信息区保留既有快照回显、编辑权限、选池、校验与提交行为，复用 `js/security_master_diff.js` 和 `css/security_master_diff.css`。独立调用 `POST /api/v1/securityPoolAdjust/querySecurityMasterDetail`（入参 `{ securityCode: 标的证券代码 }`，返回 `SecurityInfoDetailDto`）只读查询当前主档，不传凭证代码或申请 ID，不合并快照、不写数据库。
+CRMW 申请、详情、审核的证券基本信息区复用 `js/security_master_diff.js` 和 `css/security_master_diff.css`。独立调用 `POST /api/v1/securityPoolAdjust/querySecurityMasterDetail`（入参 `{ securityCode: 标的证券代码 }`，返回 `SecurityInfoDetailDto`）只读查询当前主档，不传凭证代码或申请 ID，不合并快照、不写数据库。
 
 与主档不同的字段标签以橙色轻度突出，悬停或键盘聚焦显示页面值、主档值和本次读取时间；空值提示“（空）”。日期格式及数字小数位按业务值比较，零值与空值不同。编辑即时更新标记，不重新请求。申请/详情调整模式的担保人名称、内评分取当前选择控件；详情只读模式及审核取原页面快照值。ABS 权益人/自选权益人名称和市场关联代码不参与比较。
 
