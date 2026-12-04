@@ -38,7 +38,7 @@ public final class BusinessSwitches {
      * true 时，临时代码和正式代码一样自动通过
      * false 时，有效临时代码进入 O32 时创建人工待办
      */
-    public static final boolean TEMPORARY_CODE_O32_AUTO_APPROVAL = true;
+    public static final boolean TEMPORARY_CODE_O32_AUTO_APPROVAL = false;
 
     /** 禁止实例化常量类 */
     private BusinessSwitches() {

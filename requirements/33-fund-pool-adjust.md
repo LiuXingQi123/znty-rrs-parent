@@ -43,7 +43,7 @@
 - 最终审批通过落池前，按当前基金与目标池状态重新校验准入条件；待处理流程检查排除当前审批批次。
 - 不执行债券到期、主体评级矩阵、担保人、禁投主体、财务数据或 `fund_rate_limit` 范围校验。
 - 只读取目标池 `in_flow_id` / `out_flow_id` 的一般流程；不读取快速或批量流程。未配置已发布一般流程时校验不通过。
-- 临时基金主档明确为 `security_status='L'`，可参加基金申请及 Excel 导入。临时基金默认自动通过 O32。关闭 [O32 开关](39-temp-fund-code.md#6-o32-节点) 后，有效临时登记（`status=temporary/is_deleted=0`）的 O32 节点创建人工待办。
+- 临时基金主档明确为 `security_status='L'`，可参加基金申请及 Excel 导入。有效临时登记（`status=temporary/is_deleted=0`）的基金进入 O32 时默认创建人工待办。开启 [O32 开关](39-temp-fund-code.md#6-o32-节点) 后自动通过。
 
 ## 5. 提交字段
 
