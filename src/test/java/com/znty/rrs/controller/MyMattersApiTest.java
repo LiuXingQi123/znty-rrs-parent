@@ -57,6 +57,23 @@ public class MyMattersApiTest extends ControllerApiTestSupport {
                 "{\"businessDomain\":\"fund\",\"currentUserId\":\"2\",\"pageIndex\":1,\"pageSize\":20}");
     }
 
+    /** 按角色查询时，用匹配的业务编码覆盖请求中的编码 */
+    @Test
+    public void shouldQueryMattersPageWithBusinessDomainFromRole() throws Exception {
+        when(myMattersService.queryBusinessDomainByRole(any(MyMattersReq.class))).thenReturn("stock");
+
+        assertPostSuccess(mockMvc, "/api/v1/myMatters/queryMyMattersPageByRole",
+                "{\"businessDomain\":\"bond\",\"currentUserId\":\"2\",\"stepStatus\":\"pending\",\"pageIndex\":2}");
+
+        ArgumentCaptor<MyMattersReq> captor = ArgumentCaptor.forClass(MyMattersReq.class);
+        verify(myMattersService).queryMyMattersPage(captor.capture());
+        MyMattersReq req = captor.getValue();
+        assertThat(req.getBusinessDomain()).isEqualTo("stock");
+        assertThat(req.getCurrentUserId()).isEqualTo("2");
+        assertThat(req.getStepStatus()).isEqualTo("pending");
+        assertThat(req.getPageIndex()).isEqualTo(2);
+    }
+
     /** 业务选项接口只返回可见入口编码，不再返回管理能力。 */
     @Test
     public void shouldSupportBusinessDomainOptions() throws Exception {

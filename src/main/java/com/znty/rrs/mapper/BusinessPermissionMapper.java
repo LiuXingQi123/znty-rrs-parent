@@ -18,4 +18,12 @@ public interface BusinessPermissionMapper {
      */
     List<BusinessDomainDto> queryBusinessDomainList(@Param("userId") Long userId);
 
+    /**
+     * 按用户所属角色查询其对应的业务领域
+     *
+     * @param userId 用户 ID
+     * @return 业务领域编码：bond=债券、stock=股票、fund=基金、other=其他
+     */
+    String queryBusinessDomainByRole(@Param("userId") Long userId);
+
 }

@@ -27,6 +27,20 @@ public class MyMattersController {
     private MyMattersService myMattersService;
 
     /**
+     * 按当前用户角色确定业务范围，分页查询待处理或已完成的事宜
+     *
+     * @param req 当前用户 ID、办理状态、筛选及分页条件
+     * @return 当前用户在匹配业务下的事宜及分页信息
+     */
+    @PostMapping("/queryMyMattersPageByRole")
+    public ApiResponse<PageResult<MyMattersDto>> queryMyMattersPageByRole(@RequestBody MyMattersReq req) {
+
+        String rolestr = myMattersService.queryBusinessDomainByRole(req);
+        req.setBusinessDomain(rolestr);
+        return ApiResponse.success(myMattersService.queryMyMattersPage(req));
+    }
+
+    /**
      * 分页查询我的事宜列表（待处理、已完成）
      *
      * @param req 当前用户、业务入口、办理状态等筛选及分页条件

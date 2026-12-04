@@ -46,4 +46,39 @@
            )
         ORDER BY business_domain
     </select>
+
+    <!-- 按用户所属角色查询其对应的业务领域（bond=债券、stock=股票、fund=基金、other=其他） -->
+    <select id="queryBusinessDomainByRole" resultType="java.lang.String">
+        SELECT
+        CASE
+        WHEN EXISTS (
+            SELECT 1
+            FROM ais_inv_analysis.t_sys_role r
+            JOIN ais_inv_analysis.t_sys_user_role u ON u.role_id = r.id
+            JOIN ais_inv_analysis.t_sys_role p ON p.id = r.parent_id
+            WHERE p.name = '固定收益研究部'
+            AND r.enable = 1
+            AND u.user_id = #{userId}
+        ) THEN 'bond'
+        WHEN EXISTS (
+            SELECT 1
+            FROM ais_inv_analysis.t_sys_role r
+            JOIN ais_inv_analysis.t_sys_user_role u ON u.role_id = r.id
+            JOIN ais_inv_analysis.t_sys_role p ON p.id = r.parent_id
+            WHERE p.name = '权益研究部'
+            AND r.enable = 1
+            AND u.user_id = #{userId}
+        ) THEN 'stock'
+        WHEN EXISTS (
+            SELECT 1
+            FROM ais_inv_analysis.t_sys_role r
+            JOIN ais_inv_analysis.t_sys_user_role u ON u.role_id = r.id
+            JOIN ais_inv_analysis.t_sys_role p ON p.id = r.parent_id
+            WHERE p.name = '基金研究'
+            AND r.enable = 1
+            AND u.user_id = #{userId}
+        ) THEN 'fund'
+        ELSE 'other'
+        END AS department_type
+    </select>
 </mapper>

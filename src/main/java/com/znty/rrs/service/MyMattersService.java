@@ -51,6 +51,20 @@ public class MyMattersService {
     }
 
     /**
+     * 按用户所属角色查询其对应的业务领域
+     *
+     * 执行顺序：
+     * 1. 按用户 ID 查询其启用角色所属部门
+     * 2. 返回对应的业务领域编码
+     *
+     * @param req 用户 ID
+     * @return 业务领域编码：bond=债券、stock=股票、fund=基金、other=其他
+     */
+    public String queryBusinessDomainByRole(MyMattersReq req) {
+        return businessPermissionMapper.queryBusinessDomainByRole(Long.valueOf(req.getCurrentUserId()));
+    }
+
+    /**
      * 查询当前业务待处理或已完成事项
      *
      * 执行顺序：

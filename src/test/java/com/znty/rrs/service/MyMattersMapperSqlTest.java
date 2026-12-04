@@ -56,7 +56,7 @@ public class MyMattersMapperSqlTest {
         // 初始化现有 AIS 角色关系和领域运行表，不创建业务授权表
         sql("CREATE SCHEMA ais_inv_analysis",
                 "CREATE TABLE ais_inv_analysis.t_sys_user_role(user_id BIGINT, role_id BIGINT)",
-                "CREATE TABLE ais_inv_analysis.t_sys_role(id BIGINT PRIMARY KEY, enable INT, parent_id BIGINT)",
+                "CREATE TABLE ais_inv_analysis.t_sys_role(id BIGINT PRIMARY KEY, enable INT, parent_id BIGINT, name VARCHAR(40))",
                 "CREATE TABLE wf_flow_definition(id BIGINT PRIMARY KEY, flow_key VARCHAR(20), name VARCHAR(40), description VARCHAR(40), is_deleted INT)",
                 "CREATE TABLE wf_flow_node(id BIGINT PRIMARY KEY, flow_id BIGINT, version_id BIGINT, node_type VARCHAR(20))",
                 "CREATE TABLE wf_flow_edge(id BIGINT PRIMARY KEY, version_id BIGINT, from_node_id BIGINT, route_action VARCHAR(20))",
@@ -65,7 +65,7 @@ public class MyMattersMapperSqlTest {
                 "INSERT INTO wf_flow_definition VALUES(1,'bond','债券流程','债券',0),(2,'fund','基金流程','基金',0),(3,'stock','股票流程','股票',0)",
                 "INSERT INTO wf_flow_node VALUES(1,1,1,'approval'),(2,2,2,'approval'),(3,3,3,'approval')",
                 "INSERT INTO dict_security_type VALUES('bond','bond',0)",
-                "INSERT INTO ais_inv_analysis.t_sys_role VALUES(1,1,10),(7,1,NULL),(9,0,NULL),(10,1,NULL),(99,1,7)",
+                "INSERT INTO ais_inv_analysis.t_sys_role(id, enable, parent_id) VALUES(1,1,10),(7,1,NULL),(9,0,NULL),(10,1,NULL),(99,1,7)",
                 "INSERT INTO ais_inv_analysis.t_sys_user_role VALUES(2,1),(2,7),(2,7),(4,10),(5,9),(6,99)");
         for (String suffix : new String[]{"", "_fund", "_stock"}) {
             // 创建当前业务独立的日志和步骤表
@@ -86,6 +86,23 @@ public class MyMattersMapperSqlTest {
         if (session != null) {
             session.close();
         }
+    }
+
+    /** 按启用角色的直属部门匹配业务，多部门按债券、股票、基金顺序取首个 */
+    @Test public void shouldQueryBusinessDomainFromEnabledRolesInOrder() throws Exception {
+        sql("INSERT INTO ais_inv_analysis.t_sys_role VALUES"
+                        + "(101,1,NULL,'固定收益研究部'),(102,1,NULL,'权益研究部'),(103,1,NULL,'基金研究'),"
+                        + "(111,1,101,'债券组'),(112,1,102,'股票组'),(113,1,103,'基金组'),"
+                        + "(114,0,101,'停用组'),(115,1,111,'债券子组')",
+                "INSERT INTO ais_inv_analysis.t_sys_user_role VALUES"
+                        + "(11,111),(11,112),(11,113),(12,112),(12,113),(12,114),(13,113),(14,114),(15,101),(15,115)");
+
+        assertThat(entries.queryBusinessDomainByRole(11L)).isEqualTo("bond");
+        assertThat(entries.queryBusinessDomainByRole(12L)).isEqualTo("stock");
+        assertThat(entries.queryBusinessDomainByRole(13L)).isEqualTo("fund");
+        assertThat(entries.queryBusinessDomainByRole(14L)).isEqualTo("other");
+        assertThat(entries.queryBusinessDomainByRole(15L)).isEqualTo("other");
+        assertThat(entries.queryBusinessDomainByRole(16L)).isEqualTo("other");
     }
 
     /** 多角色和重复关联只返回一份业务选项，禁用和非直属角色不产生入口。 */

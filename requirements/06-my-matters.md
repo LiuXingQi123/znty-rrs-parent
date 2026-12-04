@@ -10,7 +10,7 @@
 | `fund` 基金 | `FundMyMattersService` / `FundMyMattersMapper.xml` | `ip_adjust_log_fund`、`ip_adjust_step_fund` | `fundAdjust` |
 | `stock` 股票 | `StockMyMattersService` / `StockMyMattersMapper.xml` | `ip_adjust_log_stock`、`ip_adjust_step_stock` | `stockAdjust` |
 
-不按角色名选择 SQL，不将各业务合并为大 SQL。用户和角色名单只决定页面显示哪些业务入口，当前业务决定查询模块。投资池查看、调整或导入权限独立。
+页面通过用户和角色名单决定显示哪些业务入口，当前所选业务决定查询模块。投资池查看、调整或导入权限独立。
 
 ## 2. 业务入口显示
 
@@ -53,8 +53,11 @@
 |---|---|---|
 | `myMatters/queryBusinessDomainList` | currentUserId | `[{businessDomain}]`，固定 bond→fund→stock 顺序，只返回已接入且符合显示名单的业务 |
 | `myMatters/queryMyMattersPage` | businessDomain,currentUserId,stepStatus(pending/completed) | `PageResult<MyMattersDto>` |
+| `myMatters/queryMyMattersPageByRole` | currentUserId,stepStatus(pending/completed) | `PageResult<MyMattersDto>`，按角色确定业务 |
 | `myMatters/queryMyInitiatedMattersPage` | businessDomain,currentUserId | `PageResult<MyMattersDto>` |
 | `myMatters/queryFlowOptionList` | businessDomain,currentUserId | `List<FlowOptionDto>` |
+
+`queryMyMattersPageByRole` 根据用户启用角色的直属上级名称，依次匹配固定收益研究部（`bond`）、权益研究部（`stock`）、基金研究（`fund`），用首个匹配值作为 `businessDomain` 调用现有分页查询。未匹配时使用 `other`，由现有分页校验返回业务未接入错误。
 
 分页与我发起的支持 `flowIds`、`securityCode`、`securityShortName`、`startDateStart/End`、`processDescription`、`auditStatus`、`pageIndex/pageSize`；待处理/已完成还支持 `initiatorName`。债券事项、规则提醒和 CRMW 规则提醒的证券代码按前缀匹配。基金/股票 Mapper 将代码/名称筛选映射为各自主档列。
 
