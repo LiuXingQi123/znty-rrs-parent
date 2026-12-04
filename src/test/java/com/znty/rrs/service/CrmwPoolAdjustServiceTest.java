@@ -14,13 +14,16 @@ import com.znty.rrs.entity.crmwpooladjust.SecurityInfoDetailDto;
 import com.znty.rrs.exception.BizException;
 import com.znty.rrs.mapper.CrmwPoolAdjustMapper;
 import com.znty.rrs.mapper.FlowMapper;
+import com.znty.rrs.mapper.SecurityPoolAdjustMapper;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.lang.reflect.Constructor;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,8 +50,12 @@ public class CrmwPoolAdjustServiceTest {
     @Test
     public void querySecurityDetailShouldUseMasterOnlyForNewAdjustment() {
         CrmwPoolAdjustMapper mapper = mock(CrmwPoolAdjustMapper.class);
+        SecurityPoolAdjustMapper securityMapper = mock(SecurityPoolAdjustMapper.class);
+        SecurityPoolAdjustService securityService = new SecurityPoolAdjustService();
+        ReflectionTestUtils.setField(securityService, "securityPoolAdjustMapper", securityMapper);
         CrmwPoolAdjustService service = AbsIdentityTestSupport.withIdentity(new CrmwPoolAdjustService());
         ReflectionTestUtils.setField(service, "crmwPoolAdjustMapper", mapper);
+        ReflectionTestUtils.setField(service, "securityPoolAdjustService", securityService);
         ReflectionTestUtils.setField(service, "securityMarketService", mock(SecurityMarketService.class));
 
         SecurityInfoDetailDto master = new SecurityInfoDetailDto();
@@ -56,11 +63,16 @@ public class CrmwPoolAdjustServiceTest {
         master.setSecurityType("mtn");
         master.setCouponRate("3.2");
         master.setDateExistsStr("2年");
+        master.setDelistDate("20261126");
         SecurityInfoDetailDto snapshot = new SecurityInfoDetailDto();
         snapshot.setCouponRate("3.8");
         snapshot.setDateExistsStr("5年");
         when(mapper.querySecurityDetail("BOND001")).thenReturn(master);
         when(mapper.queryLatestSecuritySnapshotDetailByWindCode("BOND001")).thenReturn(snapshot);
+        IpAdjustLogBo log = new IpAdjustLogBo();
+        log.setSecurityCode("BOND001");
+        log.setSubmitTime(Date.from(Instant.parse("2026-12-01T00:00:00Z")));
+        when(securityMapper.queryAdjustLogListForAudit(123L, null)).thenReturn(Collections.singletonList(log));
 
         CrmwPoolAdjustReq req = new CrmwPoolAdjustReq();
         req.setSecurityCode("BOND001");
@@ -74,7 +86,7 @@ public class CrmwPoolAdjustServiceTest {
         req.setAdjustLogId(123L);
         SecurityInfoDetailDto history = service.querySecurityDetail(req);
         assertThat(history.getCouponRate()).isEqualTo("3.8");
-        assertThat(history.getDateExistsStr()).isEqualTo("2年");
+        assertThat(history.getDateExistsStr()).isEqualTo("-5天");
         verify(mapper).querySecuritySnapshotDetailByAdjustLogId(123L, "BOND001");
 
         when(mapper.querySecuritySnapshotDetailByAdjustLogId(123L, "BOND001")).thenReturn(snapshot);
@@ -143,6 +155,8 @@ public class CrmwPoolAdjustServiceTest {
         req.setSecurityInfo(frontendInfo);
 
         SecurityInfoBo serverInfo = new SecurityInfoBo();
+        serverInfo.setSecuritySource("temporary");
+        serverInfo.setDelistDate("20991231");
         serverInfo.setGuarantor("当次选择担保人");
         serverInfo.setGuarantorId("C10008");
         serverInfo.setInnerGuarantorRating("1");
@@ -157,6 +171,7 @@ public class CrmwPoolAdjustServiceTest {
         assertThat(snapshotCaptor.getValue().getGuarantor()).isEqualTo("当次选择担保人");
         assertThat(snapshotCaptor.getValue().getGuarantorId()).isEqualTo("C10008");
         assertThat(snapshotCaptor.getValue().getInnerGuarantorRating()).isEqualTo("1");
+        assertThat(snapshotCaptor.getValue().getDateExistsStr()).isNotBlank();
     }
 
     /** 构建 CRMW 调库提交共享数据测试对象。 */

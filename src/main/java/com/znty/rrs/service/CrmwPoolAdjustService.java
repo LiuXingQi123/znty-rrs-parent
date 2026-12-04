@@ -73,6 +73,7 @@ import com.znty.rrs.entity.bo.RoleBo;
 import com.znty.rrs.entity.bo.UserBo;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 import javax.annotation.Resource;
@@ -263,8 +264,8 @@ public class CrmwPoolAdjustService {
      * 执行顺序：
      * 1. 校验证券代码，有调库日志 ID 时优先读取该日志的证券快照
      * 2. 新申请读取标的证券主档，历史查询缺少本笔快照时沿用最近快照兜底
-     * 3. 确认标的不是 CRMW 凭证，新发起的 ABS 补充当前身份
-     * 4. 非主体类标的补充市场和同券代码
+     * 3. 新申请取当前期限，历史期限缺失时按本笔提交日和主档摘牌日计算
+     * 4. 补充新发起 ABS 的当前身份及非主体标的的市场和同券代码
      *
      * @param req 标的证券代码和可选的调库日志 ID
      * @return 标的证券详情
@@ -275,11 +276,13 @@ public class CrmwPoolAdjustService {
         }
         SecurityInfoDetailDto dto = null;
         SecurityInfoBo currentMaster = null;
+        boolean newAdjustment = req.isNewAdjustment() && req.getAdjustLogId() == null;
         // 1. 指定日志 ID 时，先读取该次申请保存的证券快照
         if (req.getAdjustLogId() != null) {
             dto = crmwPoolAdjustMapper.querySecuritySnapshotDetailByAdjustLogId(
                     req.getAdjustLogId(), req.getSecurityCode());
         }
+        boolean hasSnapshot = dto != null;
         // 2. 新申请读取标的证券主档，历史查询缺少本笔快照时沿用最近快照兜底
         if (dto == null) {
             SecurityInfoDetailDto master = crmwPoolAdjustMapper.querySecurityDetail(req.getSecurityCode());
@@ -291,7 +294,7 @@ public class CrmwPoolAdjustService {
             }
             currentMaster = new SecurityInfoBo();
             BeanUtils.copyProperties(master, currentMaster);
-            if (!req.isNewAdjustment() || req.getAdjustLogId() != null) {
+            if (!newAdjustment) {
                 SecurityInfoDetailDto latestSnapshot =
                         crmwPoolAdjustMapper.queryLatestSecuritySnapshotDetailByWindCode(req.getSecurityCode());
                 // 用最近的调库快照回填可编辑字段
@@ -305,11 +308,22 @@ public class CrmwPoolAdjustService {
         if (CRMW_SECURITY_TYPE.equals(dto.getSecurityType())) {
             throw new BizException("标的证券不能是 CRMW 凭证");
         }
-        // 3. 新发起的 ABS 调库补充当前身份
+        // 3. 新发起优先显示标的主档期限，查看或审批优先显示本笔快照期限
+        if (newAdjustment) {
+            // 主档期限为空时，正式证券和转正代码留白
+            // 临时代码按北京时间当天到主档摘牌日计算，摘牌日缺失或无效时留白
+            dto.setDateExistsStr(CreditBondRemainTermUtil.resolveRemainTermText(dto));
+        } else if (!hasSnapshot || !StringUtils.hasText(dto.getDateExistsStr())) {
+            // 本笔快照缺失或期限为空时，各类标的都按本笔调库提交日（北京时间）到当前主档摘牌日计算
+            // 没有对应日志、提交时间为空或摘牌日缺失或无效时留白
+            dto.setDateExistsStr(securityPoolAdjustService.queryHistoricalRemainTerm(req.getSecurityCode(),
+                    req.getAdjustLogId(), currentMaster, hasSnapshot));
+        }
+        // 4. 新发起的 ABS 调库补充当前身份
         if (req.getAdjustLogId() == null && CreditBondSpecialInboundRule.isAbs(dto)) {
             dto.setAbsIdentity(absIdentityService.queryCurrentIdentity(currentMaster));
         }
-        // 4. 非主体标的补充实时市场代码，保留快照中的其他字段
+        // 非主体标的补充实时市场代码，保留快照中的其他字段
         if (!"company".equals(dto.getSecurityType())) {
             dto.setMarketCode(securityMarketService.queryMarketCode(dto.getWindCode()));
             dto.setRelatedMarketCodes(securityMarketService.queryRelatedMarketCodes(dto.getWindCode()));
@@ -1807,6 +1821,7 @@ public class CrmwPoolAdjustService {
         }
         // 1. 合并主档当前值与前端传入字段，作为本笔快照内容（不回写主档）
         SecurityInfoBo mergedSecurityInfo = buildMergedSecurityInfo(req.getSecurityCode(), req.getSecurityInfo(), shared.securityInfo);
+        mergedSecurityInfo.setDateExistsStr(CreditBondRemainTermUtil.resolveRemainTermText(mergedSecurityInfo));
         // 2. 主体与评级字段按本次校验后的结果原样落快照，不在下游再按证券类型挑字段
         mergedSecurityInfo.setIssuer(shared.securityInfo.getIssuer());
         mergedSecurityInfo.setIssuerCode(shared.securityInfo.getIssuerCode());
@@ -2913,14 +2928,15 @@ public class CrmwPoolAdjustService {
             AdjustCheckReq req, AdjustSharedData shared, List<String> matchReasons, List<String> unmatchReasons) {
         SecurityInfoBo sec = shared.getSecurityInfo();
 
-        // 1. 判断剩余期限是否不超过三年
-        BigDecimal remainYears = CreditBondRemainTermUtil.parseRemainTermYears(sec.getDateExistsStr());
+        // 1. 按新申请的期限口径判断是否不超过三年
+        String termText = CreditBondRemainTermUtil.resolveRemainTermText(sec);
+        BigDecimal remainYears = CreditBondRemainTermUtil.parseRemainTermYears(termText);
         if (remainYears == null) {
             unmatchReasons.add("证券期限无法解析，date_exists_str 为空或格式不正确");
         } else if (remainYears.compareTo(new BigDecimal("3")) <= 0) {
-            matchReasons.add("证券期限为 " + sec.getDateExistsStr() + "，未超过 3 年");
+            matchReasons.add("证券期限为 " + termText + "，未超过 3 年");
         } else {
-            unmatchReasons.add("证券期限为 " + sec.getDateExistsStr() + "，超过 3 年");
+            unmatchReasons.add("证券期限为 " + termText + "，超过 3 年");
         }
 
         // 2. 排除永续债、私募债和 ABS 债

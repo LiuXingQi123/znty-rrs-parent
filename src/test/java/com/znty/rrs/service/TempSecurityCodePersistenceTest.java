@@ -206,6 +206,13 @@ public class TempSecurityCodePersistenceTest {
         detailReq.setAdjustLogId(log.getId());
         assertThat(detailService.querySecurityDetail(detailReq).getDateExistsStr()).isEqualTo("8年");
         assertThat(detailService.querySecurityDetail(detailReq).getMaturityDate()).isEqualTo("20991231");
+
+        IpAdjustLogBo logWithoutSnapshot = baseLog(req.getTempSecurityCode(), 101L);
+        logWithoutSnapshot.setSubmitTime(Date.from(maturity.plusDays(5).atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant()));
+        adjustMapper.addAdjustLog(logWithoutSnapshot);
+        detailReq.setNewAdjustment(false);
+        detailReq.setAdjustLogId(logWithoutSnapshot.getId());
+        assertThat(detailService.querySecurityDetail(detailReq).getDateExistsStr()).isEqualTo("-5天");
     }
 
     /** 新增临时代码时，债券标记默认按否处理，选是后写入占位主档 */
@@ -2894,12 +2901,16 @@ public class TempSecurityCodePersistenceTest {
         assertThat(crmwMapper.querySecuritySnapshotDetailByAdjustLogId(original.getId(), "FORMAL.IB").getCouponRate())
                 .isEqualTo("3.5");
         assertThat(mapper.queryCrmwConversionSnapshot(original.getId()).getWindCode()).isEqualTo("FORMAL.IB");
+        SecurityPoolAdjustService securityDetailService = new SecurityPoolAdjustService();
+        ReflectionTestUtils.setField(securityDetailService, "securityPoolAdjustMapper", adjustMapper);
         CrmwPoolAdjustService detailService = AbsIdentityTestSupport.withIdentity(new CrmwPoolAdjustService());
         ReflectionTestUtils.setField(detailService, "crmwPoolAdjustMapper", crmwMapper);
         ReflectionTestUtils.setField(detailService, "securityMarketService", markets);
+        ReflectionTestUtils.setField(detailService, "securityPoolAdjustService", securityDetailService);
         CrmwPoolAdjustReq detailReq = new CrmwPoolAdjustReq();
         detailReq.setSecurityCode("FORMAL.IB");
         assertThat(detailService.querySecurityDetail(detailReq).getCouponRate()).isEqualTo("3.5");
+        assertThat(detailService.querySecurityDetail(detailReq).getDateExistsStr()).isNull();
         // 各正式代码分别使用自己的主档，原凭证信息不变
         assertFormalSnapshotFields("ip_adjust_security_snapshot_crmw");
         assertThat(count("SELECT COUNT(*) FROM ip_adjust_security_snapshot_crmw WHERE wind_code LIKE 'FORMAL.%'"

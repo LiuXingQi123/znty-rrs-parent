@@ -69,6 +69,7 @@ public class SecuritySnapshotMarketIntegrationTest {
             AdjustSecuritySnapshotBo snapshot = new AdjustSecuritySnapshotBo();
             snapshot.setAdjustLogId(1L); snapshot.setWindCode("A.IB"); snapshot.setSecurityType("mtn");
             snapshot.setShortName("提交时简称"); snapshot.setAnalysis("提交时分析");
+            snapshot.setDateExistsStr("1年");
             assertThat(securityMapper.addAdjustSecuritySnapshot(snapshot)).isEqualTo(1);
             AdjustSecuritySnapshotBo temporary = new AdjustSecuritySnapshotBo();
             temporary.setAdjustLogId(1L); temporary.setWindCode("TEMP.IB"); temporary.setAnalysis("临时分析");
@@ -78,6 +79,7 @@ public class SecuritySnapshotMarketIntegrationTest {
             AdjustSecuritySnapshotCrmwBo crmw = new AdjustSecuritySnapshotCrmwBo();
             crmw.setAdjustLogId(2L); crmw.setWindCode("A.IB"); crmw.setSecurityType("mtn");
             crmw.setCrmwScode("CRMW.IB"); crmw.setShortName("CRMW提交时简称");
+            crmw.setDateExistsStr("1年");
             assertThat(crmwMapper.addAdjustSecuritySnapshotCrmw(crmw)).isEqualTo(1);
             AdjustSecuritySnapshotCrmwBo crmwTemporary = new AdjustSecuritySnapshotCrmwBo();
             crmwTemporary.setAdjustLogId(2L); crmwTemporary.setWindCode("TEMP.IB"); crmwTemporary.setAnalysis("CRMW临时分析");

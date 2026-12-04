@@ -237,7 +237,7 @@
 - **提交参数**：`CrmwPoolAdjustSubmitReq` 多 CRMW 元数据字段，`crmwStype` 必须为 `'crmw'`。
 - **CRMW 基本信息**只读展示凭证主档中的全称、名称、代码、证券类型、发行人名称和主体内评分，缺值留空。
 - 审批流转、校验规则、流程快照、状态枚举与证券池调库**完全同构**。
-- **证券信息快照**：提交成功后写入 `ip_adjust_security_snapshot_crmw`（标的证券字段 + `crmw_name/scode/stype`），**不修改**主档；`querySecurityDetail` 有日志 ID 时优先读本笔快照。新申请无日志 ID 且传 `newAdjustment: true` 时，标的证券基本信息（含证券期限）取 `rrs_securityinfo`。其他查询无本笔快照时以主档打底，使用该券最近快照覆盖可编辑字段。
+- **证券信息快照**：提交成功后写入 `ip_adjust_security_snapshot_crmw`（标的证券字段 + `crmw_name/scode/stype`），**不修改**主档；`querySecurityDetail` 有日志 ID 时优先读本笔快照。新申请读取 `rrs_securityinfo`，临时标的期限为空时按北京时间当天与主档摘牌日计算，同样用于准入校验和快照。查看或审批时本笔快照期限为空，按本笔日志提交日与主档摘牌日计算，缺少有效数据时留白。历史兜底和负数显示规则见 [11](11-security-pool-adjust-detail.md)；无本笔快照时其他可编辑字段仍可由最近快照补充。
 
 ---
 

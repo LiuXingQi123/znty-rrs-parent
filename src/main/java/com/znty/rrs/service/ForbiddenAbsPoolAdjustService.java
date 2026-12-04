@@ -229,7 +229,7 @@ public class ForbiddenAbsPoolAdjustService {
      *
      * 执行顺序：
      * 1. ABS 禁投调整仅允许 abs_flag=1 的债券
-     * 2. 回填证券品种大类（dict_security_type.category_type），供前端按类型差异化展示（如基金评分输入）
+     * 2. 回填当前证券期限和证券品种大类（dict_security_type.category_type）
      * 3. 关联市场实时读取 Wind，历史快照仍保留其余业务字段
      *
      * @param req 需携带 securityCode
@@ -247,7 +247,10 @@ public class ForbiddenAbsPoolAdjustService {
         if (!Integer.valueOf(1).equals(dto.getAbsFlag())) {
             throw new BizException("非 ABS 债不允许在此调整");
         }
-        // 2. 回填证券品种大类（dict_security_type.category_type），供前端按类型差异化展示（如基金评分输入）
+        // 2. 新发起优先显示主档期限，主档期限为空时，正式证券和转正代码留白
+        // 临时代码按北京时间当天到主档摘牌日计算，摘牌日缺失或无效时留白
+        dto.setDateExistsStr(CreditBondRemainTermUtil.resolveRemainTermText(dto));
+        // 回填证券品种大类，供页面展示
         dto.setCategoryType(forbiddenAbsPoolAdjustMapper.queryCategoryTypeBySecurityType(dto.getSecurityType()));
         // 3. 关联市场实时读取 Wind，历史快照仍保留其余业务字段
         if (!"company".equals(dto.getSecurityType())) {
@@ -1728,6 +1731,7 @@ public class ForbiddenAbsPoolAdjustService {
         SecurityInfoBo merged = req.getSecurityInfo() == null ? shared.securityInfo
                 // 使用本次已有证券信息构建申请快照，避免保存时重新查询主档
                 : buildMergedSecurityInfo(req.getSecurityCode(), req.getSecurityInfo(), shared.securityInfo);
+        merged.setDateExistsStr(CreditBondRemainTermUtil.resolveRemainTermText(merged));
         // 主体身份取本次校验后的共享值，只落发行人五字段，担保人字段不承载 ABS 权益人；
         // 这些主体字段在提交阶段只用于申请快照
         merged.setIssuer(shared.securityInfo.getIssuer());
@@ -2604,14 +2608,15 @@ public class ForbiddenAbsPoolAdjustService {
             ForbiddenAbsPoolAdjustCheckReq req, AdjustSharedData shared, List<String> matchReasons, List<String> unmatchReasons) {
         SecurityInfoBo sec = shared.getSecurityInfo();
 
-        // 1. 从 date_exists_str 解析证券期限并判断是否不超过 3 年
-        BigDecimal remainYears = CreditBondRemainTermUtil.parseRemainTermYears(sec.getDateExistsStr());
+        // 1. 按新申请的期限口径判断是否不超过三年
+        String termText = CreditBondRemainTermUtil.resolveRemainTermText(sec);
+        BigDecimal remainYears = CreditBondRemainTermUtil.parseRemainTermYears(termText);
         if (remainYears == null) {
             unmatchReasons.add("证券期限无法解析，date_exists_str 为空或格式不正确");
         } else if (remainYears.compareTo(new BigDecimal("3")) <= 0) {
-            matchReasons.add("证券期限为 " + sec.getDateExistsStr() + "，未超过 3 年");
+            matchReasons.add("证券期限为 " + termText + "，未超过 3 年");
         } else {
-            unmatchReasons.add("证券期限为 " + sec.getDateExistsStr() + "，超过 3 年");
+            unmatchReasons.add("证券期限为 " + termText + "，超过 3 年");
         }
 
         // 2. 排除永续债、私募债、ABS 债

@@ -268,9 +268,9 @@ public class SecurityPoolAdjustService {
      *
      * 执行顺序：
      * 1. 有调库日志时优先回显该笔提交快照
-     * 2. 新申请读取主档，保留临时证券期限和同主体证券分析回填；历史查询缺少本笔快照时沿用最近快照兜底
-     * 3. 回填证券品种大类（dict_security_type.category_type），供前端按类型差异化展示（如基金评分输入）
-     * 4. 关联市场实时读取 Wind，历史快照仍保留其余业务字段
+     * 2. 新申请读取主档，历史查询缺少本笔快照时用最近快照补充可编辑字段
+     * 3. 新申请取当前期限，历史期限缺失时按本笔提交日和主档摘牌日计算
+     * 4. 回填品种、当前关联市场和 ABS 身份
      *
      * @param req 需携带 securityCode
      * @return 标的证券详情
@@ -287,6 +287,7 @@ public class SecurityPoolAdjustService {
             dto = securityPoolAdjustMapper.querySecuritySnapshotDetailByAdjustLogId(
                     req.getAdjustLogId(), req.getSecurityCode());
         }
+        boolean hasSnapshot = dto != null;
         // 2. 新申请读取主档，历史查询缺少本笔快照时沿用最近快照兜底
         if (dto == null) {
             SecurityInfoDetailDto master = securityPoolAdjustMapper.querySecurityDetail(req.getSecurityCode());
@@ -300,17 +301,6 @@ public class SecurityPoolAdjustService {
             BeanUtils.copyProperties(master, currentMaster);
             // 将快照中的「可编辑业务字段」覆盖到主档详情上
             overlayEditableFieldsFromSnapshot(master, latestSnapshot);
-            if (req.getAdjustLogId() == null && "temporary".equals(master.getSecuritySource())) {
-                master.setMaturityDate(currentMaster.getMaturityDate());
-                master.setDateExistsStr(CreditBondRemainTermUtil.resolveRemainTermText(master));
-            } else if (latestSnapshot != null && latestSnapshot.getDateExistsStr() != null
-                    && !latestSnapshot.getDateExistsStr().trim().isEmpty()) {
-                // 无本笔快照时，有回退快照则取上次快照保存的证券期限
-                master.setDateExistsStr(latestSnapshot.getDateExistsStr());
-            } else if (!newAdjustment) {
-                // 历史兜底无可用快照期限时，按打开页面当天日期与到期日重算
-                master.setDateExistsStr(CreditBondRemainTermUtil.resolveDetailRemainTermText(master));
-            }
             // 默认带出同发行人近 180 天内最新已审批通过调入业务的证券分析
             String latestAnalysis = securityPoolAdjustMapper.queryLatestAnalysisByIssuerWithinDays(
                     req.getSecurityCode(), SecurityPoolCheckRules.SIMPLE_INBOUND_HISTORY_DAYS);
@@ -319,9 +309,20 @@ public class SecurityPoolAdjustService {
             }
             dto = master;
         }
-        // 3. 回填证券品种大类（dict_security_type.category_type），供前端按类型差异化展示（如基金评分输入）
+        // 3. 新发起优先显示主档期限，查看或审批优先显示本笔快照期限
+        if (newAdjustment) {
+            // 主档期限为空时，正式证券和转正代码留白
+            // 临时代码按北京时间当天到主档摘牌日计算，摘牌日缺失或无效时留白
+            dto.setDateExistsStr(CreditBondRemainTermUtil.resolveRemainTermText(dto));
+        } else if (!hasSnapshot || !StringUtils.hasText(dto.getDateExistsStr())) {
+            // 本笔快照缺失或期限为空时，各类证券都按本笔调库提交日（北京时间）到当前主档摘牌日计算
+            // 没有对应日志、提交时间为空或摘牌日缺失或无效时留白
+            dto.setDateExistsStr(queryHistoricalRemainTerm(req.getSecurityCode(), req.getAdjustLogId(),
+                    currentMaster, hasSnapshot));
+        }
+        // 4. 回填证券品种大类（dict_security_type.category_type），供前端按类型差异化展示（如基金评分输入）
         dto.setCategoryType(securityPoolAdjustMapper.queryCategoryTypeBySecurityType(dto.getSecurityType()));
-        // 4. 关联市场实时读取 Wind，历史快照仍保留其余业务字段
+        // 关联市场实时读取 Wind，历史快照仍保留其余业务字段
         if (!"company".equals(dto.getSecurityType())) {
             dto.setMarketCode(securityMarketService.queryMarketCode(dto.getWindCode()));
             dto.setRelatedMarketCodes(securityMarketService.queryRelatedMarketCodes(dto.getWindCode()));
@@ -331,6 +332,35 @@ public class SecurityPoolAdjustService {
                     ? securityPoolAdjustMapper.querySecurityBoByCode(req.getSecurityCode()) : currentMaster));
         }
         return dto;
+    }
+
+    /**
+     * 本笔快照缺失或没有期限时，用本笔调库提交日和当前主档摘牌日补算证券期限
+     *
+     * 执行顺序：
+     * 1. 按日志 ID 查询本笔提交时间，转正前的旧代码可通过本笔快照确认与日志的关联
+     * 2. 按北京时间取提交日期，再用当前主档摘牌日计算期限
+     *
+     * @param securityCode 页面查看的证券代码
+     * @param adjustLogId 本笔调库日志 ID
+     * @param currentMaster 已读取的当前主档
+     * @param hasSnapshot 是否已按日志 ID 和证券代码查到本笔快照
+     * @return 计算后的期限，没有对应日志、提交时间为空或摘牌日缺失或无效时返回 null，页面留白
+     */
+    String queryHistoricalRemainTerm(String securityCode, Long adjustLogId, SecurityInfoBo currentMaster,
+                                     boolean hasSnapshot) {
+        if (adjustLogId == null) {
+            return null;
+        }
+        Date submitTime = securityPoolAdjustMapper.queryAdjustLogListForAudit(adjustLogId, null).stream()
+                .filter(log -> hasSnapshot || securityCode.equals(log.getSecurityCode()))
+                .findFirst().map(IpAdjustLogBo::getSubmitTime).orElse(null);
+        if (submitTime == null) {
+            return null;
+        }
+        SecurityInfoBo master = currentMaster == null
+                ? securityPoolAdjustMapper.querySecurityBoByCode(securityCode) : currentMaster;
+        return CreditBondRemainTermUtil.resolveDetailRemainTermText(master, submitTime);
     }
 
     /**

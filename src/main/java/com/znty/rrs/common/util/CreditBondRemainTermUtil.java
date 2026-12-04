@@ -10,6 +10,7 @@ import java.time.Period;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.Date;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -17,7 +18,7 @@ import java.util.regex.Pattern;
 /**
  * 信用债剩余期限与期限档匹配工具
  *
- * 普通债和赎回期限取证券期限文本，临时代码按到期日重算，含权债还会比较以年为单位的回售期限
+ * 普通债和赎回期限取证券期限文本，临时代码缺少文本时按摘牌日计算，含权债还会比较以年为单位的回售期限
  * 主档的总天数字段 {@code date_exists} 保留在数据和快照中，年数计算以期限文本和回售年数为准
  */
 public final class CreditBondRemainTermUtil {
@@ -46,15 +47,16 @@ public final class CreditBondRemainTermUtil {
      * 按自然日计算剩余期限并生成证券期限文本
      *
      * @param asOfDate 计算基准日期
-     * @param maturityDate 到期日期
-     * @return 按年、月、天组成的文本，已到期或当天到期时返回 0天
+     * @param delistDate 摘牌日期
+     * @return 按年、月、天组成的文本，摘牌日早于基准日时带负号
      */
-    public static String formatRemainTerm(LocalDate asOfDate, LocalDate maturityDate) {
-        if (!maturityDate.isAfter(asOfDate)) {
+    public static String formatRemainTerm(LocalDate asOfDate, LocalDate delistDate) {
+        if (delistDate.equals(asOfDate)) {
             return "0天";
         }
-        Period term = Period.between(asOfDate, maturityDate);
-        StringBuilder text = new StringBuilder();
+        boolean negative = delistDate.isBefore(asOfDate);
+        Period term = negative ? Period.between(delistDate, asOfDate) : Period.between(asOfDate, delistDate);
+        StringBuilder text = new StringBuilder(negative ? "-" : "");
         if (term.getYears() > 0) {
             text.append(term.getYears()).append("年");
         }
@@ -68,51 +70,54 @@ public final class CreditBondRemainTermUtil {
     }
 
     /**
-     * 读取当前证券期限文本，临时代码按北京时间当天重新计算
+     * 取新发起调库时使用的证券期限
      *
-     * @param sec 证券数据
-     * @return 证券期限文本，临时代码没有有效到期日时返回 null
+     * 1. 主档期限有值时直接使用
+     * 2. 主档期限为空时，正式证券和转正代码留白，临时代码按北京时间当天到主档摘牌日计算
+     *
+     * @param sec 证券资料，含主档期限、来源和摘牌日
+     * @return 证券期限文本，计算时摘牌日缺失或无效则返回 null，页面留白
      */
     public static String resolveRemainTermText(SecurityInfoBo sec) {
-        if (!"temporary".equals(sec.getSecuritySource())) {
-            return sec.getDateExistsStr();
+        String term = sec.getDateExistsStr();
+        if (term != null && !term.trim().isEmpty()) {
+            return term;
         }
-        String maturityDate = sec.getMaturityDate();
-        if (maturityDate == null || maturityDate.trim().isEmpty()) {
-            return null;
-        }
-        try {
-            LocalDate maturity = LocalDate.parse(maturityDate.trim(), DateTimeFormatter.BASIC_ISO_DATE);
-            return formatRemainTerm(LocalDate.now(BUSINESS_ZONE), maturity);
-        } catch (DateTimeParseException e) {
-            return null;
-        }
+        return "temporary".equals(sec.getSecuritySource())
+                ? calculateRemainTerm(LocalDate.now(BUSINESS_ZONE), sec.getDelistDate()) : null;
     }
 
     /**
-     * 按页面打开当天日期与到期日计算详情页展示用的剩余期限文本
+     * 按调库提交日与当前主档摘牌日计算历史详情的剩余期限
      *
-     * 执行顺序：
-     * 1. 证券为空或为永续债时保留原期限文本
-     * 2. 到期日符合 yyyyMMdd 格式时，按北京时间当天与到期日计算剩余期限文本
-     * 3. 缺少有效到期日或解析失败时回退原期限文本
-     *
-     * @param sec 证券数据
-     * @return 计算后的证券期限文本
+     * @param master 当前证券主档
+     * @param submitTime 本笔调库提交时间
+     * @return 证券期限文本，缺少主档、提交时间或有效摘牌日时返回 null
      */
-    public static String resolveDetailRemainTermText(SecurityInfoBo sec) {
-        if (sec == null || (sec.getYxFlag() != null && sec.getYxFlag() == 1)) {
-            return sec == null ? null : sec.getDateExistsStr();
+    public static String resolveDetailRemainTermText(SecurityInfoBo master, Date submitTime) {
+        if (master == null || submitTime == null) {
+            return null;
         }
-        String maturityDate = sec.getMaturityDate();
-        if (maturityDate == null || maturityDate.trim().isEmpty()) {
-            return sec.getDateExistsStr();
+        LocalDate submitDate = submitTime.toInstant().atZone(BUSINESS_ZONE).toLocalDate();
+        return calculateRemainTerm(submitDate, master.getDelistDate());
+    }
+
+    /**
+     * 解析主档摘牌日并按指定基准日计算期限
+     *
+     * @param asOfDate 计算基准日期
+     * @param delistDate 主档摘牌日文本
+     * @return 证券期限文本，摘牌日为空或格式无效时返回 null
+     */
+    private static String calculateRemainTerm(LocalDate asOfDate, String delistDate) {
+        if (delistDate == null || delistDate.trim().length() != 8) {
+            return null;
         }
         try {
-            LocalDate maturity = LocalDate.parse(maturityDate.trim(), DateTimeFormatter.BASIC_ISO_DATE);
-            return formatRemainTerm(LocalDate.now(BUSINESS_ZONE), maturity);
+            LocalDate endDate = LocalDate.parse(delistDate.trim(), DateTimeFormatter.BASIC_ISO_DATE);
+            return formatRemainTerm(asOfDate, endDate);
         } catch (DateTimeParseException e) {
-            return sec.getDateExistsStr();
+            return null;
         }
     }
 
