@@ -1,5 +1,6 @@
 package com.znty.rrs.service;
 
+import com.znty.rrs.common.constants.BusinessSwitches;
 import com.github.pagehelper.Page;
 import com.github.pagehelper.PageHelper;
 import com.znty.rrs.common.PageResult;
@@ -131,6 +132,9 @@ public class FundPoolAdjustService {
     /** 基金临时代码登记数据访问组件，用于 O32 人工处理判断 */
     @Resource
     private TempFundCodeMapper tempFundCodeMapper;
+
+    /** 临时代码是否和正式代码一样自动通过 O32 节点 */
+    private boolean temporaryCodeO32AutoApproval = BusinessSwitches.TEMPORARY_CODE_O32_AUTO_APPROVAL;
 
     /**
      * 分页查询有效基金
@@ -592,7 +596,7 @@ public class FundPoolAdjustService {
             }
             NodeApprovalConfigBo config = snapshot.configMap.get(node.getId());
             // 根据临时代码状态识别系统自动节点
-            boolean auto = isSystemAutoApproval(config, snapshot.temporaryFund);
+            boolean auto = isSystemAutoApproval(config, snapshot.manualO32);
             // 发起人自动提交步骤不计入人工审批
             boolean submit = config != null && ApprovalStrategy.INITIATOR.getCode().equals(config.getApprovalStrategy())
                     && hasOutgoingRouteAction(snapshot, node, ProcessAction.SUBMIT.getCode());
@@ -1991,9 +1995,10 @@ public class FundPoolAdjustService {
             handlerMap.computeIfAbsent(handler.getApprovalConfigId(), key -> new ArrayList<>()).add(handler);
         }
         FlowSnapshot snapshot = new FlowSnapshot(definition, nodes, edges, configMap, handlerMap);
-        // 3. 将当前有效临时代码状态带入快照，供 O32 节点按人工方式处理
-        snapshot.temporaryFund = excel == null ? tempFundCodeMapper.queryTemporaryCodeCountByFundCode(fundCode) > 0
-                : excel.isTemporaryFund(fundCode);
+        // 3. 关闭临时代码自动审批时，按有效临时登记决定 O32 是否转人工
+        snapshot.manualO32 = !temporaryCodeO32AutoApproval && (excel == null
+                ? tempFundCodeMapper.queryTemporaryCodeCountByFundCode(fundCode) > 0
+                : excel.isTemporaryFund(fundCode));
         // 4. 普通流程检查人工审批配置，批量流程交给实际路径判断能否直通
         return allowDirect || hasManualApprovalNode(snapshot) ? snapshot : null;
     }
@@ -2014,7 +2019,7 @@ public class FundPoolAdjustService {
             }
             NodeApprovalConfigBo config = snapshot.configMap.get(node.getId());
             // 判断审批节点是否由系统自动处理
-            boolean autoNode = isSystemAutoApproval(config, snapshot.temporaryFund);
+            boolean autoNode = isSystemAutoApproval(config, snapshot.manualO32);
             // 识别通过提交连线流转的发起人节点
             boolean submitNode = config != null
                     && ApprovalStrategy.INITIATOR.getCode().equals(config.getApprovalStrategy())
@@ -2031,15 +2036,15 @@ public class FundPoolAdjustService {
      * 判断基金调库审批节点是否由系统自动通过
      *
      * 执行顺序：
-     * 1. 配置为自动通过，或配置为 O32 且基金使用正式代码时，判为系统自动通过
+     * 1. 自动审批节点直接通过，O32 节点按快照记录的人工审批要求判断
      *
      * @param config 当前节点的审批配置
-     * @param temporaryFund 当前基金是否为有效临时代码
+     * @param manualO32 当前基金到达 O32 节点时是否需要人工审批
      * @return true=此节点满足系统自动通过条件，false=此节点不满足系统自动通过条件
      */
-    private boolean isSystemAutoApproval(NodeApprovalConfigBo config, boolean temporaryFund) {
+    private boolean isSystemAutoApproval(NodeApprovalConfigBo config, boolean manualO32) {
         return config != null && (ApprovalStrategy.AUTO.getCode().equals(config.getApprovalStrategy())
-                || (ApprovalStrategy.O32.getCode().equals(config.getApprovalStrategy()) && !temporaryFund));
+                || (ApprovalStrategy.O32.getCode().equals(config.getApprovalStrategy()) && !manualO32));
     }
 
     /**
@@ -2084,7 +2089,7 @@ public class FundPoolAdjustService {
             // 判断非审批节点或系统自动审批节点是否可直接跳过
             if (!NodeType.APPROVAL.getCode().equals(current.getNodeType())
                     // 判断基金调库审批节点是否由系统自动通过
-                    || isSystemAutoApproval(config, snapshot.temporaryFund)) {
+                    || isSystemAutoApproval(config, snapshot.manualO32)) {
                 // 为无需人工处理的节点记录自动完成步骤
                 insertStep(logId, batchNo, current, config, StepStatus.AUTO_PROCESS.getCode(),
                         null, null, ProcessAction.AUTO_PROCESS.getCode(), new Date(), saveStep);
@@ -2611,7 +2616,7 @@ public class FundPoolAdjustService {
     /**
      * 保存基金调库发起审批所用的已发布流程快照
      *
-     * 将流程定义、审批图和处理人配置一起保存，并记录临时基金标记供 O32 节点决定是否转人工
+     * 将流程定义、审批图和处理人配置一起保存，并记录当前基金的 O32 人工审批要求
      */
     private static class FlowSnapshot {
         /** 流程定义 */
@@ -2629,8 +2634,8 @@ public class FundPoolAdjustService {
         /** 审批处理人 */
         private final Map<Long, List<NodeApprovalHandlerBo>> handlerMap;
 
-        /** 当前基金的有效临时代码标记，决定 O32 节点是否转人工 */
-        private boolean temporaryFund;
+        /** 当前基金到达 O32 节点时是否需要人工审批 */
+        private boolean manualO32;
 
         /**
          * 保存流程定义、节点、连线及审批配置快照

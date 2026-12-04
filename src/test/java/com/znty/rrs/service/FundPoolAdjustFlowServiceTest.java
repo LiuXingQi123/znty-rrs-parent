@@ -158,11 +158,12 @@ public class FundPoolAdjustFlowServiceTest {
         verify(mapper, never()).addFundPoolStatus(any());
     }
 
-    /** 后续 O32 节点对有效临时代码转人工，保留现有流程版本。 */
+    /** 关闭临时代码自动审批时，后续 O32 节点创建人工待办 */
     @Test
     public void temporaryFundShouldCreateManualPendingStepAtLaterO32Node() {
         // 构造修改节点后接 O32 和普通人工复核节点的流程
         FundPoolAdjustFlowService service = buildModifyService();
+        ReflectionTestUtils.setField(service, "temporaryCodeO32AutoApproval", false);
         // 将下一个审批节点配置为 O32，验证临时代码阻止自动推进
         configureNextStrategy("o32");
         when(tempFundCodeMapper.queryTemporaryCodeCountByFundCode("FUND001.SH")).thenReturn(1);
@@ -179,17 +180,17 @@ public class FundPoolAdjustFlowServiceTest {
         verify(mapper, never()).addFundPoolStatus(any());
     }
 
-    /** 正式基金后续 O32 自动处理，继续推进至下一普通人工节点。 */
+    /** 开启开关后，临时基金自动通过后续 O32 节点，继续创建普通人工待办 */
     @Test
-    public void officialFundShouldKeepLaterO32AutomaticBehavior() {
-        // 构造正式基金的修改待办和后续自动策略流程
+    public void temporaryFundShouldAutoApproveLaterO32WhenEnabled() {
         FundPoolAdjustFlowService service = buildModifyService();
-        // 将后续节点配置为 O32，保留正式基金自动行为
+        ReflectionTestUtils.setField(service, "temporaryCodeO32AutoApproval", true);
         configureNextStrategy("o32");
-        // 构造正式基金的重新提交请求
-        FundPoolAdjustAuditReq req = buildReq();
+        when(tempFundCodeMapper.queryTemporaryCodeCountByFundCode("FUND001.SH")).thenReturn(1);
 
-        service.submitAdjustAudit(req);
+        service.submitAdjustAudit(buildReq());
+
+        verify(tempFundCodeMapper, never()).queryTemporaryCodeCountByFundCode("FUND001.SH");
 
         ArgumentCaptor<FundAdjustStepBo> created = ArgumentCaptor.forClass(FundAdjustStepBo.class);
         verify(mapper, times(2)).addAdjustStep(created.capture());
@@ -204,7 +205,8 @@ public class FundPoolAdjustFlowServiceTest {
     public void temporaryFundShouldKeepLaterAutoStrategyAutomatic() {
         // 构造临时代码的修改待办和后续自动策略流程
         FundPoolAdjustFlowService service = buildModifyService();
-        // 将后续节点配置为普通 auto，验证只对 O32 改成人工
+        // 关闭临时代码自动审批，验证普通 auto 节点仍自动处理
+        ReflectionTestUtils.setField(service, "temporaryCodeO32AutoApproval", false);
         configureNextStrategy("auto");
         when(tempFundCodeMapper.queryTemporaryCodeCountByFundCode("FUND001.SH")).thenReturn(1);
         // 构造到达 auto 节点的审批请求

@@ -32,6 +32,14 @@ public final class BusinessSwitches {
      */
     public static final boolean SIMPLE_INBOUND_RECENT_REPORT_REQUIRED = false;
 
+    /**
+     * 控制临时代码进入 O32 节点时是否自动通过
+     *
+     * true 时，临时代码和正式代码一样自动通过
+     * false 时，有效临时代码进入 O32 时创建人工待办
+     */
+    public static final boolean TEMPORARY_CODE_O32_AUTO_APPROVAL = true;
+
     /** 禁止实例化常量类 */
     private BusinessSwitches() {
     }

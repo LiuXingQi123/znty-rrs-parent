@@ -1,5 +1,6 @@
 package com.znty.rrs.service;
 
+import com.znty.rrs.common.constants.BusinessSwitches;
 import com.znty.rrs.common.enums.ApprovalStrategy;
 import com.znty.rrs.common.enums.AuditStatus;
 import com.znty.rrs.common.enums.HandlerType;
@@ -60,6 +61,9 @@ public class FundPoolAdjustFlowService {
     /** 基金临时代码登记组件，用于 O32 人工审批判断 */
     @Resource
     private TempFundCodeMapper tempFundCodeMapper;
+
+    /** 临时代码是否和正式代码一样自动通过 O32 节点 */
+    private boolean temporaryCodeO32AutoApproval = BusinessSwitches.TEMPORARY_CODE_O32_AUTO_APPROVAL;
 
     /**
      * 提交基金调库审批处理意见并按流程配置推进
@@ -446,8 +450,10 @@ public class FundPoolAdjustFlowService {
             if (NodeType.APPROVAL.getCode().equals(nextNode.getNodeType())) {
                 // 根据节点配置区分自动审批与人工待办
                 if (isAutoApprovalNode(config)) {
-                    // 有效临时代码的 O32 节点按债券口径转为人工审批
-                    if (ApprovalStrategy.O32.getCode().equals(config.getApprovalStrategy()) && isTemporaryCode(step)) {
+                    // 关闭临时代码自动审批时，O32 恢复原有人工审批
+                    if (!temporaryCodeO32AutoApproval
+                            && ApprovalStrategy.O32.getCode().equals(config.getApprovalStrategy())
+                            && isTemporaryCode(step)) {
                         // 为临时代码的 O32 节点创建人工待办并停止自动推进
                         createPendingSteps(step, nextNode, config, snapshot);
                         result.nextStepCreated = true;

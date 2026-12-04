@@ -749,9 +749,10 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         verify(mapper, times(1)).queryFundListForUpdate(anyList());
     }
 
-    /** 有效临时代码的首个 O32 审批节点创建人工待办，不能自动通过。 */
+    /** 关闭临时代码自动审批时，首个 O32 节点创建人工待办 */
     @Test
     public void temporaryFundShouldCreateInitialManualO32Step() {
+        ReflectionTestUtils.setField(service, "temporaryCodeO32AutoApproval", false);
         when(tempFundCodeMapper.queryTemporaryCodeCountByFundCode(fund.getFundCode())).thenReturn(1);
         // 配置 O32 后仍有普通人工节点的正式版本流程
         configureO32Flow("o32", false);
@@ -771,6 +772,7 @@ public class FundPoolAdjustExcelSubmitServiceTest {
     /** 正式基金的 O32 节点保持自动处理，后续人工节点仍创建待办。 */
     @Test
     public void officialFundShouldKeepInitialO32AutomaticBehavior() {
+        ReflectionTestUtils.setField(service, "temporaryCodeO32AutoApproval", false);
         // 配置 O32 与普通人工节点，验证正式基金旧行为
         configureO32Flow("o32", false);
         // 构造正式基金的单笔申请
@@ -785,9 +787,28 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         assertThat(steps.getAllValues().get(2).getStepStatus()).isEqualTo("pending");
     }
 
-    /** 临时代码仅改变 O32，普通 auto 节点仍然自动处理。 */
+    /** 开启开关后，临时基金自动通过首个 O32 节点，继续创建普通人工待办 */
+    @Test
+    public void temporaryFundShouldAutoApproveInitialO32WhenEnabled() {
+        ReflectionTestUtils.setField(service, "temporaryCodeO32AutoApproval", true);
+        when(tempFundCodeMapper.queryTemporaryCodeCountByFundCode(fund.getFundCode())).thenReturn(1);
+        configureO32Flow("o32", false);
+
+        service.addAdjustLog(buildSubmitRequest(10L, "temporary-group"));
+
+        ArgumentCaptor<FundAdjustStepBo> steps = ArgumentCaptor.forClass(FundAdjustStepBo.class);
+        verify(mapper, times(3)).addAdjustStep(steps.capture());
+        assertThat(steps.getAllValues().get(1).getFlowNodeId()).isEqualTo(1002L);
+        assertThat(steps.getAllValues().get(1).getStepStatus()).isEqualTo("auto_process");
+        assertThat(steps.getAllValues().get(2).getFlowNodeId()).isEqualTo(1003L);
+        assertThat(steps.getAllValues().get(2).getStepStatus()).isEqualTo("pending");
+        verify(tempFundCodeMapper, never()).queryTemporaryCodeCountByFundCode(fund.getFundCode());
+    }
+
+    /** 临时代码仅改变 O32，普通 auto 节点仍然自动处理 */
     @Test
     public void temporaryFundShouldKeepAutoStrategyAutomatic() {
+        ReflectionTestUtils.setField(service, "temporaryCodeO32AutoApproval", false);
         when(tempFundCodeMapper.queryTemporaryCodeCountByFundCode(fund.getFundCode())).thenReturn(1);
         // 配置 auto 后接人工节点，避免将所有自动策略误改成人工
         configureO32Flow("auto", false);
@@ -805,6 +826,7 @@ public class FundPoolAdjustExcelSubmitServiceTest {
     /** 只有 O32 审批的流程对临时代码是人工流程，对正式基金仍不可用。 */
     @Test
     public void onlyO32FlowShouldBeUsableOnlyForTemporaryFund() {
+        ReflectionTestUtils.setField(service, "temporaryCodeO32AutoApproval", false);
         // 配置只有 O32 审批的流程版本
         configureO32Flow("o32", true);
         // 构造同一流程下的正式基金申请

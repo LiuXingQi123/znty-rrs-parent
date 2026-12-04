@@ -304,7 +304,8 @@ Service 入口 `submitAdjustAudit(req, files)` 标注 `@Transactional(rollbackFo
 #### 阶段 6：推进下一可处理节点
 
 12. `advanceToNextAvailableStep` 从当前节点出发循环查找：
-    - 自动审批节点（`approval_strategy='o32'`）：直接插入 `auto_process` 步骤，继续找下一节点。
+    - O32 节点（`approval_strategy='o32'`）：默认对正式代码和临时代码都写入 `auto_process` 步骤并继续推进。
+    - 业务开关 `BusinessSwitches.TEMPORARY_CODE_O32_AUTO_APPROVAL` 默认为 `true`。在 `common/constants/BusinessSwitches.java` 中改为 `false`，重新编译并重启后端后，有效临时代码进入 O32 时沿用原人工待办逻辑。已有待办继续由人工处理。普通 `auto` 节点始终自动通过。
     - `approval` 节点：调 `createPendingSteps` 创建待处理步骤并返回，`nextStepCreated=true, finished=false`。
     - `end` 节点：插入 `auto_process` 步骤，`finished=true`。
     - 其他节点：插入 `auto_process` 步骤并继续。

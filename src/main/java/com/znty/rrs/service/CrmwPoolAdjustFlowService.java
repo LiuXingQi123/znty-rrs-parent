@@ -1,5 +1,6 @@
 package com.znty.rrs.service;
 
+import com.znty.rrs.common.constants.BusinessSwitches;
 
 
 import com.znty.rrs.common.enums.HandlerType;
@@ -77,6 +78,9 @@ public class CrmwPoolAdjustFlowService {
     /** 临时代码数据访问组件（O32 自动审批节点判断临时代码用） */
     @Resource
     private TempSecurityCodeMapper tempSecurityCodeMapper;
+
+    /** 临时代码是否和正式代码一样自动通过 O32 节点 */
+    private boolean temporaryCodeO32AutoApproval = BusinessSwitches.TEMPORARY_CODE_O32_AUTO_APPROVAL;
 
     /** 报告库服务，用于审批通过后写入内部报告 */
     @Resource
@@ -591,7 +595,7 @@ public class CrmwPoolAdjustFlowService {
      * 执行顺序：
      * 1. 按当前审核状态条件查找下一节点
      * 2. 逐项为审批节点创建待处理步骤
-     * 3. 为 O32 节点的每个处理人建自动处理步骤（非临时代码系统代审，每个处理人都有步骤记录可追溯）
+     * 3. 为系统自动通过的 O32 节点记录处理结果
      *
      * @param step 已校验权限的待处理步骤
      * @param snapshot 当前流程版本的快照
@@ -617,9 +621,9 @@ public class CrmwPoolAdjustFlowService {
 
             // 判断是否为自动处理节点
             if (isAutoApprovalNode(nextNode, config)) {
-                // O32：临时代码转人工；auto：始终系统自动通过
-                if (isO32ApprovalStrategy(config) && isTemporaryCode(step)) {
-                    // 临时代码：完全当作审批节点，为每个处理人建 PENDING 步骤等人工点击
+                // 关闭临时代码自动审批时，O32 恢复原有人工审批
+                if (!temporaryCodeO32AutoApproval && isO32ApprovalStrategy(config) && isTemporaryCode(step)) {
+                    // 为该节点的处理人创建人工待办
                     createPendingSteps(step, nextNode, snapshot, now);
                     result.nextStepCreated = true;
                     result.finished = false;
@@ -1113,7 +1117,7 @@ public class CrmwPoolAdjustFlowService {
     }
 
     /**
-     * 为 O32 节点的每个处理人建自动处理步骤（非临时代码系统代审，每个处理人都有步骤记录可追溯）
+     * 为系统自动通过的 O32 节点记录处理结果
      *
      * 执行顺序：
      * 1. 解析自动审批节点配置的处理人

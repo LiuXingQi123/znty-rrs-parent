@@ -1,5 +1,6 @@
 package com.znty.rrs.service;
 
+import com.znty.rrs.common.constants.BusinessSwitches;
 import com.znty.rrs.common.enums.AttachmentPurpose;
 import com.znty.rrs.common.enums.AttachmentCategory;
 
@@ -16,6 +17,7 @@ import com.znty.rrs.entity.bo.FlowVersionBo;
 import com.znty.rrs.entity.bo.IpAdjustLogBo;
 import com.znty.rrs.entity.bo.IpAdjustStepBo;
 import com.znty.rrs.entity.bo.InvestmentPoolBo;
+import com.znty.rrs.entity.securitypooladjustflow.SecurityPoolAdjustAuditDto;
 import com.znty.rrs.entity.securitypooladjustflow.SecurityPoolAdjustAuditReq;
 import com.znty.rrs.entity.securitypooladjust.RedirectPoolOptionDto;
 import org.junit.Test;
@@ -712,6 +714,90 @@ public class SecurityPoolAdjustFlowServiceTest {
         mockFlowSnapshot(flowMapper, node, buildFlowEdge(node.getId(), 2L, "resubmit"));
         Boolean result = ReflectionTestUtils.invokeMethod(service, "isModifyStep", step);
         assertThat(result).isTrue();
+    }
+
+    /** 临时代码进入 O32 时按业务开关的当前配置推进 */
+    @Test
+    public void temporarySecurityShouldFollowBusinessSwitchAtO32ByDefault() {
+        assertO32Progress(null, 1, BusinessSwitches.TEMPORARY_CODE_O32_AUTO_APPROVAL ? "auto_process" : "pending");
+    }
+
+    /** 开启开关后，临时代码自动通过 O32 并结束流程 */
+    @Test
+    public void temporarySecurityShouldFinishThroughO32WhenAutoApprovalIsEnabled() {
+        assertO32Progress(true, 1, "auto_process");
+    }
+
+    /** 关闭开关后，临时代码的 O32 节点创建人工待办 */
+    @Test
+    public void temporarySecurityShouldWaitAtO32WhenAutoApprovalIsDisabled() {
+        assertO32Progress(false, 1, "pending");
+    }
+
+    /** 关闭开关后，正式代码仍自动通过 O32 节点 */
+    @Test
+    public void officialSecurityShouldFinishThroughO32WhenTemporaryAutoApprovalIsDisabled() {
+        assertO32Progress(false, 0, "auto_process");
+    }
+
+    /**
+     * 通过审批入口推进到 O32，核对指定的步骤结果和流程终态
+     *
+     * @param autoApproval 临时代码自动审批配置，为 null 时使用默认值
+     * @param temporaryCodeCount 有效临时代码登记数量
+     * @param expectedStatus 预期 O32 步骤结果
+     */
+    private void assertO32Progress(Boolean autoApproval, int temporaryCodeCount, String expectedStatus) {
+        SecurityPoolAdjustMapper mapper = mock(SecurityPoolAdjustMapper.class);
+        FlowMapper flowMapper = mock(FlowMapper.class);
+        TempSecurityCodeMapper tempMapper = mock(TempSecurityCodeMapper.class);
+        SecurityPoolAdjustService adjustService = mock(SecurityPoolAdjustService.class);
+        SecurityPoolAdjustFlowService service = buildService(mapper, flowMapper);
+        ReflectionTestUtils.setField(service, "tempSecurityCodeMapper", tempMapper);
+        ReflectionTestUtils.setField(service, "securityPoolAdjustService", adjustService);
+        if (autoApproval != null) {
+            ReflectionTestUtils.setField(service, "temporaryCodeO32AutoApproval", autoApproval);
+        }
+
+        // 配置研究总监审批通过后进入 O32，再进入结束节点
+        IpAdjustStepBo step = buildPendingStep(10L, "3", "研究总监1");
+        step.setApprovalStrategy("preempt");
+        when(mapper.queryAdjustStepById(10L)).thenReturn(step);
+        when(mapper.editAdjustStepProcess(10L, "approve", "approve", "同意")).thenReturn(1);
+        IpAdjustLogBo log = buildLog(1L, "00", "2");
+        log.setSecurityCode("S001");
+        List<IpAdjustLogBo> logs = Collections.singletonList(log);
+        when(mapper.queryAdjustLogListForAudit(1L, "BATCH001")).thenReturn(logs);
+        when(tempMapper.queryTemporaryCodeCountBySecurityCode("S001")).thenReturn(temporaryCodeCount);
+        when(mapper.editActiveAdjustLogAuditStatus(1L, "BATCH001", "20")).thenReturn(1);
+
+        FlowNodeBo current = buildFlowNode(10103L, "n3", "approval", "研究总监审批");
+        FlowNodeBo o32 = buildFlowNode(10104L, "n4", "approval", "O32自动审批");
+        FlowNodeBo end = buildFlowNode(10105L, "n5", "end", "结束");
+        FlowEdgeBo toO32 = buildFlowEdge(current.getId(), o32.getId(), "approve");
+        FlowEdgeBo toEnd = buildFlowEdge(o32.getId(), end.getId(), "auto");
+        NodeApprovalConfigBo config = buildApprovalConfig(201L, o32.getId(), "o32");
+        NodeApprovalHandlerBo handler = buildApprovalHandler(301L, 201L, 4L, "研究总监2");
+        mockFlowAdvance(flowMapper, current, o32, toO32, config, Collections.singletonList(handler));
+        when(flowMapper.queryFlowNodeListByVersionId(1L)).thenReturn(Arrays.asList(current, o32, end));
+        when(flowMapper.queryFlowEdgeListByVersionId(1L)).thenReturn(Arrays.asList(toO32, toEnd));
+
+        SecurityPoolAdjustAuditDto result = service.submitAdjustAudit(buildReq(10L, "3", "研究总监1", "同意"));
+
+        ArgumentCaptor<IpAdjustStepBo> steps = ArgumentCaptor.forClass(IpAdjustStepBo.class);
+        boolean finished = "auto_process".equals(expectedStatus);
+        verify(mapper, times(finished ? 2 : 1)).addAdjustStep(steps.capture());
+        IpAdjustStepBo o32Step = steps.getAllValues().get(0);
+        assertThat(o32Step.getFlowNodeId()).isEqualTo(o32.getId());
+        assertThat(o32Step.getStepStatus()).isEqualTo(expectedStatus);
+        assertThat(o32Step.getHandlerId()).isEqualTo("4");
+        assertThat(result.getAuditStatus()).isEqualTo(finished ? "20" : "00");
+        if (finished) {
+            assertThat(steps.getAllValues().get(1).getFlowNodeId()).isEqualTo(end.getId());
+            verify(adjustService).applyPoolStatusChanges(logs);
+        } else {
+            verify(adjustService, never()).applyPoolStatusChanges(any());
+        }
     }
 
     // ===== O32 临时代码判断测试（isTemporaryCode）=====

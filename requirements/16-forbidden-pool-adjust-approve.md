@@ -110,6 +110,8 @@
 
 **阶段 6：推进下一可处理节点** `advanceToNextAvailableStep`：自动审批节点（`approval_strategy=o32/auto`）经 `createAutoProcessSteps` 写 `auto_process`（排除本批次已参与人，剔光则空处理人）并继续；approval 节点 `createPendingSteps` 创建 pending 返回（展开处理人后排除本批次真正审核过的 `handler_id`；pending/skipped/auto_process 不排除；发起人/修改节点回退不排除；剔光抛「下一节点无可用审批人（已排除本流程已参与人员）」）；end 节点插 `auto_process`，`finished=true` → **`finishAdjustBatch(step)`**。
 
+禁投池及 ABS 审批流转共用 [O32 开关](05-security-pool-adjust-approve.md#阶段-6推进下一可处理节点)。默认自动通过临时代码，关闭后恢复有效临时代码的人工待办。
+
 ### 3.6 `finishAdjustBatch`（主体级特有：落地池状态并生成内部报告）
 
 ```
