@@ -2,10 +2,13 @@ package com.znty.rrs.service;
 
 import com.github.pagehelper.PageHelper;
 import com.znty.rrs.common.enums.AdjustMode;
-import com.znty.rrs.entity.bo.StockInfoBo;
-import com.znty.rrs.entity.bo.InvestmentPoolBo;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMatch;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMember;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData.State;
 import com.znty.rrs.entity.bo.SysImpTmpBo;
 import com.znty.rrs.entity.bo.SysImpTmpDetlBo;
+import com.znty.rrs.entity.stockpooladjust.StockInfoDto;
 import com.znty.rrs.entity.stockpooladjust.StockAdjustCheckDto;
 import com.znty.rrs.entity.stockpooladjust.StockAdjustCheckReq;
 import com.znty.rrs.entity.stockpooladjust.StockAdjustSubmitDto;
@@ -22,7 +25,10 @@ import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -44,6 +50,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -66,6 +73,9 @@ public class StockPoolExcelImportServiceTest {
     private SysImpTmpBo batch;
     /** 当前模拟明细。 */
     private List<SysImpTmpDetlBo> rows;
+
+    /** 针对单独用例设置原始代码对应的股票主档 */
+    private final Map<String, StockInfoDto> masterOverrides = new HashMap<>();
 
     /** 构建不连接数据库的行为测试环境。 */
     @Before
@@ -109,21 +119,35 @@ public class StockPoolExcelImportServiceTest {
             }
             return added.size();
         });
-        when(mapper.queryEnabledLeafPoolList(anyString(), anyString())).thenAnswer(invocation -> {
-            InvestmentPoolBo pool = new InvestmentPoolBo();
-            pool.setId(Long.valueOf(invocation.<String>getArgument(1).replace("池", "")));
-            pool.setPoolType("stock");
-            return Collections.singletonList(pool);
+        when(mapper.queryExcelPoolMatchList(anyList())).thenAnswer(invocation -> {
+            List<PoolMatch> names = invocation.getArgument(0);
+            List<PoolMatch> matches = new ArrayList<>();
+            for (PoolMatch pair : names) {
+                PoolMatch match = new PoolMatch();
+                match.setParentPoolName(pair.getParentPoolName());
+                match.setChildPoolName(pair.getChildPoolName());
+                match.setPoolId(Long.valueOf(pair.getChildPoolName().replace("池", "")));
+                match.setPoolType("stock");
+                matches.add(match);
+            }
+            return matches;
         });
-        when(stockMapper.queryStockByCode(anyString())).thenAnswer(invocation -> {
-            StockInfoBo stock = new StockInfoBo();
-            stock.setStockCode(invocation.getArgument(0));
-            stock.setStockName("权威股票名称");
-            stock.setStockShortName("权威简称");
-            stock.setSecurityType("stock_a");
-            return stock;
+        when(stockMapper.queryExcelMasterList(anyList())).thenAnswer(invocation -> {
+            List<String> codes = invocation.getArgument(0);
+            List<StockInfoDto> masters = new ArrayList<>();
+            for (String code : codes) {
+                StockInfoDto master = new StockInfoDto();
+                master.setStockCode(code);
+                master.setStockName("权威股票名称");
+                master.setStockShortName("权威简称");
+                master.setSecurityType("stock_a");
+                masters.add(masterOverrides.getOrDefault(code, master));
+            }
+            return masters;
         });
-        when(adjustService.checkExcelImportAdjust(any(), eq("1"))).thenAnswer(invocation -> {
+        when(adjustService.loadExcelCheckData(anyString())).thenAnswer(invocation ->
+                new AssetExcelCheckData(Collections.emptyMap(), Collections.emptyList(), Collections.emptySet()));
+        when(adjustService.checkExcelImportAdjust(any(), eq("1"), any(), any())).thenAnswer(invocation -> {
             StockAdjustCheckReq request = invocation.getArgument(0);
             // 生成股票业务组件正常返回的一般流程结果
             return result(request, null);
@@ -133,7 +157,8 @@ public class StockPoolExcelImportServiceTest {
         StockAdjustSubmitDto submitted = new StockAdjustSubmitDto();
         submitted.setAdjustLogIds(Collections.singletonList(101L));
         submitted.setAdjustBatchNos(Collections.singletonList("STOCK001"));
-        when(adjustService.addExcelImportAdjustLogList(anyList(), anyBoolean())).thenReturn(Collections.singletonList(submitted));
+        when(adjustService.addExcelImportAdjustLogList(anyList(), anyBoolean())).thenAnswer(invocation ->
+                Collections.nCopies(invocation.<List<StockPoolAdjustSubmitReq>>getArgument(0).size(), submitted));
     }
 
     /** 清理 Mock Mapper 未消费的分页线程状态。 */
@@ -204,18 +229,30 @@ public class StockPoolExcelImportServiceTest {
         batch.setOptionJson("{\"clearTarget\":true,\"allowLinkMutex\":false}");
         // 可识别但报告校验失败的来源行仍进入保留集合
         rows.add(row(1L, "F1", 10L));
-        when(adjustService.checkExcelImportAdjust(any(), eq("1"))).thenAnswer(invocation -> {
+        when(adjustService.checkExcelImportAdjust(any(), eq("1"), any(), any())).thenAnswer(invocation -> {
             StockAdjustCheckReq req = invocation.getArgument(0);
             return result(req, "F1".equals(req.getStockCode()) ? "股票报告未提供" : null);
         });
-        StockInfoBo keep = new StockInfoBo();
+        StockInfoDto keep = new StockInfoDto();
         keep.setStockCode("F1");
-        StockInfoBo clear = new StockInfoBo();
+        StockInfoDto clear = new StockInfoDto();
         clear.setStockCode("F2");
-        StockInfoBo pending = new StockInfoBo();
+        StockInfoDto pending = new StockInfoDto();
         pending.setStockCode("F3");
-        when(mapper.queryPoolMemberList(10L)).thenReturn(Arrays.asList(keep, clear, pending));
-        when(stockMapper.queryStockHasPendingProcess(eq("F3"), eq(10L), isNull())).thenReturn(true);
+        when(mapper.queryExcelPoolMemberList(Collections.singleton(10L))).thenReturn(Arrays.asList(
+                member(keep.getStockCode()), member(clear.getStockCode()), member(pending.getStockCode())));
+        doAnswer(invocation -> {
+            AssetExcelCheckData data = invocation.getArgument(0);
+            Set<String> codes = invocation.getArgument(1);
+            if (codes.contains("F3")) {
+                State pendingState = new State();
+                pendingState.setObjectCode("F3");
+                pendingState.setPoolId(10L);
+                pendingState.setStateType("pending");
+                data.addStates(Collections.singletonList(pendingState));
+            }
+            return null;
+        }).when(adjustService).loadExcelStates(any(), any(), isNull(), isNull());
         // 构造校验请求，验证失败行保留集合和在途差集成员跳过
         StockPoolExcelImportDto checked = service.checkImport(request());
         assertEquals(2, checked.getCheckItems().size());
@@ -257,7 +294,7 @@ public class StockPoolExcelImportServiceTest {
         // 构造另一来源行，验证相同关系目标池的跨组冲突
         rows.add(row(2L, "F1", 20L));
         batch.setTotalCount(2);
-        when(adjustService.checkExcelImportAdjust(any(), eq("1"))).thenAnswer(invocation -> {
+        when(adjustService.checkExcelImportAdjust(any(), eq("1"), any(), any())).thenAnswer(invocation -> {
             // 不同方向的相同关系目标池也视为冲突
             StockAdjustCheckReq request = invocation.getArgument(0);
             // 构造通过的主项校验结果，供追加冲突关系项
@@ -281,7 +318,7 @@ public class StockPoolExcelImportServiceTest {
     public void failedReportPrimaryShouldBlockRelations() {
         // 构造报告限制用例的主项来源行
         rows.add(row(1L, "F1", 10L));
-        when(adjustService.checkExcelImportAdjust(any(), eq("1"))).thenAnswer(invocation -> {
+        when(adjustService.checkExcelImportAdjust(any(), eq("1"), any(), any())).thenAnswer(invocation -> {
             StockAdjustCheckReq request = invocation.getArgument(0);
             // 报告失败由股票内部导入检查入口提前返回
             StockAdjustCheckDto dto = result(request, "Excel 导入暂不支持提交股票报告");
@@ -304,7 +341,7 @@ public class StockPoolExcelImportServiceTest {
         StockPoolExcelImportReq request = request();
         request.setCurrentUserId("2");
         // 构造股票调整检查通过的结果，将阻断原因限定为导入权限
-        when(adjustService.checkExcelImportAdjust(any(), eq("2"))).thenAnswer(invocation -> result(invocation.getArgument(0), null));
+        when(adjustService.checkExcelImportAdjust(any(), eq("2"), any(), any())).thenAnswer(invocation -> result(invocation.getArgument(0), null));
         doThrow(new BizException("没有 Excel 导入权限")).when(adjustService).validateExcelImportPermission("2", 10L);
         assertFalse(service.checkImport(request).getCheckItems().get(0).isCanAdjust());
         assertTrue(rows.get(0).getChkDscr().contains("Excel 导入"));
@@ -325,7 +362,7 @@ public class StockPoolExcelImportServiceTest {
             service.submitImport(request);
             fail("伪造流程应失败");
         } catch (BizException ex) {
-            assertTrue(ex.getMessage().contains("一般审批流程"));
+            assertTrue(ex.getMessage().contains("目标池审批流程"));
         }
         verify(adjustService, never()).addExcelImportAdjustLogList(anyList(), anyBoolean());
     }
@@ -383,9 +420,9 @@ public class StockPoolExcelImportServiceTest {
         }
     }
 
-    /** 多来源冲突说明保留有限的明细和来源组总数 */
+    /** 大量重复行仍只提示各自对应的第一行 */
     @Test
-    public void manyConflictsShouldKeepBoundedLocationSummary() {
+    public void manyDuplicatesShouldKeepOnlyFirstRow() {
         for (long index = 1; index <= 20; index++) {
             // 全部来源使用同一股票和池，不允许静默合并
             rows.add(row(index, "F1", 10L));
@@ -393,8 +430,8 @@ public class StockPoolExcelImportServiceTest {
         batch.setTotalCount(20);
         // 构造校验请求，验证大量冲突来源的定位摘要受到长度约束
         StockPoolExcelImportDto dto = service.checkImport(request());
-        assertTrue(dto.getCheckItems().stream().noneMatch(StockPoolExcelImportCheckItemDto::isCanAdjust));
-        assertTrue(rows.get(0).getChkDscr().contains("共 20 个来源组"));
+        assertEquals(1L, dto.getCheckItems().stream().filter(StockPoolExcelImportCheckItemDto::isCanAdjust).count());
+        assertTrue(rows.get(19).getChkDscr().contains("第 2 行"));
         assertTrue(batch.getResultJson().length() < 30000);
     }
 
@@ -404,11 +441,14 @@ public class StockPoolExcelImportServiceTest {
         batch.setOptionJson("{\"clearTarget\":true,\"allowLinkMutex\":false}");
         // 模拟 MySQL ai_ci 按原始代码查询成功后返回主档规范代码
         rows.add(row(1L, "STOCK001.sh", 10L));
-        StockInfoBo stock = new StockInfoBo();
+        StockInfoDto stock = new StockInfoDto();
         stock.setStockCode("STOCK001.SH");
         stock.setStockName("权威股票名称");
-        when(stockMapper.queryStockByCode("STOCK001.sh")).thenReturn(stock);
-        when(mapper.queryPoolMemberList(10L)).thenReturn(Collections.singletonList(stock));
+        masterOverrides.put("STOCK001.sh", stock);
+        masterOverrides.put(stock.getStockCode(), stock);
+        masterOverrides.put(stock.getStockCode(), stock);
+        masterOverrides.put(stock.getStockCode(), stock);
+        when(mapper.queryExcelPoolMemberList(Collections.singleton(10L))).thenReturn(Collections.singletonList(member(stock.getStockCode())));
         // 构造校验请求，验证来源行按主档规范代码保留股票
         StockPoolExcelImportDto dto = service.checkImport(request());
         assertEquals(1, dto.getCheckItems().size());
@@ -422,10 +462,13 @@ public class StockPoolExcelImportServiceTest {
     public void submitShouldUseCanonicalStockCodeAndRetainRawSourceCode() {
         // 构造代码后缀小写的来源行，验证提交采用主档规范代码
         rows.add(row(1L, "STOCK001.sh", 10L));
-        StockInfoBo stock = new StockInfoBo();
+        StockInfoDto stock = new StockInfoDto();
         stock.setStockCode("STOCK001.SH");
         stock.setStockName("权威股票名称");
-        when(stockMapper.queryStockByCode("STOCK001.sh")).thenReturn(stock);
+        masterOverrides.put("STOCK001.sh", stock);
+        masterOverrides.put(stock.getStockCode(), stock);
+        masterOverrides.put(stock.getStockCode(), stock);
+        masterOverrides.put(stock.getStockCode(), stock);
         // 构造校验请求，识别原始代码对应的股票主档
         service.checkImport(request());
         // 构造提交请求，验证规范代码与原始来源代码同时保留
@@ -439,20 +482,23 @@ public class StockPoolExcelImportServiceTest {
 
     /** 大小写不同的原始代码识别为同一主档，不能产生重复来源申请。 */
     @Test
-    public void canonicalCodeShouldIdentifyCaseVariantSourceConflicts() {
+    public void canonicalCodeShouldKeepFirstCaseVariantSource() {
         // 构造使用小写后缀的第一个原始来源行
         rows.add(row(1L, "STOCK001.sh", 10L));
         // 构造规范后缀的第二个来源行，验证大小写变体仍属同一股票
         rows.add(row(2L, "STOCK001.SH", 10L));
         batch.setTotalCount(2);
-        StockInfoBo stock = new StockInfoBo();
+        StockInfoDto stock = new StockInfoDto();
         stock.setStockCode("STOCK001.SH");
         stock.setStockName("权威股票名称");
-        when(stockMapper.queryStockByCode("STOCK001.sh")).thenReturn(stock);
-        // 构造校验请求，验证规范代码识别跨来源组冲突
+        masterOverrides.put("STOCK001.sh", stock);
+        masterOverrides.put(stock.getStockCode(), stock);
+        masterOverrides.put(stock.getStockCode(), stock);
+        masterOverrides.put(stock.getStockCode(), stock);
         StockPoolExcelImportDto dto = service.checkImport(request());
-        assertTrue(dto.getCheckItems().stream().noneMatch(StockPoolExcelImportCheckItemDto::isCanAdjust));
-        assertTrue(rows.get(0).getChkDscr().contains("第 3 行"));
+        assertTrue(dto.getCheckItems().get(0).isCanAdjust());
+        assertTrue(!dto.getCheckItems().get(1).isCanAdjust());
+        assertTrue(rows.get(1).getChkDscr().contains("第 2 行"));
     }
 
     /** 超过 20000 个非空数据行时拒绝上传，恰好 20000 行时分 20 批写入 */
@@ -617,5 +663,17 @@ public class StockPoolExcelImportServiceTest {
     @SuppressWarnings({"unchecked", "rawtypes"})
     private ArgumentCaptor<List<StockPoolAdjustSubmitReq>> listCaptor() {
         return ArgumentCaptor.forClass((Class) List.class);
+    }
+    /**
+     * 构造清空校验用的目标池成员
+     *
+     * @param code 测试成员的主档代码
+     * @return 测试目标池中的成员
+     */
+    private PoolMember member(String code) {
+        PoolMember member = new PoolMember();
+        member.setPoolId(10L);
+        member.setObjectCode(code);
+        return member;
     }
 }

@@ -1,5 +1,6 @@
 package com.znty.rrs.entity.bo;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.util.Date;
 import lombok.Data;
 
@@ -63,9 +64,6 @@ public class StockAdjustLogBo {
     /** 流程类型 */
     private String flowType;
 
-    /** 流程名称 */
-    private String flowName;
-
     /** 审核状态 */
     private String auditStatus;
 
@@ -82,17 +80,25 @@ public class StockAdjustLogBo {
     private String adjustAdvice;
 
     /** 提交时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date submitTime;
+
+    /** 审核完成时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private Date auditTime;
+
+    /** 入池时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private Date entryTime;
 
     /** 删除标记 */
     private Integer isDeleted;
 
     /** 创建时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date crteTime;
 
     /** 更新时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date updtTime;
-
-    /** 审核完成时间 */
-    private Date auditTime;
 }

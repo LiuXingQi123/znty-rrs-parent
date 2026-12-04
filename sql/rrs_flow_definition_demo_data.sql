@@ -3,7 +3,7 @@
 -- 目标库：znty_rrs
 -- MySQL version: 8.0.33
 -- 说明：
---   共 26 条：债券 12 + 股票 6 + 基金 6 + 主体(禁止库) 2
+--   共 28 条：债券 12 + 股票 7 + 基金 7 + 主体(禁止库) 2
 --   标准+O32 / 直通 / 禁止库(投决会=auto自动审批) / 特殊策略(三节点审批+auto)
 --   审批处理人引用 AIS 角色/用户 ID，不引用 wf_role_dict ID
 --   处理策略：preempt / initiator / o32 / auto（自动审批，系统自动通过）
@@ -80,7 +80,7 @@ INSERT INTO `wf_role_dict` (
 (11, 'invest-committee', '投资决策委员会', 11, 1, NOW(), NOW());
 
 -- ----------------------------------------------------------------------------
--- 流程定义主样例（26 条）
+-- 流程定义主样例（28 条）
 -- ----------------------------------------------------------------------------
 INSERT INTO `wf_flow_definition` (
     `id`, `name`, `flow_key`, `category`, `description`, `remark`, `status`, `created_by`,
@@ -111,10 +111,12 @@ INSERT INTO `wf_flow_definition` (
 (123, '基金快速入库流程', 'fund:fast-inbound', 'fund', '基金快速入库：研究员A发起后直接入库', '', 'active', 1, 1, 0, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
 (124, '基金快速出库流程', 'fund:fast-outbound', 'fund', '基金快速出库：研究员A发起后直接出库', '', 'active', 1, 1, 0, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
 (125, '基金批量入库流程', 'fund:batch-inbound', 'fund', '基金批量入库：研究员A发起后批量直接入库', '', 'active', 1, 1, 0, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
-(126, '基金批量出库流程', 'fund:batch-outbound', 'fund', '基金批量出库：研究员A发起后批量直接出库', '', 'active', 1, 1, 0, '2026-05-20 09:00:00', '2026-05-20 09:00:00');
+(126, '基金批量出库流程', 'fund:batch-outbound', 'fund', '基金批量出库：研究员A发起后批量直接出库', '', 'active', 1, 1, 0, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
+(127, '股票清空直通流程', 'stock:no-approval', 'stock', '股票独立清空：发起后直接完成', '', 'active', 1, 1, 0, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
+(128, '基金清空直通流程', 'fund:no-approval', 'fund', '基金独立清空：发起后直接完成', '', 'active', 1, 1, 0, '2026-05-20 09:00:00', '2026-05-20 09:00:00');
 
 -- ----------------------------------------------------------------------------
--- 流程版本表，每次发布生成一条记录，含画布快照样例（26 条）
+-- 流程版本表，每次发布生成一条记录，含画布快照样例（28 条）
 -- ----------------------------------------------------------------------------
 INSERT INTO `wf_flow_version` (
     `id`, `flow_id`, `flow_key`, `ver_num`, `status`, `publish_note`, `canvas_nodes`,
@@ -146,10 +148,12 @@ INSERT INTO `wf_flow_version` (
 (123, 123, 'fund:fast-inbound', 1, 'active', '初始版本', '[{"id":"n101","type":"start","label":"开始","x":360,"y":40,"shape":"circle"},{"id":"n102","type":"approval","label":"研究员A发起","x":316,"y":160,"shape":"rect","sub":"researcher-a","approvalStrategy":"initiator","approvalPersons":[],"approvalRemark":"由流程发起人提交，系统自动完成该节点"},{"id":"n103","type":"end","label":"结束","x":360,"y":320,"shape":"circle"}]', '[{"id":"e1","from":"n101","to":"n102","label":"","condRules":[],"condLogic":"AND","routeAction":"auto"},{"id":"e2","from":"n102","to":"n103","label":"直接入库","condRules":[],"condLogic":"AND","routeAction":"submit"}]', 0, 0, 1, 1, '2026-05-20 09:00:00', 1, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
 (124, 124, 'fund:fast-outbound', 1, 'active', '初始版本', '[{"id":"n101","type":"start","label":"开始","x":360,"y":40,"shape":"circle"},{"id":"n102","type":"approval","label":"研究员A发起","x":316,"y":160,"shape":"rect","sub":"researcher-a","approvalStrategy":"initiator","approvalPersons":[],"approvalRemark":"由流程发起人提交，系统自动完成该节点"},{"id":"n103","type":"end","label":"结束","x":360,"y":320,"shape":"circle"}]', '[{"id":"e1","from":"n101","to":"n102","label":"","condRules":[],"condLogic":"AND","routeAction":"auto"},{"id":"e2","from":"n102","to":"n103","label":"直接出库","condRules":[],"condLogic":"AND","routeAction":"submit"}]', 0, 0, 1, 1, '2026-05-20 09:00:00', 1, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
 (125, 125, 'fund:batch-inbound', 1, 'active', '初始版本', '[{"id":"n101","type":"start","label":"开始","x":360,"y":40,"shape":"circle"},{"id":"n102","type":"approval","label":"研究员A发起","x":316,"y":160,"shape":"rect","sub":"researcher-a","approvalStrategy":"initiator","approvalPersons":[],"approvalRemark":"由流程发起人提交，系统自动完成该节点"},{"id":"n103","type":"end","label":"结束","x":360,"y":320,"shape":"circle"}]', '[{"id":"e1","from":"n101","to":"n102","label":"","condRules":[],"condLogic":"AND","routeAction":"auto"},{"id":"e2","from":"n102","to":"n103","label":"批量入库","condRules":[],"condLogic":"AND","routeAction":"submit"}]', 0, 0, 1, 1, '2026-05-20 09:00:00', 1, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
-(126, 126, 'fund:batch-outbound', 1, 'active', '初始版本', '[{"id":"n101","type":"start","label":"开始","x":360,"y":40,"shape":"circle"},{"id":"n102","type":"approval","label":"研究员A发起","x":316,"y":160,"shape":"rect","sub":"researcher-a","approvalStrategy":"initiator","approvalPersons":[],"approvalRemark":"由流程发起人提交，系统自动完成该节点"},{"id":"n103","type":"end","label":"结束","x":360,"y":320,"shape":"circle"}]', '[{"id":"e1","from":"n101","to":"n102","label":"","condRules":[],"condLogic":"AND","routeAction":"auto"},{"id":"e2","from":"n102","to":"n103","label":"批量出库","condRules":[],"condLogic":"AND","routeAction":"submit"}]', 0, 0, 1, 1, '2026-05-20 09:00:00', 1, '2026-05-20 09:00:00', '2026-05-20 09:00:00');
+(126, 126, 'fund:batch-outbound', 1, 'active', '初始版本', '[{"id":"n101","type":"start","label":"开始","x":360,"y":40,"shape":"circle"},{"id":"n102","type":"approval","label":"研究员A发起","x":316,"y":160,"shape":"rect","sub":"researcher-a","approvalStrategy":"initiator","approvalPersons":[],"approvalRemark":"由流程发起人提交，系统自动完成该节点"},{"id":"n103","type":"end","label":"结束","x":360,"y":320,"shape":"circle"}]', '[{"id":"e1","from":"n101","to":"n102","label":"","condRules":[],"condLogic":"AND","routeAction":"auto"},{"id":"e2","from":"n102","to":"n103","label":"批量出库","condRules":[],"condLogic":"AND","routeAction":"submit"}]', 0, 0, 1, 1, '2026-05-20 09:00:00', 1, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
+(127, 127, 'stock:no-approval', 1, 'active', '初始版本', '[{"id":"n101","type":"start","label":"开始","x":360,"y":40,"shape":"circle"},{"id":"n102","type":"approval","label":"研究员A发起","x":316,"y":160,"shape":"rect","sub":"researcher-a","approvalStrategy":"initiator","approvalPersons":[],"approvalRemark":"由流程发起人提交，系统自动完成该节点"},{"id":"n103","type":"end","label":"结束","x":360,"y":320,"shape":"circle"}]', '[{"id":"e1","from":"n101","to":"n102","label":"","condRules":[],"condLogic":"AND","routeAction":"auto"},{"id":"e2","from":"n102","to":"n103","label":"清空目标池","condRules":[],"condLogic":"AND","routeAction":"submit"}]', 0, 0, 1, 1, '2026-05-20 09:00:00', 1, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
+(128, 128, 'fund:no-approval', 1, 'active', '初始版本', '[{"id":"n101","type":"start","label":"开始","x":360,"y":40,"shape":"circle"},{"id":"n102","type":"approval","label":"研究员A发起","x":316,"y":160,"shape":"rect","sub":"researcher-a","approvalStrategy":"initiator","approvalPersons":[],"approvalRemark":"由流程发起人提交，系统自动完成该节点"},{"id":"n103","type":"end","label":"结束","x":360,"y":320,"shape":"circle"}]', '[{"id":"e1","from":"n101","to":"n102","label":"","condRules":[],"condLogic":"AND","routeAction":"auto"},{"id":"e2","from":"n102","to":"n103","label":"清空目标池","condRules":[],"condLogic":"AND","routeAction":"submit"}]', 0, 0, 1, 1, '2026-05-20 09:00:00', 1, '2026-05-20 09:00:00', '2026-05-20 09:00:00');
 
 -- ----------------------------------------------------------------------------
--- 流程节点表，对应画布中每个节点（通用字段）样例（124 条）
+-- 流程节点表，对应画布中每个节点（通用字段）样例（130 条）
 -- ----------------------------------------------------------------------------
 INSERT INTO `wf_flow_node` (
     `id`, `version_id`, `flow_id`, `node_id`, `node_type`, `label`, `shape`, `pos_x`, `pos_y`,
@@ -278,10 +282,16 @@ INSERT INTO `wf_flow_node` (
 (12503, 125, 125, 'n103', 'end', '结束', 'circle', 360, 320, NULL, 3, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
 (12601, 126, 126, 'n101', 'start', '开始', 'circle', 360, 40, NULL, 1, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
 (12602, 126, 126, 'n102', 'approval', '研究员A发起', 'rect', 316, 160, 'researcher-a', 2, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
-(12603, 126, 126, 'n103', 'end', '结束', 'circle', 360, 320, NULL, 3, '2026-05-20 09:00:00', '2026-05-20 09:00:00');
+(12603, 126, 126, 'n103', 'end', '结束', 'circle', 360, 320, NULL, 3, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
+(12701, 127, 127, 'n101', 'start', '开始', 'circle', 360, 40, NULL, 1, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
+(12702, 127, 127, 'n102', 'approval', '研究员A发起', 'rect', 316, 160, 'researcher-a', 2, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
+(12703, 127, 127, 'n103', 'end', '结束', 'circle', 360, 320, NULL, 3, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
+(12801, 128, 128, 'n101', 'start', '开始', 'circle', 360, 40, NULL, 1, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
+(12802, 128, 128, 'n102', 'approval', '研究员A发起', 'rect', 316, 160, 'researcher-a', 2, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
+(12803, 128, 128, 'n103', 'end', '结束', 'circle', 360, 320, NULL, 3, '2026-05-20 09:00:00', '2026-05-20 09:00:00');
 
 -- ----------------------------------------------------------------------------
--- 流程连线表，记录节点间的有向边样例（128 条）
+-- 流程连线表，记录节点间的有向边样例（132 条）
 -- ----------------------------------------------------------------------------
 INSERT INTO `wf_flow_edge` (
     `id`, `version_id`, `flow_id`, `edge_id`, `from_node_id`, `to_node_id`, `label`, `route_action`,
@@ -414,7 +424,11 @@ INSERT INTO `wf_flow_edge` (
 (125001, 125, 125, 'e1', 12501, 12502, '', 'auto', 'AND', NULL, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
 (125002, 125, 125, 'e2', 12502, 12503, '批量入库', 'submit', 'AND', NULL, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
 (126001, 126, 126, 'e1', 12601, 12602, '', 'auto', 'AND', NULL, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
-(126002, 126, 126, 'e2', 12602, 12603, '批量出库', 'submit', 'AND', NULL, '2026-05-20 09:00:00', '2026-05-20 09:00:00');
+(126002, 126, 126, 'e2', 12602, 12603, '批量出库', 'submit', 'AND', NULL, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
+(127001, 127, 127, 'e1', 12701, 12702, '', 'auto', 'AND', NULL, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
+(127002, 127, 127, 'e2', 12702, 12703, '清空目标池', 'submit', 'AND', NULL, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
+(128001, 128, 128, 'e1', 12801, 12802, '', 'auto', 'AND', NULL, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
+(128002, 128, 128, 'e2', 12802, 12803, '清空目标池', 'submit', 'AND', NULL, '2026-05-20 09:00:00', '2026-05-20 09:00:00');
 
 -- ----------------------------------------------------------------------------
 -- 连线条件规则表，一条连线可配置多条规则，规则间逻辑以 wf_flow_edge.cond_logic 连接样例
@@ -426,7 +440,7 @@ SELECT e.id * 10 + 1, e.id, 1, 'auditStatus', 'eq', CASE WHEN e.label = '驳回'
 '2026-05-20 09:00:00', '2026-05-20 09:00:00' FROM `wf_flow_edge` e WHERE e.label IN ('驳回', '复核通过', '不通过', '通过');
 
 -- ----------------------------------------------------------------------------
--- 审批节点专属配置表（approval 类型）样例（72 条）
+-- 审批节点专属配置表（approval 类型）样例（74 条）
 -- ----------------------------------------------------------------------------
 INSERT INTO `wf_node_approval_config` (
     `id`, `node_id`, `approval_strategy`, `approval_remark`, `crte_time`, `updt_time`
@@ -502,7 +516,9 @@ INSERT INTO `wf_node_approval_config` (
 (12302, 12302, 'initiator', '研究员A发起基金快速入库流程', '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
 (12402, 12402, 'initiator', '研究员A发起基金快速出库流程', '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
 (12502, 12502, 'initiator', '研究员A发起基金批量入库流程', '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
-(12602, 12602, 'initiator', '研究员A发起基金批量出库流程', '2026-05-20 09:00:00', '2026-05-20 09:00:00');
+(12602, 12602, 'initiator', '研究员A发起基金批量出库流程', '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
+(12702, 12702, 'initiator', '研究员A发起股票清空直通流程', '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
+(12802, 12802, 'initiator', '研究员A发起基金清空直通流程', '2026-05-20 09:00:00', '2026-05-20 09:00:00');
 
 -- ----------------------------------------------------------------------------
 -- 审批节点处理人明细表，支持角色和人员混选样例（36 条）

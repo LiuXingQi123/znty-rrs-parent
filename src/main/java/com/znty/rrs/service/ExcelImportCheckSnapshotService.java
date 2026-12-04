@@ -34,6 +34,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -234,7 +235,7 @@ public class ExcelImportCheckSnapshotService {
                 item.setFlowPending(options == null || options.stream().noneMatch(FundAdjustCheckDto.FlowOption::isSelectable));
             }
             // 累计整批通过、失败、可调整主项和调整提示
-            addToSummary(summary, item, hasReasons);
+            addToSummary(summary, item, hasReasons || (check.getWarnings() != null && !check.getWarnings().isEmpty()));
             items.add(item);
         }
         // 3. 批量写入本轮结果、清理旧结果并返回摘要
@@ -290,7 +291,7 @@ public class ExcelImportCheckSnapshotService {
                 item.setFlowPending(options == null || options.stream().noneMatch(StockAdjustCheckDto.FlowOption::isSelectable));
             }
             // 累计整批通过、失败、可调整主项和调整提示
-            addToSummary(summary, item, hasReasons);
+            addToSummary(summary, item, hasReasons || (check.getWarnings() != null && !check.getWarnings().isEmpty()));
             items.add(item);
         }
         // 3. 批量写入本轮结果、清理旧结果并返回摘要
@@ -393,6 +394,40 @@ public class ExcelImportCheckSnapshotService {
      * @return 当前页明细及符合条件的总条数
      */
     public PageResult<ObjectNode> queryCheckPage(SysImpTmpBo batch, ExcelImportCheckReq req, boolean includeSourceIdentity) {
+        // 继续按证券和 CRMW 的来源行标识展示配套项
+        return queryCheckPage(batch, req, includeSourceIdentity, false);
+    }
+
+    /**
+     * 分页读取基金、股票校验结果和配套项的默认流程
+     *
+     * 执行顺序：
+     * 1. 对提交确认页的配套项按来源组查找默认流程
+     *
+     * @param batch 已核对的基金或股票导入批次
+     * @param req 当前版本、筛选和跨页勾选范围
+     * @return 当前页校验或提交确认明细
+     */
+    public PageResult<ObjectNode> queryAssetCheckPage(SysImpTmpBo batch, ExcelImportCheckReq req) {
+        // 基金和股票的清空项使用来源组标识
+        return queryCheckPage(batch, req, false, true);
+    }
+
+    /**
+     * 分页读取当前版本的校验快照，并按业务类型补充配套项流程
+     *
+     * 执行顺序：
+     * 1. 核对校验版本并读取符合筛选条件的结果
+     * 2. 提交确认时补充配套项需要展示的流程
+     *
+     * @param batch 当前导入批次
+     * @param req 分页、筛选和勾选条件
+     * @param includeSourceIdentity 证券和 CRMW 全选时是否补充来源身份
+     * @param assetImport 是否为基金或股票导入
+     * @return 当前页结果
+     */
+    private PageResult<ObjectNode> queryCheckPage(SysImpTmpBo batch, ExcelImportCheckReq req,
+            boolean includeSourceIdentity, boolean assetImport) {
         // 1. 核对校验版本并读取分页参数，当前版本没有明细时返回空页
         SnapshotSummary summary = readSummary(objectMapper, batch);
         requireVersion(summary, req.getCheckVersion());
@@ -430,11 +465,78 @@ public class ExcelImportCheckSnapshotService {
             records.add(toResultNode(item));
         }
         if (req.isFlowConfirmation() && !req.isFlowPrimaryOnly()
-                && (includeSourceIdentity || !allSelections || !req.isSelectAllResults())) {
-            // 附上来源主项的勾选状态和名称代码，主项未选时附上候选流程供页面取默认流程
-            attachSourceFlows(batch, summary, items, records, req);
+                && (assetImport || includeSourceIdentity || !allSelections || !req.isSelectAllResults())) {
+            if (assetImport) {
+                // 按来源组补齐配套项的主项身份和默认流程
+                attachAssetSourceFlows(batch, summary, items, records, req);
+            } else {
+                // 附上来源主项的勾选状态和名称代码
+                attachSourceFlows(batch, summary, items, records, req);
+            }
         }
         return new PageResult<>(records, total, pageIndex, pageSize);
+    }
+
+    /**
+     * 为基金和股票配套项补齐来源主项的身份及默认流程
+     *
+     * 执行顺序：
+     * 1. 复用本页包含的来源主项，再一次查询不在本页的主项
+     * 2. 根据整批勾选状态显示来源主项身份或该主项的默认流程
+     *
+     * @param batch 当前导入批次
+     * @param summary 当前校验版本
+     * @param items 本页快照记录
+     * @param records 本页返回结果
+     * @param req 跨页勾选范围
+     */
+    private void attachAssetSourceFlows(SysImpTmpBo batch, SnapshotSummary summary, List<SysImpTmpChkDetlBo> items,
+            List<ObjectNode> records, ExcelImportCheckReq req) {
+        Set<String> companionGroups = new HashSet<>();
+        Map<String, ObjectNode> primaryRows = new HashMap<>();
+        for (int index = 0; index < items.size(); index++) {
+            String group = records.get(index).path("adjustGroupKey").asText();
+            if (items.get(index).isFlowPrimary()) {
+                primaryRows.put(group, records.get(index));
+            } else {
+                companionGroups.add(group);
+            }
+        }
+        // 只补查有配套项且主项不在本页的组
+        companionGroups.removeAll(primaryRows.keySet());
+        if (!companionGroups.isEmpty()) {
+            for (SysImpTmpChkDetlBo source : excelImportCheckSnapshotMapper.queryAssetFlowPrimaryList(
+                    batch.getId(), summary.getCheckVersion(), summary.getFirstResultId(), summary.getLastResultId(),
+                    new ArrayList<>(companionGroups))) {
+                // 将来源主项保存的快照还原为页面结果
+                primaryRows.put(source.getAdjustGroupKey(), toResultNode(source));
+            }
+        }
+        Set<String> selectionIds = req.getSelectionResultIds() == null
+                ? Collections.emptySet() : new HashSet<>(req.getSelectionResultIds());
+        for (int index = 0; index < items.size(); index++) {
+            ObjectNode row = records.get(index);
+            ObjectNode primary = primaryRows.get(row.path("adjustGroupKey").asText());
+            if (items.get(index).isFlowPrimary() || primary == null) {
+                continue;
+            }
+            boolean selected = req.isSelectAllResults() != selectionIds.contains(primary.path("checkResultId").asText());
+            if (selected) {
+                String code = primary.path("fundCode").asText(primary.path("stockCode").asText());
+                String name = primary.path("fundShortName").asText(primary.path("stockShortName").asText());
+                row.put("sourcePrimaryLabel", name.isEmpty() ? code : name + "（" + code + "）");
+            } else {
+                for (JsonNode option : primary.path("flowOptions")) {
+                    if (option.path("selectable").asBoolean()
+                            && option.path("flowId").equals(primary.path("selectedFlowId"))
+                            && option.path("flowKey").equals(primary.path("selectedFlowKey"))
+                            && option.path("flowType").equals(primary.path("selectedFlowType"))) {
+                        row.put("sourceDefaultFlowName", option.path("flowName").asText());
+                        break;
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -718,13 +820,13 @@ public class ExcelImportCheckSnapshotService {
      * 根据服务器基金校验快照解析改选的流程
      *
      * 执行顺序：
-     * 1. 读取跨页勾选和改选的流程，遇到重复校验项或重复改选时拒绝提交
-     * 2. 按服务器结果核对勾选，只有通过且改过流程的项才返回
-     * 3. 遇到不属于当前校验版本的勾选项或流程改选时拒绝提交
+     * 1. 按结果 ID 整理勾选范围和流程改选，拒绝重复 ID
+     * 2. 核对选择属于当前快照，只有仍可调整且已勾选的主项才应用候选流程改选
+     * 3. 拒绝当前版本不存在的勾选项和流程改选，再返回实际改选结果
      *
      * @param stored 当前版本的完整服务器快照
      * @param req 跨页勾选和改选流程
-     * @return 原提交入口使用的选择列表
+     * @return 实际选中且改过流程的校验项，均未改选时返回空列表
      */
     public List<FundPoolExcelImportCheckItemDto> resolveFundSelection(
             List<FundPoolExcelImportCheckItemDto> stored, FundPoolExcelImportReq req) {
@@ -741,7 +843,7 @@ public class ExcelImportCheckSnapshotService {
                 throw new BizException("提交项未通过本次校验，请重新选择");
             }
             ExcelImportCheckReq.FlowChoice choice = choices.remove(id);
-            if (item.isCanAdjust() && choice != null) {
+            if (item.isCanAdjust() && req.isSelectAllResults() != explicitlySelected && choice != null) {
                 // 改选流程只使用服务端校验时给出的候选
                 result.add(applyFundFlowChoice(item, choice));
             }
@@ -757,13 +859,13 @@ public class ExcelImportCheckSnapshotService {
      * 根据服务器股票校验快照解析改选的流程
      *
      * 执行顺序：
-     * 1. 读取跨页勾选和改选的流程，遇到重复校验项或重复改选时拒绝提交
-     * 2. 按服务器结果核对勾选，只有通过且改过流程的项才返回
-     * 3. 遇到不属于当前校验版本的勾选项或流程改选时拒绝提交
+     * 1. 按结果 ID 整理勾选范围和流程改选，拒绝重复 ID
+     * 2. 核对选择属于当前快照，只有仍可调整且已勾选的主项才应用候选流程改选
+     * 3. 拒绝当前版本不存在的勾选项和流程改选，再返回实际改选结果
      *
      * @param stored 当前版本的完整服务器快照
      * @param req 跨页勾选和改选流程
-     * @return 原提交入口使用的选择列表
+     * @return 实际选中且改过流程的校验项，均未改选时返回空列表
      */
     public List<StockPoolExcelImportCheckItemDto> resolveStockSelection(
             List<StockPoolExcelImportCheckItemDto> stored, StockPoolExcelImportReq req) {
@@ -780,7 +882,7 @@ public class ExcelImportCheckSnapshotService {
                 throw new BizException("提交项未通过本次校验，请重新选择");
             }
             ExcelImportCheckReq.FlowChoice choice = choices.remove(id);
-            if (item.isCanAdjust() && choice != null) {
+            if (item.isCanAdjust() && req.isSelectAllResults() != explicitlySelected && choice != null) {
                 // 改选流程只使用服务端校验时给出的候选
                 result.add(applyStockFlowChoice(item, choice));
             }
@@ -934,6 +1036,43 @@ public class ExcelImportCheckSnapshotService {
         for (int offset = 0; offset < items.size(); offset += WRITE_BATCH_SIZE) {
             excelImportCheckSnapshotMapper.editSourceItemCheckList(impId,
                     items.subList(offset, Math.min(offset + WRITE_BATCH_SIZE, items.size())), crmw);
+        }
+    }
+
+    /**
+     * 按实际勾选范围分批读取基金或股票原始来源行
+     *
+     * @param impId 导入批次号
+     * @param sourceIds 本次提交涉及的来源主键
+     * @return 按主键索引的有效来源行
+     */
+    public Map<Long, SysImpTmpDetlBo> queryAssetSourceItems(String impId, Set<Long> sourceIds) {
+        List<Long> ids = new ArrayList<>(sourceIds);
+        Map<Long, SysImpTmpDetlBo> sources = new HashMap<>();
+        for (int offset = 0; offset < ids.size(); offset += WRITE_BATCH_SIZE) {
+            excelImportCheckSnapshotMapper.queryAssetSourceItemList(impId,
+                    ids.subList(offset, Math.min(offset + WRITE_BATCH_SIZE, ids.size())))
+                    .forEach(item -> sources.put(item.getId(), item));
+        }
+        return sources;
+    }
+
+    /**
+     * 将实际提交来源及调库日志引用分批回写到原始行
+     *
+     * @param impId 导入批次号
+     * @param refs 原始行到首条成功调库日志的对应关系
+     */
+    public void saveAssetSubmittedSources(String impId, Map<Long, Long> refs) {
+        List<Long> ids = new ArrayList<>(refs.keySet());
+        for (int offset = 0; offset < ids.size(); offset += WRITE_BATCH_SIZE) {
+            Map<Long, Long> part = new LinkedHashMap<>();
+            for (Long id : ids.subList(offset, Math.min(offset + WRITE_BATCH_SIZE, ids.size()))) {
+                part.put(id, refs.get(id));
+            }
+            if (excelImportCheckSnapshotMapper.editAssetSourceItemSaveList(impId, part) != part.size()) {
+                throw new BizException("已提交的 Excel 来源行已变化，请重新校验");
+            }
         }
     }
 

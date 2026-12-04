@@ -8,6 +8,9 @@ import com.znty.rrs.entity.bo.FlowNodeBo;
 import com.znty.rrs.entity.bo.FlowVersionBo;
 import com.znty.rrs.entity.bo.FundAdjustLogBo;
 import com.znty.rrs.entity.bo.FundAdjustStepBo;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMatch;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData.State;
+import com.znty.rrs.entity.excelimport.AssetExcelClearReq;
 import com.znty.rrs.entity.bo.FundInfoBo;
 import com.znty.rrs.entity.bo.InvestmentPoolBo;
 import com.znty.rrs.entity.bo.NodeApprovalConfigBo;
@@ -19,6 +22,7 @@ import com.znty.rrs.entity.fundpooladjust.FundAdjustCheckDto;
 import com.znty.rrs.entity.fundpooladjust.FundAdjustCheckReq;
 import com.znty.rrs.entity.fundpooladjust.FundAdjustSubmitDto;
 import com.znty.rrs.entity.fundpooladjust.FundPoolAdjustSubmitReq;
+import com.znty.rrs.entity.fundpoolexcelimport.FundPoolExcelImportCheckItemDto;
 import com.znty.rrs.entity.fundpoolexcelimport.FundPoolExcelImportDto;
 import com.znty.rrs.entity.fundpoolexcelimport.FundPoolExcelImportReq;
 import com.znty.rrs.exception.BizException;
@@ -104,6 +108,9 @@ public class FundPoolAdjustExcelSubmitServiceTest {
     private InvestmentPoolBo secondPool;
 
     /** 初始化真实一般流程、基金主档与两个可调入投资池。 */
+    /** 本用例批量写入的 Excel 调库日志 */
+    private final List<FundAdjustLogBo> savedExcelLogs = new ArrayList<>();
+
     @Before
     public void setUp() {
         service = new FundPoolAdjustService();
@@ -130,6 +137,7 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         // 构造同一基金另一来源组使用的目标池
         secondPool = buildPool(20L, "第二基金池");
         when(mapper.queryFundByCode("FUND001.SH")).thenReturn(fund);
+        when(mapper.queryExcelMasterList(anyList())).thenReturn(Collections.singletonList(fund));
         when(mapper.queryFundListForUpdate(anyList())).thenReturn(Collections.singletonList(fund));
         when(poolMapper.queryPoolList()).thenReturn(Arrays.asList(firstPool, secondPool));
         when(mapper.queryFundCurrentPoolIdList("FUND001.SH")).thenReturn(Collections.emptyList());
@@ -140,6 +148,16 @@ public class FundPoolAdjustExcelSubmitServiceTest {
             log.setId(logSequence.incrementAndGet());
             return 1;
         });
+        when(mapper.addExcelAdjustLogList(anyList())).thenAnswer(invocation -> {
+            List<FundAdjustLogBo> logs = invocation.getArgument(0);
+            for (FundAdjustLogBo log : logs) {
+                log.setId(logSequence.incrementAndGet());
+                savedExcelLogs.add(log);
+            }
+            return logs.size();
+        });
+        when(mapper.addExcelAdjustStepList(anyList())).thenAnswer(invocation ->
+                invocation.<List<FundAdjustStepBo>>getArgument(0).size());
         // 配置已发布、具有开始节点及人工审批节点的一般流程
         configureNormalFlow();
     }
@@ -154,15 +172,124 @@ public class FundPoolAdjustExcelSubmitServiceTest {
     @Test
     public void actualImportAndFundServicesShouldSubmitInboundApproval() throws Exception {
         // 使用真实上传、校验及整批基金提交链路验证方向和状态
-        assertActualImportSubmission("in", AdjustMode.IN.getCode());
+        assertActualImportSubmission("in", AdjustMode.IN.getCode(), false, false);
     }
 
     /** 调出走同一真实链路，不能被 in/out 与中文内部编码差异阻断。 */
     @Test
     public void actualImportAndFundServicesShouldSubmitOutboundApproval() throws Exception {
-        when(mapper.queryFundCurrentPoolIdList("FUND001.SH")).thenReturn(Collections.singletonList(10L));
+        State active = new State();
+        active.setObjectCode("FUND001.SH");
+        active.setPoolId(10L);
+        active.setStateType("current");
+        when(mapper.queryExcelStateList(anyList(), any(), any())).thenReturn(Collections.singletonList(active));
         // 验证真实调出校验返回 API 编码，写入基金日志使用内部编码
-        assertActualImportSubmission("out", AdjustMode.OUT.getCode());
+        assertActualImportSubmission("out", AdjustMode.OUT.getCode(), false, false);
+    }
+
+    /** 目标池同时保留一般流程与发起后直接结束的批量入库流程 */
+    @Test
+    public void actualImportShouldOfferDirectBatchFlowAndWriteApprovedFundStatus() throws Exception {
+        firstPool.setBatchInFlowId(125L);
+        firstPool.setBatchInFlowKey("fund:batch-inbound");
+        firstPool.setBatchInFlowName("基金批量入库流程");
+        // 使用与母公司基础基金池的批量入库配置相同的流程节点和连线
+        configureDirectBatchFlow();
+        when(mapper.addExcelPoolStatusList(anyList())).thenAnswer(invocation ->
+                invocation.<List<FundAdjustLogBo>>getArgument(0).size());
+
+        assertActualImportSubmission("in", AdjustMode.IN.getCode(), false, true);
+    }
+
+    /** 独立清空使用基金专用直通流程并保留三项基金值 */
+    @Test
+    public void standaloneFundClearShouldFinishWithDedicatedFlow() {
+        // 让测试计划中的直接完成流程作为基金专用入口
+        configureDirectBatchFlow();
+        FlowDefinitionBo definition = flowMapper.queryFlowById(125L);
+        definition.setFlowKey("fund:no-approval");
+        when(flowMapper.queryActiveFlowByKey("fund:no-approval")).thenReturn(definition);
+        State active = new State();
+        active.setObjectCode(fund.getFundCode());
+        active.setPoolId(10L);
+        active.setStateType("current");
+        when(mapper.queryExcelStateList(anyList(), any(), any())).thenReturn(Collections.singletonList(active));
+
+        AssetExcelClearReq req = new AssetExcelClearReq();
+        req.setCurrentUserId("1");
+        req.setCurrentUserName("管理员");
+        req.setPoolIds(Collections.singletonList(10L));
+        req.setClearFundScore(new BigDecimal("7.5"));
+        req.setClearFundInvestmentType("stock");
+        req.setClearNeedRiskLeaderApproval(0);
+        List<Long> ids = service.clearExcelPools(req, Collections.singletonMap(fund.getFundCode(), Collections.singleton(10L)),
+                Collections.singleton(10L));
+
+        assertThat(ids).hasSize(1);
+        assertThat(savedExcelLogs).singleElement().satisfies(log -> {
+            assertThat(log.getAdjustType()).isEqualTo("清空目标池");
+            assertThat(log.getAuditStatus()).isEqualTo("20");
+            assertThat(log.getFlowKey()).isEqualTo("fund:no-approval");
+            assertThat(log.getFundScore()).isEqualByComparingTo("7.5");
+            assertThat(log.getFundInvestmentType()).isEqualTo("stock");
+            assertThat(log.getNeedRiskLeaderApproval()).isZero();
+        });
+        verify(mapper).deleteExcelPoolStatusList(anyList());
+    }
+
+    /** 普通基金调库入口不得把申请标为 Excel 来源 */
+    @Test
+    public void ordinarySubmitShouldRejectExcelAdjustType() {
+        FundPoolAdjustSubmitReq req = buildSubmitRequest(10L, "manual");
+        req.setAdjustType("Excel导入");
+
+        assertThatThrownBy(() -> service.addAdjustLog(req))
+                .isInstanceOf(BizException.class).hasMessageContaining("只能由 Excel 导入发起");
+        verify(mapper, never()).addAdjustLog(any());
+    }
+
+    /** 正式基金退市和市场不匹配均保留为提示，提交和终审沿用同一口径 */
+    @Test
+    public void excelShouldKeepFormalFundBusinessRestrictionsAsWarnings() {
+        fund.setSecurityStatus("D");
+        fund.setMarketCode("HKEX");
+        FundAdjustCheckDto.CheckResultItem result = service
+                .checkExcelImportAdjust(buildCheckRequest(10L, AdjustMode.IN.getCode()), "1").getItems().get(0);
+        assertThat(result.isCanAdjust()).isTrue();
+        assertThat(result.getFailReasons()).isEmpty();
+        assertThat(result.getWarnings()).contains("已终止或退市基金不能发起调库", "基金市场不在投资池允许范围内");
+        assertThat(result.getFlowOptions()).isNotEmpty();
+
+        FundPoolAdjustSubmitReq req = buildSubmitRequest(10L, "excel-warning");
+        req.setAdjustType("Excel导入");
+        service.addExcelImportAdjustLogList(Collections.singletonList(req));
+        assertThat(savedExcelLogs).hasSize(1);
+        service.recheckBeforeFinalApproval(savedExcelLogs);
+
+        when(mapper.queryFundHasPendingProcess(anyString(), eq(10L), anyString())).thenReturn(true);
+        assertThatThrownBy(() -> service.recheckBeforeFinalApproval(savedExcelLogs))
+                .isInstanceOf(BizException.class).hasMessageContaining("待处理流程");
+    }
+
+    /** 基金弹性限制仍可调整，配套项沿用默认流程并只写入已选投资池 */
+    @Test
+    public void importShouldSubmitOnlySelectedFundCompanionWithWarning() throws Exception {
+        PoolRelationBo link = new PoolRelationBo();
+        link.setPoolId(10L);
+        link.setRelationPoolId(20L);
+        link.setRelationType("in_linked");
+        PoolRelationBo softRestriction = new PoolRelationBo();
+        softRestriction.setPoolId(20L);
+        softRestriction.setRelationPoolId(30L);
+        softRestriction.setRelationType("in_soft_restrict");
+        when(mapper.queryAllPoolRelationList()).thenReturn(Arrays.asList(link, softRestriction));
+        State active = new State();
+        active.setObjectCode("FUND001.SH");
+        active.setPoolId(30L);
+        active.setStateType("current");
+        when(mapper.queryExcelStateList(anyList(), any(), any())).thenReturn(Collections.singletonList(active));
+
+        assertActualImportSubmission("in", AdjustMode.IN.getCode(), true, false);
     }
 
     /**
@@ -170,8 +297,11 @@ public class FundPoolAdjustExcelSubmitServiceTest {
      *
      * @param direction 导入 API 使用的 in 或 out 方向
      * @param internalMode 预期写入基金日志的内部调整方向编码
+     * @param companionOnly 是否仅提交带提示的配套项
+     * @param directBatch 是否验证默认选择的批量流程直通
      */
-    private void assertActualImportSubmission(String direction, String internalMode) throws Exception {
+    private void assertActualImportSubmission(String direction, String internalMode, boolean companionOnly,
+            boolean directBatch) throws Exception {
         FundPoolExcelImportMapper importMapper = mock(FundPoolExcelImportMapper.class);
         AtomicReference<SysImpTmpBo> batch = new AtomicReference<>();
         List<SysImpTmpDetlBo> rows = new ArrayList<>();
@@ -191,8 +321,12 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         when(importMapper.queryBatchIdForUpdate(anyString())).thenReturn(1L);
         when(importMapper.queryBatchItemList(anyString())).thenReturn(rows);
         when(importMapper.queryItemPage(anyString(), any(), any())).thenReturn(rows);
-        when(importMapper.queryEnabledLeafPoolList("基金库", "第一基金池"))
-                .thenReturn(Collections.singletonList(firstPool));
+        PoolMatch match = new PoolMatch();
+        match.setParentPoolName("基金库");
+        match.setChildPoolName("第一基金池");
+        match.setPoolId(firstPool.getId());
+        match.setPoolType(firstPool.getPoolType());
+        when(importMapper.queryExcelPoolMatchList(anyList())).thenReturn(Collections.singletonList(match));
         FundPoolExcelImportService importService = new FundPoolExcelImportService();
         ReflectionTestUtils.setField(importService, "fundPoolExcelImportMapper", importMapper);
         ReflectionTestUtils.setField(importService, "fundPoolAdjustService", service);
@@ -201,6 +335,7 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         ReflectionTestUtils.setField(importService, "sysAttachmentService", new SysAttachmentService());
         FundPoolExcelImportReq req = new FundPoolExcelImportReq();
         req.setDirection(direction);
+        req.setAllowLinkMutex(companionOnly);
         req.setCurrentUserId("1");
         req.setCurrentUserName("测试用户");
         try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
@@ -219,17 +354,60 @@ public class FundPoolAdjustExcelSubmitServiceTest {
                     "application/octet-stream", output.toByteArray()), null);
         }
         FundPoolExcelImportDto checked = importService.checkImport(req);
-        assertThat(checked.getCheckItems()).hasSize(1);
+        assertThat(checked.getCheckItems()).hasSize(companionOnly ? 2 : 1);
         assertThat(checked.getCheckItems().get(0).getFailReasons()).isEmpty();
         assertThat(checked.getCheckItems().get(0).getAdjustDirection()).isEqualTo(direction);
+        if (directBatch) {
+            FundPoolExcelImportCheckItemDto source = checked.getCheckItems().get(0);
+            assertThat(source.getSelectedFlowType()).isEqualTo("batchInbound");
+            assertThat(source.getFlowOptions()).extracting(option -> option.getFlowType())
+                    .containsExactly("batchInbound", "normalInbound");
+            assertThat(source.getFlowOptions().get(0).getFlowName()).isEqualTo("基金批量入库流程");
+        }
+        if (companionOnly) {
+            List<FundPoolExcelImportCheckItemDto> checks = checked.getCheckItems();
+            checks.get(0).setCheckResultId("11");
+            FundPoolExcelImportCheckItemDto companion = checks.get(1);
+            assertThat(companion.isCanAdjust()).isTrue();
+            assertThat(companion.getWarnings()).hasSize(1);
+            assertThat(companion.getWarnings().get(0)).contains("弹性限制池");
+            companion.setCheckResultId("12");
+            batch.get().setResultJson("{\"checkVersion\":\"20261203210000000\",\"checkPassCount\":2}");
+            ExcelImportCheckSnapshotService snapshots = mock(ExcelImportCheckSnapshotService.class);
+            when(snapshots.queryFundSnapshot(any(), any())).thenReturn(checks);
+            when(snapshots.queryAssetSourceItems(anyString(), any())).thenReturn(Collections.singletonMap(rows.get(0).getId(), rows.get(0)));
+            when(snapshots.resolveFundSelection(anyList(), any())).thenCallRealMethod();
+            ReflectionTestUtils.setField(importService, "excelImportCheckSnapshotService", snapshots);
+            req.setCheckVersion("20261203210000000");
+            req.setSelectAllResults(false);
+            req.setSelectionResultIds(Collections.singletonList("12"));
+        }
         FundPoolExcelImportDto submitted = importService.submitImport(req);
         assertThat(submitted.getSaveRslt()).isEqualTo("1");
-        ArgumentCaptor<FundAdjustLogBo> log = ArgumentCaptor.forClass(FundAdjustLogBo.class);
-        verify(mapper).addAdjustLog(log.capture());
-        assertThat(log.getValue().getAdjustMode()).isEqualTo(internalMode);
-        assertThat(log.getValue().getAuditStatus()).isEqualTo("00");
-        assertThat(log.getValue().getFundScore()).isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(log.getValue().getNeedRiskLeaderApproval()).isZero();
+        verify(mapper).addExcelAdjustLogList(anyList());
+        assertThat(savedExcelLogs).hasSize(1);
+        FundAdjustLogBo log = savedExcelLogs.get(0);
+        if (companionOnly) {
+            assertThat(log.getTargetPoolId()).isEqualTo(20L);
+            assertThat(log.getAdjustType()).isEqualTo("Excel导入");
+            assertThat(log.getFlowId()).isEqualTo(100L);
+            verify(mapper).addExcelAdjustStepList(argThat(steps -> !steps.isEmpty()
+                    && steps.stream().allMatch(step -> log.getId().equals(step.getAdjustLogId()))));
+        }
+        assertThat(log.getAdjustMode()).isEqualTo(internalMode);
+        assertThat(log.getAuditStatus()).isEqualTo(directBatch ? "20" : "00");
+        if (directBatch) {
+            assertThat(log.getFlowType()).isEqualTo("batchInbound");
+            verify(mapper).addExcelPoolStatusList(Collections.singletonList(log));
+            verify(mapper).addExcelAdjustStepList(argThat(steps -> steps.size() == 3
+                    && "end".equals(steps.get(2).getNodeType())
+                    && steps.stream().allMatch(step -> log.getId().equals(step.getAdjustLogId()))
+                    && steps.stream().noneMatch(step -> "pending".equals(step.getStepStatus()))));
+        } else {
+            verify(mapper, never()).addExcelPoolStatusList(anyList());
+        }
+        assertThat(log.getFundScore()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(log.getNeedRiskLeaderApproval()).isZero();
         verify(mapper, never()).addFundPoolStatus(any());
         verify(mapper, never()).deleteFundPoolStatus(any(), any());
     }
@@ -257,6 +435,7 @@ public class FundPoolAdjustExcelSubmitServiceTest {
     /** any 与 internal 报告限制均在 Excel 主项校验阶段明确阻断。 */
     @Test
     public void excelCheckShouldRejectAnyAndInternalReports() {
+        firstPool.setBatchInFlowId(100L);
         for (String restriction : Arrays.asList("any", "internal")) {
             firstPool.setInReportRestriction(restriction);
             // 构造无报告附件的调入校验请求
@@ -327,21 +506,20 @@ public class FundPoolAdjustExcelSubmitServiceTest {
 
         List<FundAdjustSubmitDto> results = service.addExcelImportAdjustLogList(Arrays.asList(first, second));
 
-        ArgumentCaptor<FundAdjustLogBo> logs = ArgumentCaptor.forClass(FundAdjustLogBo.class);
-        verify(mapper, times(2)).addAdjustLog(logs.capture());
-        assertThat(logs.getAllValues()).extracting(FundAdjustLogBo::getFundScore)
+        verify(mapper).addExcelAdjustLogList(anyList());
+        assertThat(savedExcelLogs).extracting(FundAdjustLogBo::getFundScore)
                 .containsExactly(new BigDecimal("-12.5"), new BigDecimal("999999.99"));
-        assertThat(logs.getAllValues()).extracting(FundAdjustLogBo::getFundInvestmentType)
+        assertThat(savedExcelLogs).extracting(FundAdjustLogBo::getFundInvestmentType)
                 .containsExactly("stock", "bond_hybrid");
-        assertThat(logs.getAllValues()).extracting(FundAdjustLogBo::getNeedRiskLeaderApproval).containsExactly(0, 1);
-        assertThat(logs.getAllValues()).extracting(FundAdjustLogBo::getAuditStatus).containsOnly("00");
-        assertThat(logs.getAllValues()).extracting(FundAdjustLogBo::getFundName).containsOnly("主档基金全称");
-        assertThat(logs.getAllValues()).extracting(FundAdjustLogBo::getSecurityType).containsOnly("bond_fund");
-        assertThat(logs.getAllValues()).extracting(FundAdjustLogBo::getFlowType).containsOnly("normalInbound");
+        assertThat(savedExcelLogs).extracting(FundAdjustLogBo::getNeedRiskLeaderApproval).containsExactly(0, 1);
+        assertThat(savedExcelLogs).extracting(FundAdjustLogBo::getAuditStatus).containsOnly("00");
+        assertThat(savedExcelLogs).extracting(FundAdjustLogBo::getFundName).containsOnly("主档基金全称");
+        assertThat(savedExcelLogs).extracting(FundAdjustLogBo::getSecurityType).containsOnly("bond_fund");
+        assertThat(savedExcelLogs).extracting(FundAdjustLogBo::getFlowType).containsOnly("normalInbound");
         assertThat(results).hasSize(2);
         assertThat(results.get(0).getAdjustBatchNos().get(0)).startsWith("FUND-")
                 .isNotEqualTo(results.get(1).getAdjustBatchNos().get(0));
-        verify(mapper, times(4)).addAdjustStep(any());
+        verify(mapper).addExcelAdjustStepList(argThat(items -> items.size() == 4));
         verify(mapper, never()).addFundPoolStatus(any());
         verify(mapper, never()).deleteFundPoolStatus(any(), any());
     }
@@ -357,10 +535,11 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         service.addExcelImportAdjustLogList(Arrays.asList(first, second));
 
         InOrder order = inOrder(mapper);
-        order.verify(mapper).queryRecentDuplicate("FUND001.SH", 10L, AdjustMode.IN.getCode(), "1");
-        order.verify(mapper).queryFundHasPendingProcess("FUND001.SH", 20L, null);
-        order.verify(mapper).queryRecentDuplicate("FUND001.SH", 20L, AdjustMode.IN.getCode(), "1");
-        order.verify(mapper).addAdjustLog(argThat(log -> Long.valueOf(10L).equals(log.getTargetPoolId())));
+        order.verify(mapper).queryExcelStateList(eq(Collections.singletonList("FUND001.SH")), eq("1"), any());
+        order.verify(mapper).addExcelAdjustLogList(argThat(items -> items.size() == 2));
+        order.verify(mapper).addExcelAdjustStepList(anyList());
+        verify(mapper, never()).queryFundHasPendingProcess(any(), any(), any());
+        verify(mapper, never()).queryRecentDuplicate(any(), any(), any(), any());
     }
 
     /** 同组关系项复制三字段并复用主流程，只有主项创建审批步骤。 */
@@ -381,27 +560,80 @@ public class FundPoolAdjustExcelSubmitServiceTest {
 
         FundAdjustSubmitDto result = service.addExcelImportAdjustLogList(Collections.singletonList(req)).get(0);
 
-        ArgumentCaptor<FundAdjustLogBo> logs = ArgumentCaptor.forClass(FundAdjustLogBo.class);
-        verify(mapper, times(2)).addAdjustLog(logs.capture());
-        assertThat(logs.getAllValues()).extracting(FundAdjustLogBo::getFundScore)
+        verify(mapper).addExcelAdjustLogList(anyList());
+        assertThat(savedExcelLogs).extracting(FundAdjustLogBo::getFundScore)
                 .containsOnly(new BigDecimal("7.25"));
-        assertThat(logs.getAllValues()).extracting(FundAdjustLogBo::getFundInvestmentType).containsOnly("money_market");
-        assertThat(logs.getAllValues()).extracting(FundAdjustLogBo::getNeedRiskLeaderApproval).containsOnly(1);
-        assertThat(logs.getAllValues()).extracting(FundAdjustLogBo::getFlowId).containsOnly(100L);
+        assertThat(savedExcelLogs).extracting(FundAdjustLogBo::getFundInvestmentType).containsOnly("money_market");
+        assertThat(savedExcelLogs).extracting(FundAdjustLogBo::getNeedRiskLeaderApproval).containsOnly(1);
+        assertThat(savedExcelLogs).extracting(FundAdjustLogBo::getFlowId).containsOnly(100L);
         assertThat(result.getAdjustBatchNos()).hasSize(1);
-        verify(mapper, times(2)).addAdjustStep(any());
+        verify(mapper).addExcelAdjustStepList(argThat(items -> items.size() == 2));
     }
 
-    /** 批量或快速流程伪造为选择项时仍由一般流程复核拒绝。 */
+    /** 未配置的批量流程不能作为 Excel 选择项 */
     @Test
-    public void excelSubmitShouldRejectBatchFlowSelection() {
+    public void excelSubmitShouldRejectUnconfiguredBatchFlowSelection() {
         // 构造伪造为批量调入流程的主项
         FundPoolAdjustSubmitReq req = buildSubmitRequest(10L, "excel-row-2");
         req.getItems().get(0).setFlowType("batchInbound");
 
         assertThatThrownBy(() -> service.addExcelImportAdjustLogList(Collections.singletonList(req)))
-                .isInstanceOf(BizException.class).hasMessageContaining("只能选择目标投资池配置的一般审批流程");
+                .isInstanceOf(BizException.class).hasMessageContaining("一般或批量审批流程不可用");
         verify(mapper, never()).addAdjustLog(any());
+    }
+
+    /** 仅配置批量调出 Key 时解析真实流程 ID，校验与提交使用同一配置 */
+    @Test
+    public void excelShouldUseKeyOnlyBatchOutboundWhenNormalIsMissing() {
+        firstPool.setOutFlowId(null);
+        firstPool.setOutFlowKey(null);
+        firstPool.setBatchOutFlowKey("fund-normal");
+        firstPool.setBatchOutFlowName("基金批量出库");
+        FlowDefinitionBo definition = flowMapper.queryFlowById(100L);
+        when(flowMapper.queryActiveFlowByKey("fund-normal")).thenReturn(definition);
+        when(mapper.queryFundCurrentPoolIdList("FUND001.SH")).thenReturn(Collections.singletonList(10L));
+        State active = new State();
+        active.setObjectCode("FUND001.SH");
+        active.setPoolId(10L);
+        active.setStateType("current");
+        when(mapper.queryExcelStateList(anyList(), any(), any())).thenReturn(Collections.singletonList(active));
+
+        FundAdjustCheckReq check = buildCheckRequest(10L, AdjustMode.OUT.getCode());
+        FundAdjustCheckDto.CheckResultItem result = service.checkExcelImportAdjust(check, "1").getItems().get(0);
+        assertThat(result.isCanAdjust()).isTrue();
+        assertThat(result.getFlowOptions()).hasSize(1);
+        FundAdjustCheckDto.FlowOption option = result.getFlowOptions().get(0);
+        assertThat(option.getFlowId()).isEqualTo(100L);
+        assertThat(option.getFlowType()).isEqualTo("batchOutbound");
+        assertThat(option.getFlowName()).isEqualTo("基金批量出库");
+        assertThat(option.isRecommended()).isTrue();
+
+        FundPoolAdjustSubmitReq submit = buildSubmitRequest(10L, "excel-batch-out");
+        FundPoolAdjustSubmitReq.AdjustItem primary = submit.getItems().get(0);
+        primary.setAdjustMode(AdjustMode.OUT.getCode());
+        primary.setFlowType(option.getFlowType());
+        primary.setFlowId(option.getFlowId());
+        primary.setFlowKey(option.getFlowKey());
+        service.addExcelImportAdjustLogList(Collections.singletonList(submit));
+        assertThat(savedExcelLogs).extracting(FundAdjustLogBo::getFlowType).containsExactly("batchOutbound");
+        assertThat(savedExcelLogs.get(0).getAuditStatus()).isEqualTo("00");
+        verify(mapper, never()).deleteFundPoolStatus(any(), any());
+    }
+
+    /** 一般流程与批量流程可使用同一流程定义，各自按类型保留 */
+    @Test
+    public void excelShouldRecommendConfiguredBatchAndKeepNormalChoice() {
+        firstPool.setBatchInFlowId(100L);
+        FundAdjustCheckDto.CheckResultItem result = service
+                .checkExcelImportAdjust(buildCheckRequest(10L, AdjustMode.IN.getCode()), "1").getItems().get(0);
+        assertThat(result.getFlowOptions()).extracting(FundAdjustCheckDto.FlowOption::getFlowType)
+                .containsExactly("batchInbound", "normalInbound");
+        assertThat(result.getFlowOptions()).extracting(FundAdjustCheckDto.FlowOption::isRecommended)
+                .containsExactly(true, false);
+
+        FundPoolAdjustSubmitReq submit = buildSubmitRequest(10L, "excel-normal");
+        service.addExcelImportAdjustLogList(Collections.singletonList(submit));
+        assertThat(savedExcelLogs).extracting(FundAdjustLogBo::getFlowType).containsExactly("normalInbound");
     }
 
     /** 后续来源组的报告校验失败时，前面的合格分组也没有写入。 */
@@ -467,13 +699,14 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         verify(mapper, never()).addAdjustLog(any());
     }
 
-    /** 锁查询返回已终止主档时，不能使用普通查询中的旧存续状态写申请。 */
+    /** 锁查询返回已停用的临时占位主档时，阻断使用旧代码的请求 */
     @Test
     public void submitShouldRejectDisabledLockedMasterBeforeAnyWrites() {
         FundInfoBo disabled = new FundInfoBo();
         disabled.setId(1L);
         disabled.setFundCode(fund.getFundCode());
         disabled.setSecurityStatus("D");
+        disabled.setSourceSystem("temporary");
         when(mapper.queryFundListForUpdate(anyList())).thenReturn(Collections.singletonList(disabled));
         // 构造仍持有旧校验结果的单笔和 Excel 请求
         FundPoolAdjustSubmitReq req = buildSubmitRequest(10L, "excel-row-2");
@@ -510,9 +743,9 @@ public class FundPoolAdjustExcelSubmitServiceTest {
 
         InOrder order = inOrder(mapper);
         order.verify(mapper).queryFundListForUpdate(Arrays.asList("FUND001.SH", "FUND002.SH"));
-        order.verify(mapper).queryFundCurrentPoolIdList("FUND002.SH");
-        order.verify(mapper).queryFundCurrentPoolIdList("FUND001.SH");
-        order.verify(mapper).addAdjustLog(argThat(log -> "FUND002.SH".equals(log.getFundCode())));
+        order.verify(mapper).queryExcelStateList(argThat(codes -> codes.size() == 2), eq("1"), any());
+        order.verify(mapper).addExcelAdjustLogList(argThat(items -> "FUND002.SH".equals(items.get(0).getFundCode())));
+        verify(mapper, never()).queryFundCurrentPoolIdList(anyString());
         verify(mapper, times(1)).queryFundListForUpdate(anyList());
     }
 
@@ -663,6 +896,7 @@ public class FundPoolAdjustExcelSubmitServiceTest {
                             current.setId(result.getLong("id"));
                             current.setFundCode(result.getString("fund_code"));
                             current.setSecurityStatus(result.getString("security_status"));
+                            current.setSourceSystem("temporary");
                             return current;
                         }, fund.getFundCode());
             });
@@ -801,17 +1035,23 @@ public class FundPoolAdjustExcelSubmitServiceTest {
             jdbc.execute("CREATE TABLE test_fund_step (log_id BIGINT)");
             AtomicLong logSequence = new AtomicLong();
             doAnswer(invocation -> {
-                FundAdjustLogBo log = invocation.getArgument(0);
-                log.setId(logSequence.incrementAndGet());
-                return jdbc.update("INSERT INTO test_fund_log (id) VALUES (?)", log.getId());
-            }).when(mapper).addAdjustLog(any());
-            doAnswer(invocation -> {
-                FundAdjustStepBo step = invocation.getArgument(0);
-                if (Long.valueOf(2L).equals(step.getAdjustLogId())) {
-                    throw new BizException("模拟后续组步骤写入失败");
+                List<FundAdjustLogBo> logs = invocation.getArgument(0);
+                for (FundAdjustLogBo log : logs) {
+                    log.setId(logSequence.incrementAndGet());
+                    jdbc.update("INSERT INTO test_fund_log (id) VALUES (?)", log.getId());
                 }
-                return jdbc.update("INSERT INTO test_fund_step (log_id) VALUES (?)", step.getAdjustLogId());
-            }).when(mapper).addAdjustStep(any());
+                return logs.size();
+            }).when(mapper).addExcelAdjustLogList(anyList());
+            doAnswer(invocation -> {
+                List<FundAdjustStepBo> steps = invocation.getArgument(0);
+                for (FundAdjustStepBo step : steps) {
+                    if (Long.valueOf(2L).equals(step.getAdjustLogId())) {
+                        throw new BizException("模拟后续组步骤写入失败");
+                    }
+                    jdbc.update("INSERT INTO test_fund_step (log_id) VALUES (?)", step.getAdjustLogId());
+                }
+                return steps.size();
+            }).when(mapper).addExcelAdjustStepList(anyList());
             TransactionInterceptor interceptor = new TransactionInterceptor(
                     new DataSourceTransactionManager(database), new AnnotationTransactionAttributeSource());
             ProxyFactory proxyFactory = new ProxyFactory(service);
@@ -895,6 +1135,45 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         when(flowMapper.queryApprovalConfigListByVersionId(1000L)).thenReturn(Collections.singletonList(config));
     }
 
+    /** 配置发起后直接结束的已发布批量入库流程 */
+    private void configureDirectBatchFlow() {
+        FlowDefinitionBo flow = new FlowDefinitionBo();
+        flow.setId(125L);
+        flow.setFlowKey("fund:batch-inbound");
+        flow.setStatus("active");
+        FlowVersionBo version = new FlowVersionBo();
+        version.setId(1250L);
+        version.setStatus("active");
+        FlowNodeBo start = new FlowNodeBo();
+        start.setId(1251L);
+        start.setNodeType("start");
+        start.setLabel("开始");
+        FlowNodeBo initiator = new FlowNodeBo();
+        initiator.setId(1252L);
+        initiator.setNodeType("approval");
+        initiator.setLabel("发起");
+        FlowNodeBo end = new FlowNodeBo();
+        end.setId(1253L);
+        end.setNodeType("end");
+        end.setLabel("结束");
+        NodeApprovalConfigBo config = new NodeApprovalConfigBo();
+        config.setNodeId(initiator.getId());
+        config.setApprovalStrategy("initiator");
+        FlowEdgeBo begin = new FlowEdgeBo();
+        begin.setFromNodeId(start.getId());
+        begin.setToNodeId(initiator.getId());
+        begin.setRouteAction("auto");
+        FlowEdgeBo finish = new FlowEdgeBo();
+        finish.setFromNodeId(initiator.getId());
+        finish.setToNodeId(end.getId());
+        finish.setRouteAction("submit");
+        when(flowMapper.queryFlowById(125L)).thenReturn(flow);
+        when(flowMapper.queryFlowVersionByFlowIdList(eq(125L), any())).thenReturn(Collections.singletonList(version));
+        when(flowMapper.queryFlowNodeListByVersionId(1250L)).thenReturn(Arrays.asList(start, initiator, end));
+        when(flowMapper.queryFlowEdgeListByVersionId(1250L)).thenReturn(Arrays.asList(begin, finish));
+        when(flowMapper.queryApprovalConfigListByVersionId(1250L)).thenReturn(Collections.singletonList(config));
+    }
+
     /** 配置已发布并包含实际人工审批节点的一般流程快照。 */
     private void configureNormalFlow() {
         FlowDefinitionBo flow = new FlowDefinitionBo();
@@ -912,13 +1191,21 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         approval.setId(1002L);
         approval.setNodeType("approval");
         approval.setLabel("基金审批");
+        FlowNodeBo end = new FlowNodeBo();
+        end.setId(1003L);
+        end.setNodeType("end");
+        end.setLabel("结束");
         FlowEdgeBo edge = new FlowEdgeBo();
         edge.setFromNodeId(1001L);
         edge.setToNodeId(1002L);
+        FlowEdgeBo finish = new FlowEdgeBo();
+        finish.setFromNodeId(1002L);
+        finish.setToNodeId(1003L);
+        finish.setRouteAction("approve");
         when(flowMapper.queryFlowById(100L)).thenReturn(flow);
         when(flowMapper.queryFlowVersionByFlowIdList(eq(100L), any())).thenReturn(Collections.singletonList(version));
-        when(flowMapper.queryFlowNodeListByVersionId(1000L)).thenReturn(Arrays.asList(start, approval));
-        when(flowMapper.queryFlowEdgeListByVersionId(1000L)).thenReturn(Collections.singletonList(edge));
+        when(flowMapper.queryFlowNodeListByVersionId(1000L)).thenReturn(Arrays.asList(start, approval, end));
+        when(flowMapper.queryFlowEdgeListByVersionId(1000L)).thenReturn(Arrays.asList(edge, finish));
     }
 
     /**

@@ -76,7 +76,7 @@
     </select>
 
     <!-- 按股票代码读取未删除的股票基础信息 -->
-    <select id="queryStockByCode" resultType="com.znty.rrs.entity.bo.StockInfoBo">
+    <select id="queryStockByCode" resultType="com.znty.rrs.entity.stockpooladjust.StockInfoDto">
         SELECT fi.*
                , dst.security_type_name
                , (
@@ -105,6 +105,97 @@
           AND fi.is_deleted = 0
         LIMIT 1
     </select>
+
+    <!-- 批量读取 Excel 代码对应的主档 -->
+    <select id="queryExcelMasterList" resultType="com.znty.rrs.entity.stockpooladjust.StockInfoDto">
+        SELECT fi.*
+               , dst.security_type_name
+               , (
+                   SELECT sr.rating_code
+                   FROM rrs_stock_rating sr
+                   WHERE sr.stock_code = fi.stock_code
+                     AND sr.is_deleted = 0
+                   ORDER BY sr.rating_date DESC
+                            , sr.id DESC
+                   LIMIT 1
+                ) latest_rating
+               , (
+                   SELECT sr.rating_code
+                   FROM rrs_stock_rating sr
+                   WHERE sr.stock_code = fi.stock_code
+                     AND sr.is_deleted = 0
+                   ORDER BY sr.rating_date DESC
+                            , sr.id DESC
+                   LIMIT 1 OFFSET 1
+                ) previous_rating
+        FROM rrs_stockinfo fi
+        INNER JOIN dict_security_type dst ON dst.security_type = fi.security_type
+                                        AND dst.category_type = 'stock'
+                                        AND dst.is_deleted = 0
+        WHERE fi.stock_code IN
+        <foreach collection="codes" item="code" open="(" separator="," close=")">
+            #{code}
+        </foreach>
+          AND fi.is_deleted = 0
+        ORDER BY fi.id ASC
+    </select>
+
+    <!-- 批量读取当前在池、待审批及同一用户的近期申请 -->
+    <select id="queryExcelStateList" resultType="com.znty.rrs.entity.excelimport.AssetExcelCheckData$State">
+        SELECT states.object_code
+            , states.pool_id
+            , states.entry_time
+            , states.state_type
+            , states.adjust_mode
+        FROM (
+            <!-- 分别读取各代码有效在池记录，按最新记录的入池时间核对冻结期 -->
+            SELECT stock_code AS object_code
+                , target_pool_id AS pool_id
+                , entry_time
+                , 'current' AS state_type
+                , NULL AS adjust_mode
+                , id AS record_id
+            FROM ip_pool_status_stock
+            WHERE audit_status = '20' AND is_deleted = 0
+              AND stock_code IN
+            <foreach collection="codes" item="code" open="(" separator="," close=")">
+                #{code}
+            </foreach>
+            UNION ALL
+            <!-- 只保留当前有待办的股票和目标池，去掉同一申请的多位审批人造成的重复 -->
+            SELECT DISTINCT al.stock_code AS object_code
+                , al.target_pool_id AS pool_id
+                , NULL AS entry_time
+                , 'pending' AS state_type
+                , NULL AS adjust_mode
+                , NULL AS record_id
+            FROM ip_adjust_log_stock al
+            INNER JOIN ip_adjust_step_stock step ON step.adjust_batch_no = al.adjust_batch_no
+            WHERE al.audit_status IN ('00', '11') AND al.is_deleted = 0 AND step.step_status = 'pending'
+              AND al.stock_code IN
+            <foreach collection="codes" item="code" open="(" separator="," close=")">
+                #{code}
+            </foreach>
+            <if test="recentSince != null">
+                <!-- 仅提交复核时读取当前操作人的近期申请 -->
+                UNION ALL
+                SELECT DISTINCT stock_code AS object_code
+                    , target_pool_id AS pool_id
+                    , NULL AS entry_time
+                    , 'recent' AS state_type
+                    , adjust_mode
+                    , NULL AS record_id
+                FROM ip_adjust_log_stock
+                WHERE is_deleted = 0 AND adjuster_id = #{userId} AND submit_time >= #{recentSince}
+                  AND stock_code IN
+                <foreach collection="codes" item="code" open="(" separator="," close=")">
+                    #{code}
+                </foreach>
+            </if>
+        ) states
+        ORDER BY states.record_id DESC
+    </select>
+
 
     <!-- 按主键顺序锁定股票主档并清除锁前的 SqlSession 缓存，确保锁后复核日志和步骤使用当前状态 -->
     <select id="queryStockListForUpdate" resultType="com.znty.rrs.entity.bo.StockInfoBo" flushCache="true">
@@ -144,7 +235,7 @@
     </select>
 
     <!-- 查询股票调库记录；未指定批次时仅返回未结束流程 -->
-    <select id="queryAdjustLogList" resultType="com.znty.rrs.entity.bo.StockAdjustLogBo">
+    <select id="queryAdjustLogList" resultType="com.znty.rrs.entity.stockpooladjust.StockAdjustLogDto">
         SELECT al.*
                , fd.name AS flowName
         FROM ip_adjust_log_stock al
@@ -324,6 +415,39 @@
           AND is_deleted = 0
     </update>
 
+    <!-- 批量直通调入后，按日志主键新增已生效的股票在池状态 -->
+    <insert id="addExcelPoolStatusList">
+        INSERT INTO ip_pool_status_stock (
+            stock_code, stock_name, stock_short_name, security_type, adjust_type, adjust_mode
+            , adjust_batch_no, adjust_log_id, target_pool_id, target_pool_name, pool_type, flow_id
+            , flow_key, flow_type, audit_status, adjuster_id, adjuster_name, adjust_reason
+            , adjust_advice, submit_time, audit_time, entry_time, is_deleted
+            , crte_time, updt_time
+        ) VALUES
+        <foreach collection="items" item="item" separator=",">
+            (
+                #{item.stockCode}, #{item.stockName}, #{item.stockShortName}, #{item.securityType}, #{item.adjustType}, #{item.adjustMode}
+                , #{item.adjustBatchNo}, #{item.id}, #{item.targetPoolId}, #{item.targetPoolName}, #{item.poolType}, #{item.flowId}
+                , #{item.flowKey}, #{item.flowType}, '20', #{item.adjusterId}, #{item.adjusterName}, #{item.adjustReason}
+                , #{item.adjustAdvice}, #{item.submitTime}, NOW(), NOW(), 0
+                , NOW(), NOW()
+            )
+        </foreach>
+    </insert>
+
+    <!-- 批量直通调出后，结束匹配主档代码及目标池的有效股票在池状态 -->
+    <update id="deleteExcelPoolStatusList">
+        UPDATE ip_pool_status_stock
+        SET is_deleted = 1
+            , updt_time = NOW()
+        WHERE audit_status = '20'
+          AND is_deleted = 0
+          AND (stock_code, target_pool_id) IN
+        <foreach collection="items" item="item" open="(" separator="," close=")">
+            (#{item.stockCode}, #{item.targetPoolId})
+        </foreach>
+    </update>
+
     <!-- 查询股票最近一次进入目标投资池的时间 -->
     <select id="queryStockPoolEntryTime" resultType="java.util.Date">
         SELECT entry_time
@@ -419,6 +543,27 @@
         )
     </insert>
 
+    <!-- 批量写入股票 Excel 申请日志 -->
+    <insert id="addExcelAdjustLogList" useGeneratedKeys="true" keyProperty="items.id">
+        INSERT INTO ip_adjust_log_stock (
+            stock_code, stock_name, stock_short_name, security_type, industry_code, industry_name
+            , latest_rating, previous_rating, adjust_type, adjust_mode, adjust_batch_no, target_pool_id
+            , target_pool_name, pool_type, flow_id, flow_key, flow_type, audit_status
+            , adjuster_id, adjuster_name, adjust_reason, adjust_advice, submit_time
+            , audit_time, is_deleted, crte_time, updt_time
+        ) VALUES
+        <foreach collection="items" item="item" separator=",">
+            (
+                #{item.stockCode}, #{item.stockName}, #{item.stockShortName}, #{item.securityType}, #{item.industryCode}, #{item.industryName}
+                , #{item.latestRating}, #{item.previousRating}, #{item.adjustType}, #{item.adjustMode}, #{item.adjustBatchNo}, #{item.targetPoolId}
+                , #{item.targetPoolName}, #{item.poolType}, #{item.flowId}, #{item.flowKey}, #{item.flowType}, #{item.auditStatus}
+                , #{item.adjusterId}, #{item.adjusterName}, #{item.adjustReason}, #{item.adjustAdvice}, #{item.submitTime}
+                <!-- 直通组写入审批通过时间，待审批组保留空值 -->
+                , CASE WHEN #{item.auditStatus} = '20' THEN NOW() ELSE NULL END, 0, NOW(), NOW()
+            )
+        </foreach>
+    </insert>
+
     <!-- 新增股票调库流程步骤并返回生成的步骤 ID -->
     <insert id="addAdjustStep" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO ip_adjust_step_stock (
@@ -430,6 +575,22 @@
             , #{approvalStrategy}, #{sortOrder}, #{stepStatus}, #{handlerId}, #{handlerName}, #{processAction}
             , #{processComment}, #{startTime}, #{processTime}, NOW(), NOW()
         )
+    </insert>
+
+    <!-- 批量写入股票 Excel 初始审批步骤 -->
+    <insert id="addExcelAdjustStepList">
+        INSERT INTO ip_adjust_step_stock (
+            adjust_log_id, adjust_batch_no, flow_node_id, node_code, node_label, node_type
+            , approval_strategy, sort_order, step_status, handler_id, handler_name, process_action
+            , process_comment, start_time, process_time, crte_time, updt_time
+        ) VALUES
+        <foreach collection="items" item="item" separator=",">
+            (
+                #{item.adjustLogId}, #{item.adjustBatchNo}, #{item.flowNodeId}, #{item.nodeCode}, #{item.nodeLabel}, #{item.nodeType}
+                , #{item.approvalStrategy}, #{item.sortOrder}, #{item.stepStatus}, #{item.handlerId}, #{item.handlerName}, #{item.processAction}
+                , #{item.processComment}, #{item.startTime}, #{item.processTime}, NOW(), NOW()
+            )
+        </foreach>
     </insert>
 
     <!-- 行业选项来自实际未删除的股票主档 -->

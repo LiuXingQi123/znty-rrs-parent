@@ -7,7 +7,7 @@ import java.util.Date;
 import lombok.Data;
 
 /**
- * 股票基础信息及实时最新两次评级
+ * 股票基础信息业务对象，对应 rrs_stockinfo
  */
 @Data
 public class StockInfoBo {
@@ -33,9 +33,6 @@ public class StockInfoBo {
     /** 股票类型编码 */
     private String securityType;
 
-    /** 股票类型名称 */
-    private String securityTypeName;
-
     /**
      * 股票状态
      *
@@ -54,11 +51,11 @@ public class StockInfoBo {
     private String currencyCode;
 
     /** 上市日期 */
-    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date listDate;
 
     /** 退市日期 */
-    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date delistDate;
 
     /** 昨收价格 */
@@ -96,7 +93,7 @@ public class StockInfoBo {
     private BigDecimal aShareMarketValue;
 
     /** 数据日期 */
-    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date dataDate;
 
     /** 数据来源 */
@@ -115,18 +112,4 @@ public class StockInfoBo {
     /** 更新时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date updtTime;
-
-    /** 最新评级 */
-    private String latestRating;
-
-    /** 上次评级 */
-    private String previousRating;
-
-    /** 最新评级时间 */
-    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
-    private Date latestRatingDate;
-
-    /** 上次评级时间 */
-    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
-    private Date previousRatingDate;
 }

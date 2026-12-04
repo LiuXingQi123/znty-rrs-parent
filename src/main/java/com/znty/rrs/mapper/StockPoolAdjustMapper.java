@@ -1,11 +1,13 @@
 package com.znty.rrs.mapper;
 
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData.State;
 import com.znty.rrs.entity.bo.StockAdjustLogBo;
 import com.znty.rrs.entity.bo.StockAdjustStepBo;
 import com.znty.rrs.entity.bo.StockInfoBo;
 import com.znty.rrs.entity.bo.PoolRelationBo;
 import com.znty.rrs.entity.common.SecurityTypeOptionDto;
 import com.znty.rrs.entity.stockpooladjusthistory.StockIndustryOptionDto;
+import com.znty.rrs.entity.stockpooladjust.StockAdjustLogDto;
 import com.znty.rrs.entity.stockpooladjust.StockInfoDto;
 import com.znty.rrs.entity.stockpooladjust.StockPoolAdjustReq;
 import com.znty.rrs.entity.stockpooladjust.StockPoolDto;
@@ -48,7 +50,27 @@ public interface StockPoolAdjustMapper {
      * @param stockCode 股票代码
      * @return 股票基础信息，不存在时返回 null
      */
-    StockInfoBo queryStockByCode(@Param("stockCode") String stockCode);
+    StockInfoDto queryStockByCode(@Param("stockCode") String stockCode);
+
+    /**
+     * 按一批代码查询当前股票主档
+     *
+     * @param codes 待匹配的代码
+     * @return 已匹配的主档列表
+     */
+    List<StockInfoDto> queryExcelMasterList(@Param("codes") List<String> codes);
+
+    /**
+     * 批量查询股票的在池、在途及本次提交需要复核的近期申请
+     *
+     * @param codes 本批主档代码
+     * @param userId 提交人 ID，校验时为空
+     * @param recentSince 近期申请的起始时间，校验时为空
+     * @return 本批代码关联的池状态及申请
+     */
+    List<State> queryExcelStateList(@Param("codes") List<String> codes,
+                                    @Param("userId") String userId, @Param("recentSince") Date recentSince);
+
 
     /**
      * 按主键顺序锁定股票主档并读取最新状态，供调库及临时代码变更共用
@@ -82,7 +104,7 @@ public interface StockPoolAdjustMapper {
      * @param req 调库批次号或调库记录 ID
      * @return 股票调库记录列表
      */
-    List<StockAdjustLogBo> queryAdjustLogList(StockPoolAdjustReq req);
+    List<StockAdjustLogDto> queryAdjustLogList(StockPoolAdjustReq req);
 
     /**
      * 查询指定批次或调库记录的股票审批步骤
@@ -214,6 +236,22 @@ public interface StockPoolAdjustMapper {
     int deleteStockPoolStatus(@Param("stockCode") String stockCode, @Param("targetPoolId") Long targetPoolId);
 
     /**
+     * 批量新增已经直通的股票在池状态
+     *
+     * @param items 已获批且具有日志 ID 的调入记录
+     * @return 实际写入的池状态条数
+     */
+    int addExcelPoolStatusList(@Param("items") List<StockAdjustLogBo> items);
+
+    /**
+     * 批量结束已直通调出的股票在池状态
+     *
+     * @param items 已获批的调出记录，按主档代码和目标池匹配
+     * @return 实际结束的池状态条数
+     */
+    int deleteExcelPoolStatusList(@Param("items") List<StockAdjustLogBo> items);
+
+    /**
      * 查询股票在指定池的入池时间
      *
      * @param stockCode 股票代码
@@ -289,6 +327,23 @@ public interface StockPoolAdjustMapper {
      * @return 新增记录数
      */
     int addAdjustLog(StockAdjustLogBo log);
+
+    /**
+     * 批量写入股票 Excel 调库日志并回填主键
+     *
+     * @param items 待写入的调库日志
+     * @return 写入的日志条数
+     */
+    int addExcelAdjustLogList(@Param("items") List<StockAdjustLogBo> items);
+
+    /**
+     * 批量写入股票 Excel 调库的初始审批步骤
+     *
+     * @param items 待写入的审批步骤
+     * @return 写入的步骤条数
+     */
+    int addExcelAdjustStepList(@Param("items") List<StockAdjustStepBo> items);
+
 
     /**
      * 新增股票调库步骤

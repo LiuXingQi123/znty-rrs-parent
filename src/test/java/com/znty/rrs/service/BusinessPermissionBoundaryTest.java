@@ -21,7 +21,7 @@ import com.znty.rrs.mapper.GradeRuleAlertMapper;
 import com.znty.rrs.mapper.SysAttachmentMapper;
 import com.znty.rrs.mapper.SecurityPoolAdjustMapper;
 import com.znty.rrs.mapper.FundPoolAdjustMapper;
-import com.znty.rrs.entity.bo.FundAdjustLogBo;
+import com.znty.rrs.entity.fundpooladjust.FundAdjustLogDto;
 import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.Collections;
@@ -98,7 +98,7 @@ public class BusinessPermissionBoundaryTest {
         FundPoolAdjustMapper logs = mock(FundPoolAdjustMapper.class);
         FundPoolAdjustService service = new FundPoolAdjustService();
         ReflectionTestUtils.setField(service, "fundPoolAdjustMapper", logs);
-        FundAdjustLogBo log = new FundAdjustLogBo();
+        FundAdjustLogDto log = new FundAdjustLogDto();
         log.setId(1L);
         log.setAdjusterId("9");
         FundPoolAdjustReq req = new FundPoolAdjustReq();

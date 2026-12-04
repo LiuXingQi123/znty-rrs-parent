@@ -3,6 +3,7 @@ package com.znty.rrs.controller;
 import com.znty.rrs.common.ApiResponse;
 import com.znty.rrs.common.PageResult;
 import com.znty.rrs.entity.common.SecurityTypeOptionDto;
+import com.znty.rrs.entity.fundpooladjust.FundAdjustLogDto;
 import com.znty.rrs.entity.fundpooladjust.FundAdjustCheckDto;
 import com.znty.rrs.entity.fundpooladjust.FundAdjustCheckReq;
 import com.znty.rrs.entity.fundpooladjust.FundAdjustSubmitDto;
@@ -11,7 +12,6 @@ import com.znty.rrs.entity.fundpooladjust.FundPoolAdjustReq;
 import com.znty.rrs.entity.fundpooladjust.FundPoolAdjustSubmitReq;
 import com.znty.rrs.entity.fundpooladjust.FundPoolDto;
 import com.znty.rrs.entity.fundpooladjust.FundPoolStatusDto;
-import com.znty.rrs.entity.bo.FundAdjustLogBo;
 import com.znty.rrs.entity.bo.FundAdjustStepBo;
 import com.znty.rrs.service.FundPoolAdjustService;
 import java.util.Arrays;
@@ -99,7 +99,7 @@ public class FundPoolAdjustController {
      * @return 基金调库记录列表
      */
     @PostMapping("/queryAdjustLogList")
-    public ApiResponse<List<FundAdjustLogBo>> queryAdjustLogList(@RequestBody FundPoolAdjustReq req) {
+    public ApiResponse<List<FundAdjustLogDto>> queryAdjustLogList(@RequestBody FundPoolAdjustReq req) {
         return ApiResponse.success(fundPoolAdjustService.queryAdjustLogList(req));
     }
 

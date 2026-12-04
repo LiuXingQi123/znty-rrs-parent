@@ -26,9 +26,6 @@ public class FundInfoBo {
     /** 基金产品类型编码 */
     private String securityType;
 
-    /** 基金产品类型名称 */
-    private String securityTypeName;
-
     /** 基金状态 */
     private String securityStatus;
 
@@ -39,15 +36,15 @@ public class FundInfoBo {
     private String currencyCode;
 
     /** 成立日期 */
-    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date establishmentDate;
 
     /** 上市日期 */
-    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date listDate;
 
     /** 退市日期 */
-    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date delistDate;
 
     /** 基金管理公司代码 */
@@ -86,12 +83,40 @@ public class FundInfoBo {
     /** 发行规模（亿元） */
     private BigDecimal issueScale;
 
+    /** 发行期限，保存来源展示值，如：不定期 / 3年 */
+    private String issueTerm;
+
+    /** 日万份收益 */
+    private BigDecimal dailyTenThousandIncome;
+
+    /** 7日年化收益率(%)，按百分数保存，如：1.25 表示 1.25% */
+    private BigDecimal sevenDayAnnualizedYield;
+
     /** 最新规模（亿元） */
     private BigDecimal latestScale;
 
+    /** 昨收盘价，币种见 currency_code */
+    private BigDecimal previousClosePrice;
+
+    /** 折溢价率(%)，正数为溢价 / 负数为折价 */
+    private BigDecimal premiumDiscountRate;
+
     /** 数据日期 */
-    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date dataDate;
+
+    /** 主档来源系统 */
+    private String sourceSystem;
+
+    /** 备注 */
+    private String memo;
+
+    /** 逻辑删除标志：0=正常 / 1=已删除 */
+    private Integer isDeleted;
+
+    /** 创建时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private Date crteTime;
 
     /** 记录更新时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")

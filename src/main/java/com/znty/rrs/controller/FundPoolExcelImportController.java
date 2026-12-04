@@ -3,10 +3,14 @@ package com.znty.rrs.controller;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.znty.rrs.common.ApiResponse;
 import com.znty.rrs.common.PageResult;
+import com.znty.rrs.entity.excelimport.AssetClearPoolDto;
+import com.znty.rrs.entity.excelimport.AssetExcelClearReq;
 import com.znty.rrs.entity.fundpoolexcelimport.FundPoolExcelImportDto;
 import com.znty.rrs.entity.fundpoolexcelimport.FundPoolExcelImportItemDto;
 import com.znty.rrs.entity.fundpoolexcelimport.FundPoolExcelImportReq;
+import com.znty.rrs.service.AssetExcelClearService;
 import com.znty.rrs.service.FundPoolExcelImportService;
+import java.util.List;
 import javax.annotation.Resource;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,6 +27,10 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("/api/v1/fundPoolExcelImport")
 public class FundPoolExcelImportController {
+
+    /** 独立清空目标池业务组件 */
+    @Resource
+    private AssetExcelClearService assetExcelClearService;
 
     /** 基金池 Excel 导入业务组件 */
     @Resource
@@ -108,5 +116,27 @@ public class FundPoolExcelImportController {
     @PostMapping("/cancelImport")
     public ApiResponse<FundPoolExcelImportDto> cancelImport(@RequestBody FundPoolExcelImportReq req) {
         return ApiResponse.success(fundPoolExcelImportService.cancelImport(req));
+    }
+
+    /**
+     * 查询可独立清空的基金池及当前成员数
+     *
+     * @param req 当前操作人
+     * @return 可清空的目标池
+     */
+    @PostMapping("/queryClearPoolList")
+    public ApiResponse<List<AssetClearPoolDto>> queryClearPoolList(@RequestBody AssetExcelClearReq req) {
+        return ApiResponse.success(assetExcelClearService.queryClearPoolList(req, "fund"));
+    }
+
+    /**
+     * 通过专用直通流程清空所选基金池
+     *
+     * @param req 所选池和清空参数
+     * @return 已生效的调库日志 ID
+     */
+    @PostMapping("/clearPools")
+    public ApiResponse<List<Long>> clearPools(@RequestBody AssetExcelClearReq req) {
+        return ApiResponse.success(assetExcelClearService.clearPools(req, "fund"));
     }
 }

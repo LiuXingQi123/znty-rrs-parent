@@ -1,5 +1,6 @@
 package com.znty.rrs.entity.bo;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.util.Date;
 import lombok.Data;
 
@@ -36,6 +37,18 @@ public class StockPoolStatusBo {
     /** 冻结的上次评级 */
     private String previousRating;
 
+    /** 调整类型：手工调整=人工选择 / 联动调整=关联池联动 / 互斥调整=互斥池调整 / 关联调整=关联池调整 / 自动调整=系统触发 / Excel导入=文件导入 / 手动批量调整=人工批量发起 */
+    private String adjustType;
+
+    /** 调整模式：调入=进入目标池 / 调出=退出目标池 */
+    private String adjustMode;
+
+    /** 调库批次号 */
+    private String adjustBatchNo;
+
+    /** 来源调整记录 ID */
+    private Long adjustLogId;
+
     /** 目标池 ID */
     private Long targetPoolId;
 
@@ -45,20 +58,14 @@ public class StockPoolStatusBo {
     /** 投资池类型 */
     private String poolType;
 
-    /** 入池时间 */
-    private Date entryTime;
+    /** 流程定义 ID 快照 */
+    private Long flowId;
 
-    /** 删除标记 */
-    private Integer isDeleted;
+    /** 流程 Key 快照 */
+    private String flowKey;
 
-    /** 创建时间 */
-    private Date crteTime;
-
-    /** 更新时间 */
-    private Date updtTime;
-
-    /** 来源调整记录 ID */
-    private Long adjustLogId;
+    /** 流程类型快照：normalInbound=一般调入 / normalOutbound=一般调出 / fastInbound=快速调入 / fastOutbound=快速调出 */
+    private String flowType;
 
     /** 审核状态，仅终审通过写入 */
     private String auditStatus;
@@ -69,9 +76,32 @@ public class StockPoolStatusBo {
     /** 调整人名称 */
     private String adjusterName;
 
-    /** 调库批次号 */
-    private String adjustBatchNo;
+    /** 调整原因 */
+    private String adjustReason;
+
+    /** 调整意见 */
+    private String adjustAdvice;
+
+    /** 提交时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private Date submitTime;
 
     /** 审核完成时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date auditTime;
+
+    /** 入池时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private Date entryTime;
+
+    /** 删除标记 */
+    private Integer isDeleted;
+
+    /** 创建时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private Date crteTime;
+
+    /** 更新时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private Date updtTime;
 }

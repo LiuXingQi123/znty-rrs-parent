@@ -3,6 +3,7 @@ package com.znty.rrs.controller;
 import com.znty.rrs.common.ApiResponse;
 import com.znty.rrs.common.PageResult;
 import com.znty.rrs.entity.common.SecurityTypeOptionDto;
+import com.znty.rrs.entity.stockpooladjust.StockAdjustLogDto;
 import com.znty.rrs.entity.stockpooladjust.StockAdjustCheckDto;
 import com.znty.rrs.entity.stockpooladjust.StockAdjustCheckReq;
 import com.znty.rrs.entity.stockpooladjust.StockAdjustSubmitDto;
@@ -12,7 +13,6 @@ import com.znty.rrs.entity.stockpooladjust.StockPoolAdjustReq;
 import com.znty.rrs.entity.stockpooladjust.StockPoolAdjustSubmitReq;
 import com.znty.rrs.entity.stockpooladjust.StockPoolDto;
 import com.znty.rrs.entity.stockpooladjust.StockPoolStatusDto;
-import com.znty.rrs.entity.bo.StockAdjustLogBo;
 import com.znty.rrs.entity.bo.StockAdjustStepBo;
 import com.znty.rrs.service.StockPoolAdjustService;
 import java.util.Arrays;
@@ -111,7 +111,7 @@ public class StockPoolAdjustController {
      * @return 股票调库记录列表
      */
     @PostMapping("/queryAdjustLogList")
-    public ApiResponse<List<StockAdjustLogBo>> queryAdjustLogList(@RequestBody StockPoolAdjustReq req) {
+    public ApiResponse<List<StockAdjustLogDto>> queryAdjustLogList(@RequestBody StockPoolAdjustReq req) {
         return ApiResponse.success(stockPoolAdjustService.queryAdjustLogList(req));
     }
 

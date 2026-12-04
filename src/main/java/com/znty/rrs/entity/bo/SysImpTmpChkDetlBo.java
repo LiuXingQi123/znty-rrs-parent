@@ -1,5 +1,7 @@
 package com.znty.rrs.entity.bo;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+import java.util.Date;
 import lombok.Data;
 
 /**
@@ -65,4 +67,12 @@ public class SysImpTmpChkDetlBo {
 
     /** 备注 */
     private String memo;
+
+    /** 创建时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private Date crteTime;
+
+    /** 修改时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private Date updtTime;
 }

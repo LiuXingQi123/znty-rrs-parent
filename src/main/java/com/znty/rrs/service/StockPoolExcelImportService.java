@@ -8,11 +8,14 @@ import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 import com.znty.rrs.common.PageResult;
 import com.znty.rrs.common.enums.AdjustMode;
+import com.znty.rrs.common.util.AssetExcelAdjustRules;
 import com.znty.rrs.common.util.ExcelImportHelper;
-import com.znty.rrs.entity.bo.StockInfoBo;
-import com.znty.rrs.entity.bo.InvestmentPoolBo;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMatch;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMember;
 import com.znty.rrs.entity.bo.SysImpTmpBo;
 import com.znty.rrs.entity.bo.SysImpTmpDetlBo;
+import com.znty.rrs.entity.stockpooladjust.StockInfoDto;
 import com.znty.rrs.entity.stockpooladjust.StockAdjustCheckDto;
 import com.znty.rrs.entity.stockpooladjust.StockAdjustCheckReq;
 import com.znty.rrs.entity.stockpooladjust.StockAdjustSubmitDto;
@@ -34,7 +37,9 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -101,9 +106,10 @@ public class StockPoolExcelImportService {
      * 上传固定四列模板并保存原始文本，上传后导入参数锁定
      *
      * 执行顺序：
-     * 1. 校验上传方向、用户及清空选项
-     * 2. 固定导入业务选项，不接受校验或提交时覆盖
-     * 3. 返回批次及首屏原始明细
+     * 1. 核对方向、操作人和清空选项，再解析模板
+     * 2. 保存本批固定选项和通用说明
+     * 3. 分批按代码读取股票主档，用主档名称回填可识别的导入行
+     * 4. 保存批次和导入明细，再返回首屏
      *
      * @param req 上传方向、清空参数及当前操作人
      * @param file 四列股票导入 Excel 文件
@@ -144,6 +150,10 @@ public class StockPoolExcelImportService {
         batch.setIsDeleted(0);
         batch.setCrteTime(now);
         batch.setUpdtTime(now);
+        // 3. 分批读取主档名称，避免逐行查询
+        Map<String, StockInfoDto> masters = AssetExcelCheckData.queryMasters(
+                rows.stream().map(row -> row.get("股票代码")).collect(Collectors.toList()),
+                stockPoolAdjustMapper::queryExcelMasterList, StockInfoDto::getStockCode);
         List<SysImpTmpDetlBo> items = new ArrayList<>();
         for (Map<String, String> row : rows) {
             SysImpTmpDetlBo item = new SysImpTmpDetlBo();
@@ -154,8 +164,7 @@ public class StockPoolExcelImportService {
             item.setFld002(row.get("股票名称"));
             item.setFld003(row.get("父池名称"));
             item.setFld004(row.get("子池名称"));
-            StockInfoBo stock = item.getFld001().isEmpty() ? null
-                    : stockPoolAdjustMapper.queryStockByCode(item.getFld001());
+            StockInfoDto stock = masters.get(item.getFld001());
             if (stock != null) {
                 item.setFld002(stock.getStockName());
             }
@@ -173,6 +182,18 @@ public class StockPoolExcelImportService {
             item.setUpdtTime(now);
             items.add(item);
         }
+        // 上传预览先标出按原始名称可识别的重复行
+        Map<Integer, Integer> duplicateRows = AssetExcelCheckData.findDuplicateRows(items, row ->
+                row.getFld003().isEmpty() || row.getFld004().isEmpty() ? null
+                        : Arrays.asList(row.getFld003().toLowerCase(Locale.ROOT), row.getFld004().toLowerCase(Locale.ROOT)));
+        for (SysImpTmpDetlBo row : items) {
+            Integer firstRow = duplicateRows.get(row.getRowNo());
+            if (firstRow != null) {
+                row.setChkRslt("2");
+                row.setChkDscr("与 Excel 第 " + firstRow + " 行的股票代码和目标池重复");
+            }
+        }
+        batch.setFailCount(duplicateRows.size());
         stockPoolExcelImportMapper.addBatch(batch);
         for (int index = 0; index < items.size(); index += DETAIL_BATCH_SIZE) {
             int end = Math.min(index + DETAIL_BATCH_SIZE, items.size());
@@ -180,7 +201,7 @@ public class StockPoolExcelImportService {
         }
         req.setImpId(impId);
         req.setPageIndex(1);
-        // 3. 返回批次及首屏原始明细
+        // 4. 返回已保存的批次及首屏原始明细
         return queryTask(req);
     }
 
@@ -216,7 +237,7 @@ public class StockPoolExcelImportService {
     @Transactional(readOnly = true)
     public PageResult<ObjectNode> queryCheckPage(StockPoolExcelImportReq req) {
         // 确认批次归属后查询指定版本的结果
-        return excelImportCheckSnapshotService.queryCheckPage(requireBatch(req, false), req, false);
+        return excelImportCheckSnapshotService.queryAssetCheckPage(requireBatch(req, false), req);
     }
 
     /**
@@ -264,13 +285,15 @@ public class StockPoolExcelImportService {
      * 校验原始行、清空差集及跨来源组冲突
      *
      * 执行顺序：
-     * 1. 锁定批次，禁止与提交和取消交叉执行
-     * 2. 已提交批次不能重校验
-     * 3. 用户身份用于实时权限复核
-     * 4. 解析上传时固定的参数
-     * 5. 阻断主项失败的配套项，按原始行汇总并写回校验状态
-     * 6. 保存当前校验版本和批次摘要，旧请求继续保存整批校验结果
-     * 7. 复用本次已更新的原始行组装指定页，旧请求沿用原任务查询
+     * 1. 锁定批次，防止与提交或取消同时执行
+     * 2. 拒绝已提交或没有明细的批次
+     * 3. 确定本次操作人，用于重新核对权限
+     * 4. 读取上传时固定的选项
+     * 5. 批量读取主档、池配置和池状态，并分批匹配父子池名称
+     * 6. 校验原始行和清空差集，标记同一对象同一目标池的跨组冲突
+     * 7. 阻断主项失败的配套项，汇总并保存来源明细状态
+     * 8. 分页请求保存当前校验版本及批次摘要，旧请求保存完整结果
+     * 9. 分页请求复用本轮更新的明细返回指定页，旧请求沿用任务查询
      *
      * @param req 待校验批次号及实时权限复核的操作人
      * @return 股票 Excel 导入结果
@@ -279,7 +302,7 @@ public class StockPoolExcelImportService {
     public StockPoolExcelImportDto checkImport(StockPoolExcelImportReq req) {
         // 1. 锁定批次，禁止与提交和取消交叉执行
         SysImpTmpBo batch = requireBatch(req, true);
-        // 2. 已提交批次不能重校验
+        // 2. 拒绝已提交或没有明细的批次
         requireUnsubmitted(batch);
         List<SysImpTmpDetlBo> rows = stockPoolExcelImportMapper.queryBatchItemList(batch.getImpId());
         if (rows.isEmpty()) {
@@ -295,26 +318,64 @@ public class StockPoolExcelImportService {
         for (InvestmentPoolDto pool : investmentPoolMapper.queryPoolFullNameList()) {
             poolNames.put(pool.getId(), pool.getPoolFullName());
         }
+        // 5. 批量读取主档和池状态，再集中匹配每对父子池名称
+        Map<String, StockInfoDto> masters = AssetExcelCheckData.queryMasters(
+                rows.stream().map(SysImpTmpDetlBo::getFld001).collect(Collectors.toList()),
+                stockPoolAdjustMapper::queryExcelMasterList, StockInfoDto::getStockCode);
+        AssetExcelCheckData excel = stockPoolAdjustService.loadExcelCheckData(userId);
+        stockPoolAdjustService.loadExcelStates(excel, masters.keySet(), null, null);
+        // 按不同父子池名称组合批量查询，保留可匹配到多个池的结果
+        List<PoolMatch> poolNamesToMatch = rows.stream()
+                .filter(row -> row.getFld003() != null && !row.getFld003().isEmpty()
+                        && row.getFld004() != null && !row.getFld004().isEmpty())
+                .map(row -> new PoolMatch(row.getFld003(), row.getFld004())).distinct().collect(Collectors.toList());
+        Map<List<String>, List<PoolMatch>> matchedPools = new HashMap<>();
+        for (int offset = 0; offset < poolNamesToMatch.size(); offset += 200) {
+            List<PoolMatch> matches = stockPoolExcelImportMapper.queryExcelPoolMatchList(
+                    poolNamesToMatch.subList(offset, Math.min(offset + 200, poolNamesToMatch.size())));
+            for (PoolMatch match : matches) {
+                List<String> names = Arrays.asList(match.getParentPoolName(), match.getChildPoolName());
+                matchedPools.computeIfAbsent(names, key -> new ArrayList<>()).add(match);
+            }
+        }
+        Map<Long, Boolean> excelPermissions = new HashMap<>();
+        // 6. 逐行校验已匹配的数据，按需补充清空出库项和跨组冲突
         List<StockPoolExcelImportCheckItemDto> checks = new ArrayList<>();
         Map<Long, Set<String>> reserveCodes = new LinkedHashMap<>();
+        // 解析到同一真实目标池时，即使 Excel 池名大小写写法不同也按重复行处理
+        Map<Integer, Integer> duplicateRows = AssetExcelCheckData.findDuplicateRows(rows, row -> {
+            List<PoolMatch> matches = matchedPools.get(Arrays.asList(row.getFld003(), row.getFld004()));
+            return matches != null && matches.size() == 1 ? matches.get(0).getPoolId() : null;
+        });
         for (SysImpTmpDetlBo row : rows) {
             // 池代码先解析，失败行也纳入清空保留集合
-            checks.addAll(checkRow(row, batch, userId, allowRelations, reserveCodes, poolNames));
+            checks.addAll(checkRow(row, batch, userId, allowRelations, reserveCodes, poolNames,
+                    matchedPools, masters, excel, excelPermissions, duplicateRows.get(row.getRowNo())));
         }
         if ("in".equals(batch.getFld001()) && options.path("clearTarget").asBoolean()) {
             // 按目标池差集生成清空出库来源组
-            List<StockPoolExcelImportCheckItemDto> clears = checkClearItems(reserveCodes, userId, allowRelations);
+            List<StockPoolExcelImportCheckItemDto> clears = checkClearItems(reserveCodes, userId, allowRelations,
+                    masters, excel, excelPermissions);
             clears.addAll(checks);
             checks = clears;
         }
         // 任何方向的同股票同池跨组冲突均阻断所有相关来源组
-        markConflicts(checks);
-        // 5. 阻断失败主项的配套项，再按原始行汇总并回写校验状态
+        markConflicts(checks, duplicateRows.keySet());
+        // 7. 阻断失败主项的配套项，再按原始行汇总并回写校验状态
         blockFailedSourceGroups(checks);
         Map<Long, StockPoolExcelImportCheckItemDto> primaryBySource = new HashMap<>();
+        Map<Long, Set<String>> tipsBySource = new HashMap<>();
+        long tipCount = 0;
         for (StockPoolExcelImportCheckItemDto item : checks) {
             if ("manual".equals(item.getItemTag())) {
                 primaryBySource.putIfAbsent(item.getSourceItemId(), item);
+            }
+            // 汇总同一来源中可调整的主项和配套项的提示
+            if (item.isCanAdjust() && (!item.getWarnings().isEmpty() || !item.getFailReasons().isEmpty())) {
+                Set<String> tips = tipsBySource.computeIfAbsent(item.getSourceItemId(), key -> new LinkedHashSet<>());
+                tips.addAll(item.getFailReasons());
+                tips.addAll(item.getWarnings());
+                tipCount++;
             }
         }
         int pass = 0;
@@ -322,9 +383,13 @@ public class StockPoolExcelImportService {
             StockPoolExcelImportCheckItemDto primary = primaryBySource.get(row.getId());
             boolean ok = primary != null && primary.isCanAdjust();
             row.setChkRslt(ok ? "1" : "2");
-            // 明细回写校验结论或主项失败原因
-            row.setChkDscr(ok ? "校验通过" : primary == null ? "校验无主项"
-                    : String.join("；", primary.getFailReasons()));
+            // 有提示的来源仍标记为通过，完整提示由结果页展示
+            Set<String> tips = tipsBySource.getOrDefault(row.getId(), Collections.emptySet());
+            if (ok) {
+                row.setChkDscr(tips.isEmpty() ? "校验通过" : "调整提示：" + String.join("；", tips));
+            } else {
+                row.setChkDscr(primary == null ? "校验无主项" : String.join("；", primary.getFailReasons()));
+            }
             row.setUpdtTime(new Date());
             if (!req.isPagedCheckResults()) {
                 stockPoolExcelImportMapper.editItemCheckResult(row);
@@ -341,8 +406,9 @@ public class StockPoolExcelImportService {
         batch.setFailCount(rows.size() - pass);
         long failedChecks = checks.stream().filter(item -> !item.isCanAdjust()).count();
         batch.setChkRslt(failedChecks == 0 ? "1" : "2");
-        batch.setChkDscr("导入行通过 " + pass + " 条，失败 " + (rows.size() - pass) + " 条；不可调整项 " + failedChecks + " 条");
-        // 6. 保存本轮校验结果和批次摘要
+        batch.setChkDscr("导入行通过 " + pass + " 条，失败 " + (rows.size() - pass) + " 条；不可调整项 "
+                + failedChecks + " 条" + (tipCount == 0 ? "" : "；有调整提示 " + tipCount + " 条"));
+        // 8. 保存本轮校验结果和批次摘要
         if (req.isPagedCheckResults()) {
             batch.setResultJson(excelImportCheckSnapshotService.replaceStockSnapshot(batch, checks));
         } else {
@@ -353,7 +419,7 @@ public class StockPoolExcelImportService {
         }
         batch.setUpdtTime(new Date());
         stockPoolExcelImportMapper.editBatchCheckResult(batch);
-        // 7. 旧请求继续查询任务，分页请求复用本次已读原始行
+        // 9. 旧请求继续查询任务，分页请求复用本次已读原始行
         if (!req.isPagedCheckResults()) {
             // 沿用旧请求的任务及明细查询条件
             return queryTask(req);
@@ -370,18 +436,18 @@ public class StockPoolExcelImportService {
     }
 
     /**
-     * 仅从持久化快照提交通过项，客户端只选择一般流程
+     * 仅从持久化快照提交通过项，客户端只选择快照中允许的流程
      *
      * 执行顺序：
-     * 1. 原因建议使用 TEXT 业务槽，仍限制用户输入长度
-     * 2. 提交与校验、取消共用批次锁
-     * 3. 防止重复提交
-     * 4. 读取服务器校验结果，分页提交时核对当前版本和改选流程
-     * 5. 全部请求先复核后写入，禁止本批新申请干扰后续来源行
-     * 6. 回写来源明细和所选流程，保存批次提交结果
-     * 7. 返回审批申请结果，池状态仍由最终审批落地
+     * 1. 检查调整原因和意见的长度
+     * 2. 锁定批次，防止与重新校验或取消同时执行
+     * 3. 拒绝已提交或尚未校验的批次
+     * 4. 按服务端校验快照核对版本、勾选范围和流程改选
+     * 5. 按已勾选项构造股票申请，只有配套项被勾选时从原主项取得默认流程，整批复核后写入
+     * 6. 回写已提交的来源明细、选用的流程及批次结果
+     * 7. 返回审批申请，池状态由最终审批更新
      *
-     * @param req 批次号、已有候选流程选择及提交说明
+     * @param req 批次号、校验版本、勾选范围、候选流程选择及提交说明
      * @return 股票 Excel 导入结果
      */
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
@@ -395,7 +461,7 @@ public class StockPoolExcelImportService {
         if ("0".equals(batch.getChkRslt()) || batch.getResultJson() == null) {
             throw new BizException("请先校验导入数据");
         }
-        // 4. 按快照格式读取校验结果，并核对页面改选流程
+        // 4. 核对当前校验版本，再从快照核对勾选项与流程
         SnapshotSummary summary = ExcelImportCheckSnapshotService.readSummary(objectMapper, batch);
         if (summary != null || req.getCheckVersion() != null) {
             excelImportCheckSnapshotService.requireVersion(summary, req.getCheckVersion());
@@ -405,37 +471,78 @@ public class StockPoolExcelImportService {
         // 根据客户端选择核对服务器候选，忽略其业务字段
         applySelectedFlows(checks, summary == null ? req.getCheckItems()
                 : excelImportCheckSnapshotService.resolveStockSelection(checks, req));
-        // 再次阻断失败来源组，避免附属项独立提交
+        // 来源主项失败时，同组配套项也不能提交
         blockFailedSourceGroups(checks);
-        // 用完整来源组构造独立股票提交请求
-        List<StockPoolAdjustSubmitReq> requests = buildSubmitRequests(checks, batch, req);
+        Map<String, StockPoolExcelImportCheckItemDto> flowSources = new HashMap<>();
+        if (summary != null) {
+            // 先保留通过的来源主项，再按勾选范围过滤实际写入的调库项
+            for (StockPoolExcelImportCheckItemDto item : checks) {
+                if (item.isCanAdjust() && ("manual".equals(item.getItemTag()) || "clear".equals(item.getItemTag()))) {
+                    flowSources.put(item.getAdjustGroupKey(), item);
+                }
+            }
+            Set<String> selectedIds = req.getSelectionResultIds() == null ? Collections.emptySet()
+                    : new HashSet<>(req.getSelectionResultIds());
+            // 全选模式下 ID 是取消项，逐项模式下 ID 是勾选项
+            checks = checks.stream().filter(StockPoolExcelImportCheckItemDto::isCanAdjust)
+                    .filter(item -> req.isSelectAllResults() != selectedIds.contains(item.getCheckResultId()))
+                    .collect(Collectors.toList());
+        }
+        // 5. 按勾选范围构造股票申请，再按整批复核和写入
+        Map<String, Long> sourceByGroup = new HashMap<>();
+        for (StockPoolExcelImportCheckItemDto item : checks) {
+            if (item.isCanAdjust() && item.getSourceItemId() != null) {
+                sourceByGroup.putIfAbsent(item.getAdjustGroupKey(), item.getSourceItemId());
+            }
+        }
+        Set<Long> sourceIds = new HashSet<>(sourceByGroup.values());
+        for (StockPoolExcelImportCheckItemDto primary : flowSources.values()) {
+            if (primary.getSourceItemId() != null && sourceByGroup.containsKey(primary.getAdjustGroupKey())) {
+                sourceIds.add(primary.getSourceItemId());
+            }
+        }
+        // 分页入口只读本次实际勾选的原始来源，旧快照继续兼容
+        Map<Long, SysImpTmpDetlBo> sources = summary == null
+                ? stockPoolExcelImportMapper.queryBatchItemList(batch.getImpId()).stream()
+                        .collect(Collectors.toMap(SysImpTmpDetlBo::getId, row -> row))
+                : excelImportCheckSnapshotService.queryAssetSourceItems(batch.getImpId(), sourceIds);
+        List<StockPoolAdjustSubmitReq> requests = buildSubmitRequests(checks, flowSources, sources, batch, req);
         if (requests.isEmpty()) {
             throw new BizException("没有可提交的校验结果");
         }
         // 联动选项只读取上传时保存的服务器参数
         boolean allowRelations = readJson(batch.getOptionJson()).path("allowLinkMutex").asBoolean();
-        // 5. 全部请求先复核后写入，禁止本批新申请干扰后续来源行
-        List<StockAdjustSubmitDto> results = stockPoolAdjustService.addExcelImportAdjustLogList(requests, allowRelations);
+        // 全部请求先复核后写入，避免本批新申请影响后续来源组的校验
+        List<StockAdjustSubmitDto> results = summary == null
+                ? stockPoolAdjustService.addExcelImportAdjustLogList(requests, allowRelations)
+                : stockPoolAdjustService.addExcelImportAdjustLogList(requests, allowRelations, true);
         List<Long> logIds = new ArrayList<>();
         List<String> batchNos = new ArrayList<>();
         for (StockAdjustSubmitDto result : results) {
             logIds.addAll(result.getAdjustLogIds());
             batchNos.addAll(result.getAdjustBatchNos());
         }
-        Set<Long> savedSources = checks.stream().filter(StockPoolExcelImportCheckItemDto::isCanAdjust)
-                .filter(item -> "manual".equals(item.getItemTag())).map(StockPoolExcelImportCheckItemDto::getSourceItemId)
-                .collect(Collectors.toSet());
+        // 按本次提交的组核对来源与首条日志，仅勾配套项也回写其原始 Excel 行
+        Map<Long, Long> sourceRefs = new LinkedHashMap<>();
+        for (int index = 0; index < requests.size(); index++) {
+            String group = requests.get(index).getItems().get(0).getAdjustGroupKey();
+            StockPoolExcelImportCheckItemDto source = flowSources.get(group);
+            Long sourceId = source == null ? sourceByGroup.get(group) : source.getSourceItemId();
+            if (sourceId != null) {
+                sourceRefs.put(sourceId, results.get(index).getAdjustLogIds().get(0));
+            }
+        }
         if (summary != null) {
-            // 按已提交来源 ID 批量回写，无需再次读取整批原始行
-            excelImportCheckSnapshotService.saveSubmittedSources(batch.getImpId(), savedSources);
+            // 优先按实际提交的来源主键批量回写状态和日志引用
+            excelImportCheckSnapshotService.saveAssetSubmittedSources(batch.getImpId(), sourceRefs);
         } else {
-            for (SysImpTmpDetlBo row : stockPoolExcelImportMapper.queryBatchItemList(batch.getImpId())) {
-                if (savedSources.contains(row.getId())) {
-                    row.setSaveRslt("1");
-                    row.setSaveDscr("提交成功");
-                    row.setUpdtTime(new Date());
-                    stockPoolExcelImportMapper.editItemSaveResult(row);
-                }
+            for (Map.Entry<Long, Long> ref : sourceRefs.entrySet()) {
+                SysImpTmpDetlBo row = sources.get(ref.getKey());
+                row.setSaveRslt("1");
+                row.setSaveDscr("提交成功");
+                row.setRefId(ref.getValue());
+                row.setUpdtTime(new Date());
+                stockPoolExcelImportMapper.editItemSaveResult(row);
             }
         }
         ObjectNode snapshot;
@@ -503,8 +610,9 @@ public class StockPoolExcelImportService {
      * 解析一行目标池和四列数据，复用完整股票校验
      *
      * 执行顺序：
-     * 1. 校验股票代码和目标池，回填已查询的股票主档及池信息
-     * 2. 根据导入数据创建调整主项，有行级错误时返回该失败项，否则走整组校验
+     * 1. 从批量查询结果核对目标池与股票代码，保留清空时不得移出的代码
+     * 2. 汇总原始行的代码和池名称错误
+     * 3. 基础检查失败时返回失败主项，否则执行调库及配套项校验
      *
      * @param row 持久化原始明细，包含 Excel 物理行号和代码、父子池原文
      * @param batch 包含锁定调整方向的导入批次
@@ -512,13 +620,23 @@ public class StockPoolExcelImportService {
      * @param allowRelations 是否保留股票校验产生的联动和互斥项
      * @param reserveCodes 按目标池归集的保留代码，其他字段失败仍保留可识别的池和代码
      * @param poolNames 目标池 ID 与完整路径的映射
-     * @return 股票投资池Excel 导入校验明细列表
+     * @param matchedPools 按原始父子池名称保留的匹配结果
+     * @param masters 本轮按代码读取的股票主档
+     * @param excel 本轮共用的池配置和审批状态
+     * @param excelPermissions 本轮已复核通过的目标池导入权限
+     * @param duplicateOf 重复行对应的首行，非重复时为空
+     * @return 股票池 Excel 导入校验明细
      */
     private List<StockPoolExcelImportCheckItemDto> checkRow(SysImpTmpDetlBo row, SysImpTmpBo batch,
             String userId, boolean allowRelations, Map<Long, Set<String>> reserveCodes,
-            Map<Long, String> poolNames) {
+            Map<Long, String> poolNames, Map<List<String>, List<PoolMatch>> matchedPools,
+            Map<String, StockInfoDto> masters, AssetExcelCheckData excel, Map<Long, Boolean> excelPermissions,
+            Integer duplicateOf) {
         List<String> failures = new ArrayList<>();
-        InvestmentPoolBo pool = null;
+        if (duplicateOf != null) {
+            failures.add("与 Excel 第 " + duplicateOf + " 行的股票代码和目标池重复");
+        }
+        PoolMatch pool = null;
         row.setFld009(null);
         row.setFld010(null);
         if (row.getFld001() == null || row.getFld001().isEmpty()) {
@@ -528,34 +646,34 @@ public class StockPoolExcelImportService {
                 || row.getFld004() == null || row.getFld004().isEmpty()) {
             failures.add("父池名称和子池名称不能为空");
         } else {
-            List<InvestmentPoolBo> pools = stockPoolExcelImportMapper.queryEnabledLeafPoolList(row.getFld003(), row.getFld004());
+            List<String> names = Arrays.asList(row.getFld003(), row.getFld004());
+            List<PoolMatch> pools = matchedPools.getOrDefault(names, Collections.emptyList());
             if (pools.size() != 1) {
                 failures.add(pools.isEmpty() ? "未找到支持股票的启用叶子池" : "父子池名称匹配多个投资池，请修正数据");
             } else {
                 pool = pools.get(0);
-                row.setFld009(String.valueOf(pool.getId()));
+                row.setFld009(String.valueOf(pool.getPoolId()));
                 row.setFld010(pool.getPoolType());
                 if (row.getFld001() != null && !row.getFld001().isEmpty()) {
                     // 池和代码可识别即加入清空保留集合，后续业务校验失败不移除
-                    reserveCodes.computeIfAbsent(pool.getId(), key -> new HashSet<>()).add(row.getFld001());
+                    reserveCodes.computeIfAbsent(pool.getPoolId(), key -> new HashSet<>()).add(row.getFld001());
                 }
             }
         }
-        StockInfoBo stock = row.getFld001() == null || row.getFld001().isEmpty() ? null
-                : stockPoolAdjustMapper.queryStockByCode(row.getFld001());
+        StockInfoDto stock = row.getFld001() == null ? null : masters.get(row.getFld001());
         if (stock != null) {
             row.setFld002(stock.getStockName());
             if (pool != null) {
                 // 同时保留主档代码，避免大小写差异将同一股票误判为清空差集
-                reserveCodes.computeIfAbsent(pool.getId(), key -> new HashSet<>()).add(stock.getStockCode());
+                reserveCodes.computeIfAbsent(pool.getPoolId(), key -> new HashSet<>()).add(stock.getStockCode());
             }
         }
         StockPoolExcelImportCheckItemDto primary = new StockPoolExcelImportCheckItemDto();
         primary.setStockCode(stock == null ? row.getFld001() : stock.getStockCode());
         primary.setStockShortName(stock == null ? null : stock.getStockShortName());
         primary.setSecurityType(stock == null ? null : stock.getSecurityType());
-        primary.setTargetPoolId(pool == null ? null : pool.getId());
-        primary.setPoolName(pool == null ? null : poolNames.get(pool.getId()));
+        primary.setTargetPoolId(pool == null ? null : pool.getPoolId());
+        primary.setPoolName(pool == null ? null : poolNames.get(pool.getPoolId()));
         primary.setPoolType(pool == null ? null : pool.getPoolType());
         primary.setAdjustDirection(batch.getFld001());
         primary.setSourceItemId(row.getId());
@@ -570,42 +688,61 @@ public class StockPoolExcelImportService {
             return new ArrayList<>(Collections.singletonList(primary));
         }
         // 所有通过基础解析的行均走股票权限、报告及准入校验
-        return checkSourceGroup(primary, userId, allowRelations);
+        return checkSourceGroup(primary, userId, allowRelations, masters, excel, excelPermissions);
     }
 
     /**
      * 为清空差集成员生成独立调出来源组
      *
      * 执行顺序：
-     * 1. 逐项复用股票准入、调整权限和无附件报告限制，并映射来源组
+     * 1. 没有可清空的目标池时返回空列表，否则集中读取已在池成员并排除导入名单
+     * 2. 只补查本轮未加载的成员主档和审批状态
+     * 3. 跳过目标池有在途流程的成员，为其余成员生成调出主项并校验配套项
      *
      * @param reserveCodes 本批目标池及 Excel 可识别股票的保留集合
      * @param userId 本次权限复核的操作人 ID
      * @param allowRelations 是否保留清空项产生的联动和互斥项
-     * @return 股票投资池Excel 导入校验明细列表
+     * @param masters 本轮按代码读取的股票主档
+     * @param excel 本轮共用的池配置和审批状态
+     * @param excelPermissions 本轮已复核通过的目标池导入权限
+     * @return 股票池 Excel 导入校验明细
      */
     private List<StockPoolExcelImportCheckItemDto> checkClearItems(Map<Long, Set<String>> reserveCodes,
-            String userId, boolean allowRelations) {
+            String userId, boolean allowRelations, Map<String, StockInfoDto> masters, AssetExcelCheckData excel,
+            Map<Long, Boolean> excelPermissions) {
         List<StockPoolExcelImportCheckItemDto> checks = new ArrayList<>();
-        for (Map.Entry<Long, Set<String>> entry : reserveCodes.entrySet()) {
-            for (StockInfoBo member : stockPoolExcelImportMapper.queryPoolMemberList(entry.getKey())) {
-                if (entry.getValue().contains(member.getStockCode())
-                        || stockPoolAdjustMapper.queryStockHasPendingProcess(member.getStockCode(), entry.getKey(), null)) {
-                    continue;
-                }
-                StockPoolExcelImportCheckItemDto source = new StockPoolExcelImportCheckItemDto();
-                source.setStockCode(member.getStockCode());
-                source.setStockShortName(member.getStockShortName());
-                source.setSecurityType(member.getSecurityType());
-                source.setTargetPoolId(entry.getKey());
-                source.setAdjustDirection("out");
-                source.setItemTag("clear");
-                source.setAdjustType("Excel清空");
-                source.setAdjustGroupKey("clear:" + member.getStockCode() + ":" + entry.getKey());
-                source.setAdjustmentNote("首先清空目标池");
-                // 清空主项先按 manual 校验一般调出报告要求，再映射 clear 标签
-                checks.addAll(checkSourceGroup(source, userId, allowRelations));
+        if (reserveCodes.isEmpty()) {
+            return checks;
+        }
+        // 1. 排除 Excel 名单，保留清空时需调出的成员
+        List<PoolMember> candidates = stockPoolExcelImportMapper.queryExcelPoolMemberList(reserveCodes.keySet()).stream()
+                .filter(member -> !reserveCodes.get(member.getPoolId()).contains(member.getObjectCode()))
+                .collect(Collectors.toList());
+        // 2. 只补查本轮尚未读取的代码
+        Set<String> candidateCodes = candidates.stream().map(PoolMember::getObjectCode)
+                .filter(code -> !masters.containsKey(code)).collect(Collectors.toSet());
+        Map<String, StockInfoDto> extraMasters = AssetExcelCheckData.queryMasters(candidateCodes,
+                stockPoolAdjustMapper::queryExcelMasterList, StockInfoDto::getStockCode);
+        masters.putAll(extraMasters);
+        stockPoolAdjustService.loadExcelStates(excel, extraMasters.keySet(), null, null);
+        // 3. 排除在途成员后，生成并校验清空调出项
+        for (PoolMember member : candidates) {
+            if (excel.hasPending(member.getObjectCode(), member.getPoolId())) {
+                continue;
             }
+            StockInfoDto master = masters.get(member.getObjectCode());
+            StockPoolExcelImportCheckItemDto source = new StockPoolExcelImportCheckItemDto();
+            source.setStockCode(member.getObjectCode());
+            source.setStockShortName(master == null ? null : master.getStockShortName());
+            source.setSecurityType(master == null ? null : master.getSecurityType());
+            source.setTargetPoolId(member.getPoolId());
+            source.setAdjustDirection("out");
+            source.setItemTag("clear");
+            source.setAdjustType("Excel清空");
+            source.setAdjustGroupKey("clear:" + member.getObjectCode() + ":" + member.getPoolId());
+            source.setAdjustmentNote("首先清空目标池");
+            // 清空主项先按 manual 校验一般调出报告要求，再映射 clear 标签
+            checks.addAll(checkSourceGroup(source, userId, allowRelations, masters, excel, excelPermissions));
         }
         return checks;
     }
@@ -614,29 +751,34 @@ public class StockPoolExcelImportService {
      * 复用股票准入、调整权限和无附件报告限制，并映射来源组
      *
      * 执行顺序：
-     * 1. 股票业务方向使用现有枚举 code，导入 API 保持 in/out
-     * 2. 校验 Excel 导入调整项，补充调整权限和无报告附件入口的限制
-     * 3. 校验当前用户目标池 Excel 权限，沿用证券管理员 ID=1 口径
+     * 1. 转换导入方向并用整批已读取的数据执行股票调库校验
+     * 2. 根据联动与互斥开关保留对应结果，补充实际目标池的导入权限和默认流程
+     * 3. 来源校验抛出业务错误时，保留该来源的失败说明
      *
      * @param source 手工或清空主项，携带来源标识
      * @param userId 用于导入和调整权限复核的操作人 ID
      * @param allowRelations 是否保留该来源组的联动和互斥项
-     * @return 股票投资池Excel 导入校验明细列表
+     * @param masters 本轮按代码读取的股票主档
+     * @param excel 本轮共用的池配置和审批状态
+     * @param excelPermissions 本轮已复核通过的目标池导入权限
+     * @return 股票池 Excel 导入校验明细
      */
     private List<StockPoolExcelImportCheckItemDto> checkSourceGroup(StockPoolExcelImportCheckItemDto source,
-            String userId, boolean allowRelations) {
+            String userId, boolean allowRelations, Map<String, StockInfoDto> masters,
+            AssetExcelCheckData excel, Map<Long, Boolean> excelPermissions) {
         StockAdjustCheckReq req = new StockAdjustCheckReq();
         req.setStockCode(source.getStockCode());
         StockAdjustCheckReq.CheckItem manual = new StockAdjustCheckReq.CheckItem();
         manual.setTargetPoolId(source.getTargetPoolId());
-        // 股票业务方向使用现有枚举 code，导入 API 保持 in/out
+        // 1. 转换为股票调库使用的方向编码
         manual.setAdjustMode(toAdjustMode(source.getAdjustDirection()));
         req.setItems(Collections.singletonList(manual));
         try {
-            StockAdjustCheckDto result = stockPoolAdjustService.checkExcelImportAdjust(req, userId);
+            StockAdjustCheckDto result = stockPoolAdjustService.checkExcelImportAdjust(req, userId, masters, excel);
             if (result == null || result.getItems() == null || result.getItems().isEmpty()) {
                 throw new BizException("股票调库校验无结果");
             }
+            // 2. 保留开关允许的配套项并整理页面结果
             List<StockPoolExcelImportCheckItemDto> mapped = new ArrayList<>();
             for (StockAdjustCheckDto.CheckResultItem item : result.getItems()) {
                 if (!allowRelations && !"manual".equals(item.getItemTag())) {
@@ -659,12 +801,18 @@ public class StockPoolExcelImportService {
                 dto.setFailReasons(new ArrayList<>(item.getFailReasons()));
                 dto.setWarnings(item.getWarnings());
                 dto.setFlowOptions(item.getFlowOptions());
-                dto.setAdjustmentNote(source.getAdjustmentNote());
                 dto.setAdjustType("manual".equals(item.getItemTag()) ? source.getAdjustType()
                         : "linkage".equals(item.getItemTag()) ? "联动调整" : "互斥调整");
+                dto.setAdjustmentNote(source.getAdjustmentNote() == null
+                        ? dto.getAdjustType() + ("in".equals(dto.getAdjustDirection()) ? "调入" : "调出")
+                        : source.getAdjustmentNote());
                 try {
                     // 每个实际目标池均须具有 Excel 导入权限
-                    validateExcelPermission(userId, item.getTargetPoolId());
+                    if (!excelPermissions.containsKey(item.getTargetPoolId())) {
+                        // 首次遇到这个目标池时核对操作人的导入权限
+                        validateExcelPermission(userId, item.getTargetPoolId());
+                        excelPermissions.put(item.getTargetPoolId(), true);
+                    }
                 } catch (BizException ex) {
                     dto.setCanAdjust(false);
                     dto.getFailReasons().add(ex.getMessage());
@@ -681,8 +829,23 @@ public class StockPoolExcelImportService {
                 }
                 mapped.add(dto);
             }
+            // 已在池或在途的项目阻断它所属的来源组，关闭联动时仅检查主项
+            List<String> blockingReasons = mapped.stream()
+                    .flatMap(item -> item.getFailReasons().stream()
+                            .filter(reason -> AssetExcelAdjustRules.isBlockingStateFailure("股票", reason))
+                            .map(reason -> item.getPoolName() + "：" + reason))
+                    .distinct().collect(Collectors.toList());
+            if (!blockingReasons.isEmpty()) {
+                for (StockPoolExcelImportCheckItemDto item : mapped) {
+                    if (item.isCanAdjust()) {
+                        item.setCanAdjust(false);
+                        item.getFailReasons().addAll(blockingReasons);
+                    }
+                }
+            }
             return mapped;
         } catch (BizException ex) {
+            // 3. 将调库规则报错作为该来源的阻断原因
             source.setCanAdjust(false);
             source.setFailReasons(new ArrayList<>(Collections.singletonList(ex.getMessage())));
             source.setWarnings(Collections.emptyList());
@@ -700,11 +863,16 @@ public class StockPoolExcelImportService {
      * 3. 将冲突回写到相关来源组的全部主项和关系项
      *
      * @param checks 待检查同股票同目标池跨来源组冲突的校验项
+     * @param duplicateRows 已按原始行序拒绝的重复行号
      */
-    private void markConflicts(List<StockPoolExcelImportCheckItemDto> checks) {
+    private void markConflicts(List<StockPoolExcelImportCheckItemDto> checks, Set<Integer> duplicateRows) {
         // 1. 按股票和目标池归集不同来源组，调整方向不参与去重
         Map<String, Map<String, StockPoolExcelImportCheckItemDto>> targets = new LinkedHashMap<>();
         for (StockPoolExcelImportCheckItemDto item : checks) {
+            // 后续重复行已单独禁选，不能再阻断原始首行
+            if (duplicateRows.contains(item.getRowNo())) {
+                continue;
+            }
             if (item.getTargetPoolId() != null && item.getStockCode() != null && !item.getStockCode().isEmpty()) {
                 targets.computeIfAbsent(item.getStockCode() + ":" + item.getTargetPoolId(), key -> new LinkedHashMap<>())
                         .putIfAbsent(item.getAdjustGroupKey(), item);
@@ -759,7 +927,7 @@ public class StockPoolExcelImportService {
     }
 
     /**
-     * 从客户端仅读取服务器已保存项的一般流程选择
+     * 从客户端仅读取服务器已保存项的流程选择
      *
      * 执行顺序：
      * 1. 没有流程改选时直接结束，否则按来源组、来源行、目标池和项类型整理服务端结果
@@ -794,13 +962,13 @@ public class StockPoolExcelImportService {
             if (!target.isCanAdjust() || (!"manual".equals(target.getItemTag()) && !"clear".equals(target.getItemTag()))) {
                 continue;
             }
-            // 仅接受服务器候选中已通过校验的一般流程，不采信客户端业务字段
+            // 仅接受服务器候选中已通过校验的流程，不采信客户端业务字段
             boolean allowed = target.getFlowOptions().stream().anyMatch(option -> option.isSelectable()
                     && Objects.equals(option.getFlowId(), selection.getSelectedFlowId())
                     && Objects.equals(option.getFlowKey(), selection.getSelectedFlowKey())
                     && Objects.equals(option.getFlowType(), selection.getSelectedFlowType()));
             if (!allowed) {
-                throw new BizException("只能选择服务器校验通过的目标池一般审批流程");
+                throw new BizException("只能选择服务器校验通过的目标池审批流程");
             }
             target.setSelectedFlowId(selection.getSelectedFlowId());
             target.setSelectedFlowKey(selection.getSelectedFlowKey());
@@ -809,23 +977,32 @@ public class StockPoolExcelImportService {
     }
 
     /**
-     * 依来源组构造股票提交请求，清空项排在导入项前
+     * 按所选来源组构造股票提交请求，沿用校验快照中的清空顺序
      *
      * 执行顺序：
-     * 1. 查询批次明细列表
-     * 2. 提交身份用于再次复核导入权限
-     * 3. 按代码查询股票
-     * 4. 校验当前用户目标池 Excel 权限，沿用证券管理员 ID=1 口径
+     * 1. 集中读取批次明细和已选来源对应的主档
+     * 2. 按来源组整理实际提交项
+     * 3. 核对来源主项与原始明细，单独提交配套项时取原主项的默认流程
+     * 4. 核对实际目标池的导入权限并生成申请明细
      *
-     * @param checks 已匹配流程并阻断失败来源组的服务器校验项
+     * @param checks 已匹配流程并完成勾选过滤的服务器校验项
+     * @param flowSources 通过校验的原始主项，用于提供配套项默认流程
+     * @param rows 本次选择涉及的原始来源行
      * @param batch 包含锁定方向、操作人及调整说明的导入批次
      * @param req 本次提交的操作人和可编辑调整说明
      * @return 股票投资池调库提交列表
      */
     private List<StockPoolAdjustSubmitReq> buildSubmitRequests(List<StockPoolExcelImportCheckItemDto> checks,
+            Map<String, StockPoolExcelImportCheckItemDto> flowSources, Map<Long, SysImpTmpDetlBo> rows,
                                                             SysImpTmpBo batch, StockPoolExcelImportReq req) {
-        Map<Long, SysImpTmpDetlBo> rows = stockPoolExcelImportMapper.queryBatchItemList(batch.getImpId()).stream()
-                .collect(Collectors.toMap(SysImpTmpDetlBo::getId, row -> row));
+        // 1. 集中读取来源明细及已选来源代码的主档
+        List<String> sourceCodes = checks.stream().filter(StockPoolExcelImportCheckItemDto::isCanAdjust)
+                .map(StockPoolExcelImportCheckItemDto::getSourceItemId).map(rows::get).filter(Objects::nonNull)
+                .map(SysImpTmpDetlBo::getFld001).collect(Collectors.toList());
+        Map<String, StockInfoDto> masters = AssetExcelCheckData.queryMasters(sourceCodes,
+                stockPoolAdjustMapper::queryExcelMasterList, StockInfoDto::getStockCode);
+        Set<Long> permittedPools = new HashSet<>();
+        // 2. 按来源分组，保持清空组和导入组在快照中的顺序
         Map<String, List<StockPoolExcelImportCheckItemDto>> groups = new LinkedHashMap<>();
         for (StockPoolExcelImportCheckItemDto item : checks) {
             if (item.isCanAdjust()) {
@@ -835,15 +1012,32 @@ public class StockPoolExcelImportService {
         // 提交身份用于再次复核导入权限
         String userId = currentUserId(req, batch);
         List<StockPoolAdjustSubmitReq> requests = new ArrayList<>();
+        // 3. 核对来源身份，并确定本组使用的审批流程
         for (List<StockPoolExcelImportCheckItemDto> group : groups.values()) {
-            StockPoolExcelImportCheckItemDto primary = group.stream().filter(item ->
-                    "manual".equals(item.getItemTag()) || "clear".equals(item.getItemTag())).findFirst()
-                    .orElseThrow(() -> new BizException("校验快照缺少来源主项，请重新校验"));
+            StockPoolExcelImportCheckItemDto selectedPrimary = group.stream().filter(item ->
+                    "manual".equals(item.getItemTag()) || "clear".equals(item.getItemTag())).findFirst().orElse(null);
+            StockPoolExcelImportCheckItemDto primary = selectedPrimary == null
+                    ? flowSources.get(group.get(0).getAdjustGroupKey()) : selectedPrimary;
+            if (primary == null || primary.getSelectedFlowId() == null) {
+                throw new BizException("来源主项缺少可用流程，请重新校验");
+            }
             StockPoolAdjustSubmitReq submit = new StockPoolAdjustSubmitReq();
+            if (selectedPrimary == null) {
+                // 默认流程来自原主项，实际申请只包含勾选的配套项
+                StockPoolAdjustSubmitReq.AdjustItem source = new StockPoolAdjustSubmitReq.AdjustItem();
+                source.setTargetPoolId(primary.getTargetPoolId());
+                // 用股票调库方向复核来源主项所配置的审批流程
+                source.setAdjustMode(toAdjustMode(primary.getAdjustDirection()));
+                source.setAdjustGroupKey(primary.getAdjustGroupKey());
+                source.setFlowId(primary.getSelectedFlowId());
+                source.setFlowKey(primary.getSelectedFlowKey());
+                source.setFlowType(primary.getSelectedFlowType());
+                submit.setExcelSourcePrimary(source);
+            }
             submit.setStockCode(primary.getStockCode());
             if (primary.getSourceItemId() != null) {
                 SysImpTmpDetlBo row = rows.get(primary.getSourceItemId());
-                StockInfoBo stock = row == null ? null : stockPoolAdjustMapper.queryStockByCode(row.getFld001());
+                StockInfoDto stock = row == null ? null : masters.get(row.getFld001());
                 if (row == null || stock == null || !"1".equals(row.getChkRslt())
                         || !Objects.equals(stock.getStockCode(), primary.getStockCode())
                         || !Objects.equals(row.getFld009(), String.valueOf(primary.getTargetPoolId()))
@@ -858,8 +1052,10 @@ public class StockPoolExcelImportService {
             submit.setAdjustAdvice(req.getAdjustAdvice() == null ? batch.getFld012() : req.getAdjustAdvice());
             List<StockPoolAdjustSubmitReq.AdjustItem> items = new ArrayList<>();
             for (StockPoolExcelImportCheckItemDto checked : group) {
-                // 提交前检查每个实际目标池的 Excel 导入权限
-                validateExcelPermission(userId, checked.getTargetPoolId());
+                if (permittedPools.add(checked.getTargetPoolId())) {
+                    // 4. 每个实际目标池只需复核一次导入权限
+                    validateExcelPermission(userId, checked.getTargetPoolId());
+                }
                 StockPoolAdjustSubmitReq.AdjustItem item = new StockPoolAdjustSubmitReq.AdjustItem();
                 item.setTargetPoolId(checked.getTargetPoolId());
                 item.setTargetPoolName(checked.getPoolName());
@@ -1039,6 +1235,8 @@ public class StockPoolExcelImportService {
             int passed = (int) checks.stream().filter(StockPoolExcelImportCheckItemDto::isCanAdjust).count();
             dto.setCheckPassCount(passed);
             dto.setCheckFailCount(checks.size() - passed);
+            dto.setHasAdjustTips(checks.stream().anyMatch(item ->
+                    item.isCanAdjust() && (!item.getWarnings().isEmpty() || !item.getFailReasons().isEmpty())));
         } else {
             dto.setCheckVersion(summary.getCheckVersion());
             dto.setCheckPassCount(summary.getCheckPassCount());
@@ -1079,6 +1277,7 @@ public class StockPoolExcelImportService {
         dto.setChkDscr(row.getChkDscr());
         dto.setSaveRslt(row.getSaveRslt());
         dto.setSaveDscr(row.getSaveDscr());
+        dto.setRefId(row.getRefId());
         return dto;
     }
 
@@ -1113,7 +1312,7 @@ public class StockPoolExcelImportService {
      * 3. 根据参数定义类型将字符串值转换为 Java 对应类型
      *
      * @param json 持久化校验快照 JSON，未校验时为空
-     * @return 股票投资池Excel 导入校验明细列表
+     * @return 股票池 Excel 导入校验明细
      */
     private List<StockPoolExcelImportCheckItemDto> readChecks(String json) {
         if (json == null) {

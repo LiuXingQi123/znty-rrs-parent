@@ -114,7 +114,11 @@ public class CommonFileServiceTest {
                 assertEquals(headers[column], book.getSheetAt(0).getRow(0).getCell(column).getStringCellValue());
             }
             assertEquals("@", book.getSheetAt(0).getRow(1).getCell(3).getCellStyle().getDataFormatString());
-            assertEquals("填写说明", book.getSheetAt(1).getSheetName());
+            Sheet guide = book.getSheetAt(1);
+            assertEquals("填写说明", guide.getSheetName());
+            assertTrue(guide.getRow(13).getCell(1).getStringCellValue().contains("预期可调整"));
+            assertTrue(guide.getRow(14).getCell(1).getStringCellValue().contains("预期可调整"));
+            assertTrue(guide.getRow(15).getCell(1).getStringCellValue().contains("预期失败"));
         }
     }
 

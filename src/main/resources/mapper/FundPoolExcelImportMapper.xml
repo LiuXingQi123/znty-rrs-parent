@@ -130,6 +130,7 @@
         UPDATE sys_imp_tmp_detl
         SET save_rslt = #{saveRslt}
             , save_dscr = #{saveDscr}
+            , ref_id = #{refId}
             , updt_time = #{updtTime}
         WHERE id = #{id} AND imp_id = #{impId} AND is_deleted = 0
     </update>
@@ -142,29 +143,57 @@
         WHERE imp_id = #{impId} AND is_deleted = 0
     </update>
 
-    <!-- 按父子池名称解析支持基金的启用叶子池，多匹配不得静默择一 -->
-    <select id="queryEnabledLeafPoolList" resultType="com.znty.rrs.entity.bo.InvestmentPoolBo">
-        SELECT child.* FROM ip_investment_pool child
-        INNER JOIN ip_investment_pool parent ON parent.id = child.parent_id AND parent.is_deleted = 0
+    <!-- 批量匹配支持基金的启用叶子池，保留同一对名称命中多个池的结果 -->
+    <select id="queryExcelPoolMatchList" resultType="com.znty.rrs.entity.excelimport.AssetExcelCheckData$PoolMatch">
+        <!-- 按原样整理本批待匹配的父子池名称，交给数据库比较 -->
+        WITH requested AS (
+            <foreach collection="names" item="name" separator=" UNION ALL ">
+                SELECT CONCAT('', #{name.parentPoolName}) AS parent_pool_name, CONCAT('', #{name.childPoolName}) AS child_pool_name
+            </foreach>
+        )
+        <!-- 有上级时核对实际父池，无上级时两列均填自身名称，只保留启用叶子池 -->
+        SELECT requested.parent_pool_name
+            , requested.child_pool_name
+            , child.id AS pool_id
+            , child.pool_type
+        FROM requested
+        INNER JOIN ip_investment_pool child ON child.pool_name = requested.child_pool_name
+        LEFT JOIN ip_investment_pool parent ON parent.id = child.parent_id AND parent.is_deleted = 0
         WHERE child.is_deleted = 0 AND child.status = 'enabled'
-            AND child.variety_codes LIKE '%"fund"%'
-            AND parent.pool_name = #{parentPoolName} AND child.pool_name = #{childPoolName}
-            AND NOT EXISTS (
-                SELECT 1 FROM ip_investment_pool descendant
-                WHERE descendant.parent_id = child.id AND descendant.is_deleted = 0
-                    AND descendant.status = 'enabled'
-            )
+          AND (parent.pool_name = requested.parent_pool_name OR (
+              (child.parent_id IS NULL OR child.parent_id = 0) AND child.pool_name = requested.parent_pool_name
+          ))
+          AND child.variety_codes LIKE '%"fund"%'
+          AND NOT EXISTS (
+              SELECT 1 FROM ip_investment_pool descendant
+              WHERE descendant.parent_id = child.id AND descendant.is_deleted = 0
+                AND descendant.status = 'enabled'
+          )
     </select>
 
-    <!-- 查询仅来自基金专属池状态表的清空差集成员 -->
-    <select id="queryPoolMemberList" resultType="com.znty.rrs.entity.bo.FundInfoBo">
-        SELECT status.fund_code
-            , fund.fund_name
-            , fund.fund_short_name
-            , fund.security_type
-        FROM ip_pool_status_fund status
-        LEFT JOIN rrs_fundinfo fund ON fund.fund_code = status.fund_code AND fund.is_deleted = 0
-        WHERE status.target_pool_id = #{poolId} AND status.audit_status = '20' AND status.is_deleted = 0
-        ORDER BY status.fund_code ASC
+    <!-- 一次读取本轮所有待清空目标池的当前有效成员 -->
+    <select id="queryExcelPoolMemberList" resultType="com.znty.rrs.entity.excelimport.AssetExcelCheckData$PoolMember">
+        SELECT DISTINCT target_pool_id AS pool_id
+            , fund_code AS object_code
+        FROM ip_pool_status_fund
+        WHERE audit_status = '20' AND is_deleted = 0
+          AND target_pool_id IN
+        <foreach collection="poolIds" item="poolId" open="(" separator="," close=")">
+            #{poolId}
+        </foreach>
+        ORDER BY target_pool_id
+            , fund_code
+    </select>
+    <!-- 按目标池集中统计当前有效基金成员数 -->
+    <select id="queryClearPoolCountList" resultType="com.znty.rrs.entity.excelimport.AssetClearPoolDto">
+        SELECT target_pool_id AS id
+            , COUNT(DISTINCT fund_code) AS member_count
+        FROM ip_pool_status_fund
+        WHERE audit_status = '20' AND is_deleted = 0
+          AND target_pool_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        GROUP BY target_pool_id
     </select>
 </mapper>

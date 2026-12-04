@@ -1,5 +1,6 @@
 package com.znty.rrs.entity.bo;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
 import java.util.Date;
 import lombok.Data;
@@ -34,6 +35,18 @@ public class FundPoolStatusBo {
     /** 是否需要风管领导审批 */
     private Integer needRiskLeaderApproval;
 
+    /** 调整类型常见取值：手工调整=人工选择 / 联动调整=关联池联动 / 互斥调整=互斥池调整 / 关联调整=关联池调整 / 自动调整=系统触发 / Excel导入=文件导入 / 手动批量调整=人工批量发起 */
+    private String adjustType;
+
+    /** 调整模式：调入=进入目标池 / 调出=退出目标池 */
+    private String adjustMode;
+
+    /** 基金调库批次号，使用 FUND 前缀，同一组调库记录共用 */
+    private String adjustBatchNo;
+
+    /** 来源基金调库日志 ID，逻辑关联 ip_adjust_log_fund.id */
+    private Long adjustLogId;
+
     /** 目标池 ID */
     private Long targetPoolId;
 
@@ -43,6 +56,50 @@ public class FundPoolStatusBo {
     /** 投资池类型 */
     private String poolType;
 
+    /** 流程定义 ID 快照 */
+    private Long flowId;
+
+    /** 流程 Key 快照 */
+    private String flowKey;
+
+    /** 流程类型快照：normalInbound=一般调入 / normalOutbound=一般调出 */
+    private String flowType;
+
+    /** 审核状态：20=审批通过 */
+    private String auditStatus;
+
+    /** 调整人 ID */
+    private String adjusterId;
+
+    /** 调整人名称 */
+    private String adjusterName;
+
+    /** 调整原因 */
+    private String adjustReason;
+
+    /** 调整意见 */
+    private String adjustAdvice;
+
+    /** 提交时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private Date submitTime;
+
+    /** 审核时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private Date auditTime;
+
     /** 入池时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date entryTime;
+
+    /** 逻辑删除标志：0=正常 / 1=已删除 */
+    private Integer isDeleted;
+
+    /** 创建时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private Date crteTime;
+
+    /** 修改时间 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private Date updtTime;
 }

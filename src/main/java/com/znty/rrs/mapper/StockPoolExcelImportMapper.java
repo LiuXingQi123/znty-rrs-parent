@@ -1,10 +1,12 @@
 package com.znty.rrs.mapper;
 
-import com.znty.rrs.entity.bo.StockInfoBo;
-import com.znty.rrs.entity.bo.InvestmentPoolBo;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMatch;
+import com.znty.rrs.entity.excelimport.AssetClearPoolDto;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMember;
 import com.znty.rrs.entity.bo.SysImpTmpBo;
 import com.znty.rrs.entity.bo.SysImpTmpDetlBo;
 import java.util.List;
+import java.util.Set;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -103,19 +105,26 @@ public interface StockPoolExcelImportMapper {
      */
     int deleteItemsByImpIdSoft(@Param("impId") String impId);
     /**
-     * 按父子池名称查询支持股票的启用叶子池，多个匹配交由业务拒绝
+     * 按批匹配 Excel 中填写的父子池名称，保留匹配到多个投资池的结果
      *
-     * @param parentPoolName Excel 原始父池名称
-     * @param childPoolName Excel 原始子池名称
-     * @return 符合条件的投资池配置列表
+     * @param names 待匹配的成对父子池名称
+     * @return 支持股票的启用叶子池及其原始查找条件
      */
-    List<InvestmentPoolBo> queryEnabledLeafPoolList(@Param("parentPoolName") String parentPoolName,
-                                                 @Param("childPoolName") String childPoolName);
+    List<PoolMatch> queryExcelPoolMatchList(@Param("names") List<PoolMatch> names);
+
     /**
-     * 查询目标池当前已审批通过的股票成员
+     * 集中读取待清空投资池中已经生效的成员代码
      *
-     * @param poolId 需计算清空差集的目标股票池 ID
-     * @return 符合条件的股票主档列表
+     * @param poolIds 待清空池的实际 ID
+     * @return 按目标池及代码排列的有效成员
      */
-    List<StockInfoBo> queryPoolMemberList(@Param("poolId") Long poolId);
+    List<PoolMember> queryExcelPoolMemberList(@Param("poolIds") Set<Long> poolIds);
+
+    /**
+     * 统计多个目标池当前的有效股票成员数
+     *
+     * @param ids 本次获准查询的池
+     * @return 当前有在池成员的目标池及成员数
+     */
+    List<AssetClearPoolDto> queryClearPoolCountList(@Param("ids") List<Long> ids);
 }

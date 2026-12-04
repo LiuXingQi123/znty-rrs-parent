@@ -3,7 +3,10 @@ package com.znty.rrs.service;
 import com.github.pagehelper.PageHelper;
 import com.znty.rrs.common.enums.AdjustMode;
 import com.znty.rrs.entity.bo.FundInfoBo;
-import com.znty.rrs.entity.bo.InvestmentPoolBo;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMatch;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMember;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData.State;
 import com.znty.rrs.entity.bo.SysImpTmpBo;
 import com.znty.rrs.entity.bo.SysImpTmpDetlBo;
 import com.znty.rrs.entity.fundpooladjust.FundAdjustCheckDto;
@@ -23,7 +26,10 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
@@ -44,6 +50,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -65,6 +72,9 @@ public class FundPoolExcelImportServiceTest {
     private SysImpTmpBo batch;
     /** 当前模拟明细。 */
     private List<SysImpTmpDetlBo> rows;
+
+    /** 针对单独用例设置原始代码对应的基金主档 */
+    private final Map<String, FundInfoBo> masterOverrides = new HashMap<>();
 
     /** 构建不连接数据库的行为测试环境。 */
     @Before
@@ -108,21 +118,35 @@ public class FundPoolExcelImportServiceTest {
             }
             return added.size();
         });
-        when(mapper.queryEnabledLeafPoolList(anyString(), anyString())).thenAnswer(invocation -> {
-            InvestmentPoolBo pool = new InvestmentPoolBo();
-            pool.setId(Long.valueOf(invocation.<String>getArgument(1).replace("池", "")));
-            pool.setPoolType("fund");
-            return Collections.singletonList(pool);
+        when(mapper.queryExcelPoolMatchList(anyList())).thenAnswer(invocation -> {
+            List<PoolMatch> names = invocation.getArgument(0);
+            List<PoolMatch> matches = new ArrayList<>();
+            for (PoolMatch pair : names) {
+                PoolMatch match = new PoolMatch();
+                match.setParentPoolName(pair.getParentPoolName());
+                match.setChildPoolName(pair.getChildPoolName());
+                match.setPoolId(Long.valueOf(pair.getChildPoolName().replace("池", "")));
+                match.setPoolType("fund");
+                matches.add(match);
+            }
+            return matches;
         });
-        when(fundMapper.queryFundByCode(anyString())).thenAnswer(invocation -> {
-            FundInfoBo fund = new FundInfoBo();
-            fund.setFundCode(invocation.getArgument(0));
-            fund.setFundName("权威基金名称");
-            fund.setFundShortName("权威简称");
-            fund.setSecurityType("fund_stock");
-            return fund;
+        when(fundMapper.queryExcelMasterList(anyList())).thenAnswer(invocation -> {
+            List<String> codes = invocation.getArgument(0);
+            List<FundInfoBo> masters = new ArrayList<>();
+            for (String code : codes) {
+                FundInfoBo master = new FundInfoBo();
+                master.setFundCode(code);
+                master.setFundName("权威基金名称");
+                master.setFundShortName("权威简称");
+                master.setSecurityType("fund_stock");
+                masters.add(masterOverrides.getOrDefault(code, master));
+            }
+            return masters;
         });
-        when(adjustService.checkExcelImportAdjust(any(), eq("1"))).thenAnswer(invocation -> {
+        when(adjustService.loadExcelCheckData(anyString())).thenAnswer(invocation ->
+                new AssetExcelCheckData(Collections.emptyMap(), Collections.emptyList(), Collections.emptySet()));
+        when(adjustService.checkExcelImportAdjust(any(), eq("1"), any(), any())).thenAnswer(invocation -> {
             FundAdjustCheckReq request = invocation.getArgument(0);
             // 生成基金业务组件正常返回的一般流程结果
             return result(request, null);
@@ -132,7 +156,8 @@ public class FundPoolExcelImportServiceTest {
         FundAdjustSubmitDto submitted = new FundAdjustSubmitDto();
         submitted.setAdjustLogIds(Collections.singletonList(101L));
         submitted.setAdjustBatchNos(Collections.singletonList("FUND001"));
-        when(adjustService.addExcelImportAdjustLogList(anyList())).thenReturn(Collections.singletonList(submitted));
+        when(adjustService.addExcelImportAdjustLogList(anyList())).thenAnswer(invocation ->
+                Collections.nCopies(invocation.<List<FundPoolAdjustSubmitReq>>getArgument(0).size(), submitted));
     }
 
     /** 清理 Mock Mapper 未消费的分页线程状态。 */
@@ -249,7 +274,7 @@ public class FundPoolExcelImportServiceTest {
         assertEquals("not-number", dto.getItems().getRecords().get(0).getFundScoreRaw());
         assertFalse(dto.getCheckItems().get(0).isCanAdjust());
         assertTrue(rows.get(0).getChkDscr().contains("合法数字"));
-        verify(adjustService, never()).checkExcelImportAdjust(any(), anyString());
+        verify(adjustService, never()).checkExcelImportAdjust(any(), anyString(), any(), any());
     }
 
     /** 存储精度校验只防数据截断，不引入基金评分准入范围。 */
@@ -291,8 +316,20 @@ public class FundPoolExcelImportServiceTest {
         clear.setFundCode("F2");
         FundInfoBo pending = new FundInfoBo();
         pending.setFundCode("F3");
-        when(mapper.queryPoolMemberList(10L)).thenReturn(Arrays.asList(keep, clear, pending));
-        when(fundMapper.queryFundHasPendingProcess(eq("F3"), eq(10L), isNull())).thenReturn(true);
+        when(mapper.queryExcelPoolMemberList(Collections.singleton(10L))).thenReturn(Arrays.asList(
+                member(keep.getFundCode()), member(clear.getFundCode()), member(pending.getFundCode())));
+        doAnswer(invocation -> {
+            AssetExcelCheckData data = invocation.getArgument(0);
+            Set<String> codes = invocation.getArgument(1);
+            if (codes.contains("F3")) {
+                State pendingState = new State();
+                pendingState.setObjectCode("F3");
+                pendingState.setPoolId(10L);
+                pendingState.setStateType("pending");
+                data.addStates(Collections.singletonList(pendingState));
+            }
+            return null;
+        }).when(adjustService).loadExcelStates(any(), any(), isNull(), isNull());
         // 构造校验请求，验证失败行保留集合和在途差集成员跳过
         FundPoolExcelImportDto checked = service.checkImport(request());
         assertEquals(2, checked.getCheckItems().size());
@@ -365,7 +402,7 @@ public class FundPoolExcelImportServiceTest {
         assertEquals(Integer.valueOf(1), captured.getValue().get(1).getNeedRiskLeaderApproval());
         assertEquals(AdjustMode.IN.getCode(), captured.getValue().get(0).getItems().get(0).getAdjustMode());
         ArgumentCaptor<FundAdjustCheckReq> checkedRequest = ArgumentCaptor.forClass(FundAdjustCheckReq.class);
-        verify(adjustService, org.mockito.Mockito.times(2)).checkExcelImportAdjust(checkedRequest.capture(), eq("1"));
+        verify(adjustService, org.mockito.Mockito.times(2)).checkExcelImportAdjust(checkedRequest.capture(), eq("1"), any(), any());
         assertEquals(AdjustMode.IN.getCode(), checkedRequest.getValue().getItems().get(0).getAdjustMode());
     }
 
@@ -377,7 +414,7 @@ public class FundPoolExcelImportServiceTest {
         // 构造另一来源行，验证相同关系目标池的跨组冲突
         rows.add(row(2L, "F1", 20L, "60", "other", "1"));
         batch.setTotalCount(2);
-        when(adjustService.checkExcelImportAdjust(any(), eq("1"))).thenAnswer(invocation -> {
+        when(adjustService.checkExcelImportAdjust(any(), eq("1"), any(), any())).thenAnswer(invocation -> {
             // 不同方向的相同关系目标池也视为冲突
             FundAdjustCheckReq request = invocation.getArgument(0);
             // 构造通过的主项校验结果，供追加冲突关系项
@@ -401,7 +438,7 @@ public class FundPoolExcelImportServiceTest {
     public void failedReportPrimaryShouldBlockRelations() {
         // 构造报告限制用例的主项来源行
         rows.add(row(1L, "F1", 10L, "50", "stock", "0"));
-        when(adjustService.checkExcelImportAdjust(any(), eq("1"))).thenAnswer(invocation -> {
+        when(adjustService.checkExcelImportAdjust(any(), eq("1"), any(), any())).thenAnswer(invocation -> {
             FundAdjustCheckReq request = invocation.getArgument(0);
             // 报告失败由基金内部导入检查入口提前返回
             FundAdjustCheckDto dto = result(request, "Excel 导入暂不支持提交基金报告");
@@ -424,7 +461,7 @@ public class FundPoolExcelImportServiceTest {
         FundPoolExcelImportReq request = request();
         request.setCurrentUserId("2");
         // 构造基金调整检查通过的结果，将阻断原因限定为导入权限
-        when(adjustService.checkExcelImportAdjust(any(), eq("2"))).thenAnswer(invocation -> result(invocation.getArgument(0), null));
+        when(adjustService.checkExcelImportAdjust(any(), eq("2"), any(), any())).thenAnswer(invocation -> result(invocation.getArgument(0), null));
         assertFalse(service.checkImport(request).getCheckItems().get(0).isCanAdjust());
         assertTrue(rows.get(0).getChkDscr().contains("Excel 导入"));
     }
@@ -444,7 +481,7 @@ public class FundPoolExcelImportServiceTest {
             service.submitImport(request);
             fail("伪造流程应失败");
         } catch (BizException ex) {
-            assertTrue(ex.getMessage().contains("一般审批流程"));
+            assertTrue(ex.getMessage().contains("目标池审批流程"));
         }
         verify(adjustService, never()).addExcelImportAdjustLogList(anyList());
     }
@@ -502,9 +539,9 @@ public class FundPoolExcelImportServiceTest {
         }
     }
 
-    /** 多来源冲突说明保留有限的明细和来源组总数 */
+    /** 大量重复行仍只提示各自对应的第一行 */
     @Test
-    public void manyConflictsShouldKeepBoundedLocationSummary() {
+    public void manyDuplicatesShouldKeepOnlyFirstRow() {
         for (long index = 1; index <= 20; index++) {
             // 全部来源使用同一基金和池，不允许静默合并
             rows.add(row(index, "F1", 10L, "80", "stock", "0"));
@@ -512,8 +549,8 @@ public class FundPoolExcelImportServiceTest {
         batch.setTotalCount(20);
         // 构造校验请求，验证大量冲突来源的定位摘要受到长度约束
         FundPoolExcelImportDto dto = service.checkImport(request());
-        assertTrue(dto.getCheckItems().stream().noneMatch(FundPoolExcelImportCheckItemDto::isCanAdjust));
-        assertTrue(rows.get(0).getChkDscr().contains("共 20 个来源组"));
+        assertEquals(1L, dto.getCheckItems().stream().filter(FundPoolExcelImportCheckItemDto::isCanAdjust).count());
+        assertTrue(rows.get(19).getChkDscr().contains("第 2 行"));
         assertTrue(batch.getResultJson().length() < 30000);
     }
 
@@ -526,8 +563,11 @@ public class FundPoolExcelImportServiceTest {
         FundInfoBo fund = new FundInfoBo();
         fund.setFundCode("FUND001.SH");
         fund.setFundName("权威基金名称");
-        when(fundMapper.queryFundByCode("FUND001.sh")).thenReturn(fund);
-        when(mapper.queryPoolMemberList(10L)).thenReturn(Collections.singletonList(fund));
+        masterOverrides.put("FUND001.sh", fund);
+        masterOverrides.put(fund.getFundCode(), fund);
+        masterOverrides.put(fund.getFundCode(), fund);
+        masterOverrides.put(fund.getFundCode(), fund);
+        when(mapper.queryExcelPoolMemberList(Collections.singleton(10L))).thenReturn(Collections.singletonList(member(fund.getFundCode())));
         // 构造校验请求，验证非法评分行按主档规范代码保留基金
         FundPoolExcelImportDto dto = service.checkImport(request());
         assertEquals(1, dto.getCheckItems().size());
@@ -544,7 +584,10 @@ public class FundPoolExcelImportServiceTest {
         FundInfoBo fund = new FundInfoBo();
         fund.setFundCode("FUND001.SH");
         fund.setFundName("权威基金名称");
-        when(fundMapper.queryFundByCode("FUND001.sh")).thenReturn(fund);
+        masterOverrides.put("FUND001.sh", fund);
+        masterOverrides.put(fund.getFundCode(), fund);
+        masterOverrides.put(fund.getFundCode(), fund);
+        masterOverrides.put(fund.getFundCode(), fund);
         // 构造校验请求，识别原始代码对应的基金主档
         service.checkImport(request());
         // 构造提交请求，验证规范代码与原始来源代码同时保留
@@ -558,7 +601,7 @@ public class FundPoolExcelImportServiceTest {
 
     /** 大小写不同的原始代码识别为同一主档，不能产生重复来源申请。 */
     @Test
-    public void canonicalCodeShouldIdentifyCaseVariantSourceConflicts() {
+    public void canonicalCodeShouldKeepFirstCaseVariantSource() {
         // 构造使用小写后缀的第一个原始来源行
         rows.add(row(1L, "FUND001.sh", 10L, "80", "stock", "0"));
         // 构造规范后缀的第二个来源行，验证大小写变体仍属同一基金
@@ -567,11 +610,14 @@ public class FundPoolExcelImportServiceTest {
         FundInfoBo fund = new FundInfoBo();
         fund.setFundCode("FUND001.SH");
         fund.setFundName("权威基金名称");
-        when(fundMapper.queryFundByCode("FUND001.sh")).thenReturn(fund);
-        // 构造校验请求，验证规范代码识别跨来源组冲突
+        masterOverrides.put("FUND001.sh", fund);
+        masterOverrides.put(fund.getFundCode(), fund);
+        masterOverrides.put(fund.getFundCode(), fund);
+        masterOverrides.put(fund.getFundCode(), fund);
         FundPoolExcelImportDto dto = service.checkImport(request());
-        assertTrue(dto.getCheckItems().stream().noneMatch(FundPoolExcelImportCheckItemDto::isCanAdjust));
-        assertTrue(rows.get(0).getChkDscr().contains("第 3 行"));
+        assertTrue(dto.getCheckItems().get(0).isCanAdjust());
+        assertTrue(!dto.getCheckItems().get(1).isCanAdjust());
+        assertTrue(rows.get(1).getChkDscr().contains("第 2 行"));
     }
 
     /** 首个工作表超过 20000 个非空数据行时拒绝上传 */
@@ -733,5 +779,50 @@ public class FundPoolExcelImportServiceTest {
     @SuppressWarnings({"unchecked", "rawtypes"})
     private ArgumentCaptor<List<FundPoolAdjustSubmitReq>> listCaptor() {
         return ArgumentCaptor.forClass((Class) List.class);
+    }
+    /** 全选模式只提交未取消的基金来源，并拒绝不属于本轮快照的结果 ID */
+    @Test
+    public void pagedSubmitShouldExcludeUncheckedRows() {
+        rows.add(row(1L, "F1", 10L, "50", "stock", "0"));
+        rows.add(row(2L, "F2", 20L, "60", "other", "1"));
+        List<FundPoolExcelImportCheckItemDto> checked = service.checkImport(request()).getCheckItems();
+        checked.get(0).setCheckResultId("10");
+        checked.get(1).setCheckResultId("20");
+        batch.setResultJson("{\"checkVersion\":\"20261203100000000\",\"checkPassCount\":2}");
+        ExcelImportCheckSnapshotService snapshot = mock(ExcelImportCheckSnapshotService.class);
+        when(snapshot.queryFundSnapshot(eq(batch), any())).thenReturn(checked);
+        when(snapshot.queryAssetSourceItems("IMPORT", Collections.singleton(2L)))
+                .thenReturn(Collections.singletonMap(2L, rows.get(1)));
+        when(snapshot.resolveFundSelection(anyList(), any())).thenCallRealMethod();
+        ReflectionTestUtils.setField(service, "excelImportCheckSnapshotService", snapshot);
+        FundPoolExcelImportReq req = request();
+        req.setCheckVersion("20261203100000000");
+        req.setSelectionResultIds(Collections.singletonList("999"));
+        try {
+            service.submitImport(req);
+            fail("伪造校验项不能提交");
+        } catch (BizException ex) {
+            assertTrue(ex.getMessage().contains("与当前校验结果不一致"));
+        }
+
+        req.setSelectionResultIds(Collections.singletonList("10"));
+        service.submitImport(req);
+        verify(adjustService).addExcelImportAdjustLogList(org.mockito.ArgumentMatchers.argThat(items ->
+                items.size() == 1 && "F2".equals(items.get(0).getFundCode())));
+        verify(snapshot).saveAssetSubmittedSources("IMPORT", Collections.singletonMap(2L, 101L));
+        verify(fundMapper, never()).queryFundByCode(anyString());
+    }
+
+    /**
+     * 构造清空校验用的目标池成员
+     *
+     * @param code 测试成员的主档代码
+     * @return 测试目标池中的成员
+     */
+    private PoolMember member(String code) {
+        PoolMember member = new PoolMember();
+        member.setPoolId(10L);
+        member.setObjectCode(code);
+        return member;
     }
 }

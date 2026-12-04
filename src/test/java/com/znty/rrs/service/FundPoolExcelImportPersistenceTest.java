@@ -2,8 +2,8 @@ package com.znty.rrs.service;
 
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInterceptor;
-import com.znty.rrs.entity.bo.FundInfoBo;
-import com.znty.rrs.entity.bo.InvestmentPoolBo;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMatch;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMember;
 import com.znty.rrs.entity.bo.SysImpTmpBo;
 import com.znty.rrs.entity.bo.SysImpTmpDetlBo;
 import com.znty.rrs.entity.fundpoolexcelimport.FundPoolExcelImportDto;
@@ -78,12 +78,12 @@ public class FundPoolExcelImportPersistenceTest {
                 + ",is_deleted INT,crte_time TIMESTAMP,updt_time TIMESTAMP)");
         jdbc.execute("CREATE TABLE sys_imp_tmp_detl (id BIGINT AUTO_INCREMENT PRIMARY KEY"
                 + ",imp_detl_id VARCHAR(32),imp_id VARCHAR(32),row_no INT,chk_rslt VARCHAR(1)"
-                + ",chk_dscr VARCHAR(2000),save_rslt VARCHAR(1),save_dscr VARCHAR(500),imp_time TIMESTAMP"
+                + ",chk_dscr VARCHAR(2000),save_rslt VARCHAR(1),save_dscr VARCHAR(500),ref_id BIGINT,imp_time TIMESTAMP"
                 + ",opter_id VARCHAR(32),fld001 VARCHAR(200),fld002 VARCHAR(200),fld003 VARCHAR(200)"
                 + ",fld004 VARCHAR(200),fld005 VARCHAR(200),fld006 VARCHAR(200),fld007 VARCHAR(200)"
                 + ",fld009 VARCHAR(200),fld010 VARCHAR(200),is_deleted INT,crte_time TIMESTAMP,updt_time TIMESTAMP)");
         jdbc.execute("CREATE TABLE ip_investment_pool (id BIGINT PRIMARY KEY,parent_id BIGINT"
-                + ",pool_name VARCHAR(200),variety_codes VARCHAR(200),status VARCHAR(40),is_deleted INT)");
+                + ",pool_name VARCHAR(200),variety_codes VARCHAR(200),status VARCHAR(40),is_deleted INT,pool_type VARCHAR(40))");
         jdbc.execute("CREATE TABLE ip_pool_status_fund (id BIGINT PRIMARY KEY,fund_code VARCHAR(40)"
                 + ",target_pool_id BIGINT,audit_status VARCHAR(2),is_deleted INT)");
         jdbc.execute("CREATE TABLE rrs_fundinfo (fund_code VARCHAR(40),fund_name VARCHAR(200)"
@@ -241,19 +241,23 @@ public class FundPoolExcelImportPersistenceTest {
     /** 解析只返回启用基金叶子池，并保留同名多匹配供服务明确拒绝。 */
     @Test
     public void shouldResolveOnlyEnabledFundLeavesAndPreserveAmbiguity() {
-        jdbc.update("INSERT INTO ip_investment_pool VALUES"
+        jdbc.update("INSERT INTO ip_investment_pool (id,parent_id,pool_name,variety_codes,status,is_deleted) VALUES"
                 + " (1,NULL,'基金池','[]','enabled',0)"
                 + ",(2,1,'基础池','[\"fund\"]','enabled',0)"
                 + ",(3,1,'基础池','[\"bond\"]','enabled',0)"
                 + ",(4,1,'基础池','[\"fund\"]','disabled',0)"
                 + ",(5,1,'基础池','[\"fund\"]','enabled',1)");
-        assertThat(mapper.queryEnabledLeafPoolList("基金池", "基础池"))
-                .extracting(InvestmentPoolBo::getId).containsExactly(2L);
-        jdbc.update("INSERT INTO ip_investment_pool VALUES (6,1,'基础池','[\"fund\"]','enabled',0)");
-        assertThat(mapper.queryEnabledLeafPoolList("基金池", "基础池")).hasSize(2);
-        jdbc.update("INSERT INTO ip_investment_pool VALUES (7,2,'下级池','[\"fund\"]','enabled',0)");
-        assertThat(mapper.queryEnabledLeafPoolList("基金池", "基础池"))
-                .extracting(InvestmentPoolBo::getId).containsExactly(6L);
+        assertThat(mapper.queryExcelPoolMatchList(Collections.singletonList(new PoolMatch("基金池", "基础池"))))
+                .extracting(PoolMatch::getPoolId).containsExactly(2L);
+        jdbc.update("INSERT INTO ip_investment_pool (id,parent_id,pool_name,variety_codes,status,is_deleted) VALUES (6,1,'基础池','[\"fund\"]','enabled',0)");
+        assertThat(mapper.queryExcelPoolMatchList(Collections.singletonList(new PoolMatch("基金池", "基础池")))).hasSize(2);
+        jdbc.update("INSERT INTO ip_investment_pool (id,parent_id,pool_name,variety_codes,status,is_deleted) VALUES (7,2,'下级池','[\"fund\"]','enabled',0)");
+        assertThat(mapper.queryExcelPoolMatchList(Collections.singletonList(new PoolMatch("基金池", "基础池"))))
+                .extracting(PoolMatch::getPoolId).containsExactly(6L);
+        jdbc.update("INSERT INTO ip_investment_pool (id,parent_id,pool_name,variety_codes,status,is_deleted)"
+                + " VALUES (8,NULL,'独立基金池','[\"fund\"]','enabled',0)");
+        assertThat(mapper.queryExcelPoolMatchList(Collections.singletonList(new PoolMatch("独立基金池", "独立基金池"))))
+                .extracting(PoolMatch::getPoolId).containsExactly(8L);
     }
 
     /** 清空成员只来自已审批通过的有效基金状态，主档缺失仍保留代码供校验报错。 */
@@ -263,9 +267,8 @@ public class FundPoolExcelImportPersistenceTest {
         jdbc.update("INSERT INTO ip_pool_status_fund VALUES"
                 + " (1,'F001',145,'20',0),(2,'F002',145,'00',0)"
                 + ",(3,'F003',145,'20',1),(4,'F004',146,'20',0),(5,'MISSING',145,'20',0)");
-        assertThat(mapper.queryPoolMemberList(145L)).extracting(FundInfoBo::getFundCode)
+        assertThat(mapper.queryExcelPoolMemberList(Collections.singleton(145L))).extracting(PoolMember::getObjectCode)
                 .containsExactly("F001", "MISSING");
-        assertThat(mapper.queryPoolMemberList(145L).get(1).getFundName()).isNull();
     }
 
     /**

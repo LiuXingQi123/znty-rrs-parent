@@ -4,6 +4,7 @@ import com.znty.rrs.entity.bo.SysImpTmpChkDetlBo;
 import com.znty.rrs.entity.bo.SysImpTmpDetlBo;
 import com.znty.rrs.entity.excelimport.ExcelImportCheckReq;
 import java.util.List;
+import java.util.Map;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -12,6 +13,24 @@ import org.apache.ibatis.annotations.Param;
  */
 @Mapper
 public interface ExcelImportCheckSnapshotMapper {
+
+    /**
+     * 按本批来源行主键读取实际提交涉及的原始明细
+     *
+     * @param impId 导入批次号
+     * @param ids 已勾选项对应的来源主键
+     * @return 当前批次中仍有效的来源行
+     */
+    List<SysImpTmpDetlBo> queryAssetSourceItemList(@Param("impId") String impId, @Param("ids") List<Long> ids);
+
+    /**
+     * 回写基金或股票实际提交的来源行及其首条调库日志
+     *
+     * @param impId 导入批次号
+     * @param refs 来源行主键到调库日志主键的对应关系
+     * @return 已回写行数
+     */
+    int editAssetSourceItemSaveList(@Param("impId") String impId, @Param("refs") Map<Long, Long> refs);
 
     /**
      * 批量新增校验项并回填主键
@@ -90,4 +109,18 @@ public interface ExcelImportCheckSnapshotMapper {
     List<SysImpTmpChkDetlBo> queryCheckFlowPrimaryList(@Param("batchId") Long batchId,
             @Param("version") String version, @Param("firstId") long firstId, @Param("lastId") long lastId,
             @Param("sourceIds") List<Long> sourceIds);
+
+    /**
+     * 按基金、股票来源组批量查询还可调整的主项，包括清空主项
+     *
+     * @param batchId 导入批次主键
+     * @param version 当前校验版本
+     * @param firstId 当前校验最小结果主键
+     * @param lastId 当前校验最大结果主键
+     * @param groupKeys 当前提交页配套项的分组标识
+     * @return 分组主项及其默认流程快照
+     */
+    List<SysImpTmpChkDetlBo> queryAssetFlowPrimaryList(@Param("batchId") Long batchId,
+            @Param("version") String version, @Param("firstId") long firstId, @Param("lastId") long lastId,
+            @Param("groupKeys") List<String> groupKeys);
 }

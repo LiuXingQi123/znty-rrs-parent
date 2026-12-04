@@ -56,4 +56,7 @@ public class FundPoolExcelImportItemDto {
 
     /** 保存说明 */
     private String saveDscr;
+
+    /** 本行实际提交的首条调库日志 ID */
+    private Long refId;
 }

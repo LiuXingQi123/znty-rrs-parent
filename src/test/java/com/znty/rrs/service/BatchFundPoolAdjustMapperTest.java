@@ -6,6 +6,7 @@ import com.znty.rrs.entity.batchfundpooladjust.BatchFundPoolAdjustReq;
 import com.znty.rrs.entity.batchfundpooladjust.BatchFundPoolDto;
 import com.znty.rrs.entity.fundpooladjust.FundInfoDto;
 import com.znty.rrs.mapper.BatchFundPoolAdjustMapper;
+import com.znty.rrs.mapper.FundPoolAdjustMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collections;
@@ -74,9 +75,10 @@ public class BatchFundPoolAdjustMapperTest {
         Configuration configuration = new Configuration();
         configuration.setMapUnderscoreToCamelCase(true);
         configuration.setEnvironment(new Environment("batch-fund-test", new JdbcTransactionFactory(), database));
-        String resource = "mapper/BatchFundPoolAdjustMapper.xml";
-        try (InputStream stream = getClass().getClassLoader().getResourceAsStream(resource)) {
-            new XMLMapperBuilder(stream, configuration, resource, configuration.getSqlFragments()).parse();
+        for (String resource : new String[]{"mapper/BatchFundPoolAdjustMapper.xml", "mapper/FundPoolAdjustMapper.xml"}) {
+            try (InputStream stream = getClass().getClassLoader().getResourceAsStream(resource)) {
+                new XMLMapperBuilder(stream, configuration, resource, configuration.getSqlFragments()).parse();
+            }
         }
         session = new SqlSessionFactoryBuilder().build(configuration).openSession();
         mapper = session.getMapper(BatchFundPoolAdjustMapper.class);
@@ -91,6 +93,17 @@ public class BatchFundPoolAdjustMapperTest {
         if (database != null) {
             database.shutdown();
         }
+    }
+
+    /** 基金详情展示类型名称，主档按表读取类型编码 */
+    @Test
+    public void fundDetailShouldReadTypeNameWithoutAddingItToMaster() {
+        FundPoolAdjustMapper fundMapper = session.getMapper(FundPoolAdjustMapper.class);
+        assertThat(fundMapper.queryFundByCode("F2").getSecurityType()).isEqualTo("bond_fund");
+
+        FundInfoDto detail = fundMapper.queryFundDetailByCode("F2");
+        assertThat(detail.getSecurityTypeName()).isEqualTo("债券基金");
+        assertThat(fundMapper.queryFundDetailByCode("F5")).isNull();
     }
 
     /** 调入候选排除有效在池、终止、删除和非基金，保留有效临时基金。 */

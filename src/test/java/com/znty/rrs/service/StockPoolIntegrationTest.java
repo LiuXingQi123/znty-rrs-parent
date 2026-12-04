@@ -268,6 +268,12 @@ public class StockPoolIntegrationTest {
         assertThat(first.getTotal()).isEqualTo(2);
         StockPoolQueryDto row=first.getRecords().get(0);
         assertThat(row.getLatestRating()).isEqualTo("overweight"); assertThat(row.getPreviousRating()).isEqualTo("buy");
+        StockPoolAdjustReq detailReq = new StockPoolAdjustReq();
+        detailReq.setStockCode("600001.SH");
+        StockInfoDto detail = apply.queryStockDetail(detailReq);
+        assertThat(detail.getSecurityTypeName()).isEqualTo("A股");
+        assertThat(detail.getLatestRating()).isEqualTo("overweight");
+        assertThat(detail.getPreviousRating()).isEqualTo("buy");
         req.setPageIndex(2); assertThat(queries.queryStockPoolPage(req).getRecords().get(0).getTargetPoolId()).isNotEqualTo(row.getTargetPoolId());
         req.setCurrentUserId("3"); assertThat(queries.queryStockPoolPage(req).getTotal()).isZero();
         req.setMyStocks(false); assertThat(queries.queryStockPoolPage(req).getTotal()).isEqualTo(2);

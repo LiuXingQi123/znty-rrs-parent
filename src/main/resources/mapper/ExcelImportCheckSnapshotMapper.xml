@@ -207,6 +207,35 @@
         </foreach>
     </update>
 
+    <!-- 仅批量读取本次基金或股票提交涉及的原始行 -->
+    <select id="queryAssetSourceItemList" resultType="com.znty.rrs.entity.bo.SysImpTmpDetlBo">
+        SELECT *
+        FROM sys_imp_tmp_detl
+        WHERE imp_id = #{impId} AND is_deleted = 0
+          AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <!-- 批量记录基金或股票实际提交的原始来源及其日志主键 -->
+    <update id="editAssetSourceItemSaveList">
+        UPDATE sys_imp_tmp_detl
+        SET save_rslt = '1'
+            , save_dscr = '提交成功'
+            , ref_id = CASE id
+              <foreach collection="refs" index="sourceId" item="logId">
+                  WHEN #{sourceId} THEN #{logId}
+              </foreach>
+              END
+            , updt_time = CURRENT_TIMESTAMP
+        WHERE imp_id = #{impId} AND is_deleted = 0
+          AND id IN
+        <foreach collection="refs" index="sourceId" item="logId" open="(" separator="," close=")">
+            #{sourceId}
+        </foreach>
+    </update>
+
     <!-- 按批次号和来源行主键批量标记提交成功 -->
     <update id="editSourceItemSaveList">
         UPDATE sys_imp_tmp_detl
@@ -220,4 +249,21 @@
             #{id}
         </foreach>
     </update>
+
+    <!-- 按分组一次读取基金、股票配套项的来源主项 -->
+    <select id="queryAssetFlowPrimaryList" resultType="com.znty.rrs.entity.bo.SysImpTmpChkDetlBo">
+        SELECT id
+            , adjust_group_key
+            , snapshot_json
+        FROM sys_imp_tmp_chk_detl
+        WHERE id BETWEEN #{firstId} AND #{lastId}
+          AND imp_tmp_id = #{batchId}
+          AND check_version = #{version}
+          AND can_adjust = 1
+          AND flow_primary = 1
+          AND adjust_group_key IN
+        <foreach collection="groupKeys" item="groupKey" open="(" separator="," close=")">
+            #{groupKey}
+        </foreach>
+    </select>
 </mapper>

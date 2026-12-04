@@ -3,10 +3,14 @@ package com.znty.rrs.controller;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.znty.rrs.common.ApiResponse;
 import com.znty.rrs.common.PageResult;
+import com.znty.rrs.entity.excelimport.AssetClearPoolDto;
+import com.znty.rrs.entity.excelimport.AssetExcelClearReq;
 import com.znty.rrs.entity.stockpoolexcelimport.StockPoolExcelImportDto;
 import com.znty.rrs.entity.stockpoolexcelimport.StockPoolExcelImportItemDto;
 import com.znty.rrs.entity.stockpoolexcelimport.StockPoolExcelImportReq;
+import com.znty.rrs.service.AssetExcelClearService;
 import com.znty.rrs.service.StockPoolExcelImportService;
+import java.util.List;
 import javax.annotation.Resource;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,6 +27,10 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("/api/v1/stockPoolExcelImport")
 public class StockPoolExcelImportController {
+
+    /** 独立清空目标池业务组件 */
+    @Resource
+    private AssetExcelClearService assetExcelClearService;
 
     /** 股票池 Excel 导入业务组件 */
     @Resource
@@ -108,5 +116,27 @@ public class StockPoolExcelImportController {
     @PostMapping("/cancelImport")
     public ApiResponse<StockPoolExcelImportDto> cancelImport(@RequestBody StockPoolExcelImportReq req) {
         return ApiResponse.success(stockPoolExcelImportService.cancelImport(req));
+    }
+
+    /**
+     * 查询可独立清空的股票池及当前成员数
+     *
+     * @param req 当前操作人
+     * @return 可清空的目标池
+     */
+    @PostMapping("/queryClearPoolList")
+    public ApiResponse<List<AssetClearPoolDto>> queryClearPoolList(@RequestBody AssetExcelClearReq req) {
+        return ApiResponse.success(assetExcelClearService.queryClearPoolList(req, "stock"));
+    }
+
+    /**
+     * 通过专用直通流程清空所选股票池
+     *
+     * @param req 所选池和清空参数
+     * @return 已生效的调库日志 ID
+     */
+    @PostMapping("/clearPools")
+    public ApiResponse<List<Long>> clearPools(@RequestBody AssetExcelClearReq req) {
+        return ApiResponse.success(assetExcelClearService.clearPools(req, "stock"));
     }
 }

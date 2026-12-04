@@ -1,10 +1,12 @@
 package com.znty.rrs.mapper;
 
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData.State;
 import com.znty.rrs.entity.bo.FundAdjustLogBo;
 import com.znty.rrs.entity.bo.FundAdjustStepBo;
 import com.znty.rrs.entity.bo.FundInfoBo;
 import com.znty.rrs.entity.bo.PoolRelationBo;
 import com.znty.rrs.entity.common.SecurityTypeOptionDto;
+import com.znty.rrs.entity.fundpooladjust.FundAdjustLogDto;
 import com.znty.rrs.entity.fundpooladjust.FundInfoDto;
 import com.znty.rrs.entity.fundpooladjust.FundPoolAdjustReq;
 import com.znty.rrs.entity.fundpooladjust.FundPoolDto;
@@ -43,6 +45,34 @@ public interface FundPoolAdjustMapper {
     FundInfoBo queryFundByCode(@Param("fundCode") String fundCode);
 
     /**
+     * 按基金代码查询详情和产品类型名称
+     *
+     * @param fundCode 基金代码
+     * @return 基金详情，不存在时返回 null
+     */
+    FundInfoDto queryFundDetailByCode(@Param("fundCode") String fundCode);
+
+    /**
+     * 按一批代码查询当前基金主档
+     *
+     * @param codes 待匹配的代码
+     * @return 已匹配的主档列表
+     */
+    List<FundInfoBo> queryExcelMasterList(@Param("codes") List<String> codes);
+
+    /**
+     * 批量查询基金的有效在池、在途、有效临时代码及近期申请
+     *
+     * @param codes 本批主档代码
+     * @param userId 提交人 ID，校验时为空
+     * @param recentSince 近期申请的起始时间，校验时为空
+     * @return 本批代码的池状态、有效临时代码及申请记录
+     */
+    List<State> queryExcelStateList(@Param("codes") List<String> codes,
+                                    @Param("userId") String userId, @Param("recentSince") Date recentSince);
+
+
+    /**
      * 按主键顺序锁定基金主档并读取最新状态，供调库及临时代码变更共用
      *
      * 清除当前 SqlSession 的查询缓存，保证锁后日志及步骤复核不复用锁前结果
@@ -74,7 +104,7 @@ public interface FundPoolAdjustMapper {
      * @param req 调库批次号或调库记录 ID
      * @return 基金调库记录列表
      */
-    List<FundAdjustLogBo> queryAdjustLogList(FundPoolAdjustReq req);
+    List<FundAdjustLogDto> queryAdjustLogList(FundPoolAdjustReq req);
 
     /**
      * 查询指定批次或调库记录的基金审批步骤
@@ -206,6 +236,22 @@ public interface FundPoolAdjustMapper {
     int deleteFundPoolStatus(@Param("fundCode") String fundCode, @Param("targetPoolId") Long targetPoolId);
 
     /**
+     * 批量新增已经直通的基金在池状态
+     *
+     * @param items 已获批且具有日志 ID 的调入记录
+     * @return 实际写入的池状态条数
+     */
+    int addExcelPoolStatusList(@Param("items") List<FundAdjustLogBo> items);
+
+    /**
+     * 批量结束已直通调出的基金在池状态
+     *
+     * @param items 已获批的调出记录，按主档代码和目标池匹配
+     * @return 实际结束的池状态条数
+     */
+    int deleteExcelPoolStatusList(@Param("items") List<FundAdjustLogBo> items);
+
+    /**
      * 查询基金在指定池的入池时间
      *
      * @param fundCode 基金代码
@@ -280,6 +326,23 @@ public interface FundPoolAdjustMapper {
      * @return 新增记录数
      */
     int addAdjustLog(FundAdjustLogBo log);
+
+    /**
+     * 批量写入基金 Excel 调库日志并回填主键
+     *
+     * @param items 待写入的调库日志
+     * @return 写入的日志条数
+     */
+    int addExcelAdjustLogList(@Param("items") List<FundAdjustLogBo> items);
+
+    /**
+     * 批量写入基金 Excel 调库的初始审批步骤
+     *
+     * @param items 待写入的审批步骤
+     * @return 写入的步骤条数
+     */
+    int addExcelAdjustStepList(@Param("items") List<FundAdjustStepBo> items);
+
 
     /**
      * 新增基金调库步骤

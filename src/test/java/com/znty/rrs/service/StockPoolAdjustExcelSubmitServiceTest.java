@@ -8,6 +8,7 @@ import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInterceptor;
 import com.znty.rrs.common.PageResult;
 import com.znty.rrs.entity.bo.*;
+import com.znty.rrs.entity.excelimport.AssetExcelClearReq;
 import com.znty.rrs.entity.excelimport.ExcelImportCheckReq;
 import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportCheckItemDto;
 import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportReq;
@@ -24,6 +25,7 @@ import java.nio.file.Paths;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
 import org.apache.ibatis.mapping.Environment;
@@ -213,19 +215,98 @@ public class StockPoolAdjustExcelSubmitServiceTest {
 
 
 
-    /** 失败关系项保留原因但不阻断可提交主项。 */
-    @Test public void failedRelationShouldRemainVisibleAndBeSkippedOnSubmit() throws Exception {
+    /** 联动池停用时保留关系项提示，整组可提交 */
+    @Test public void disabledRelationPoolShouldRemainAdjustableWithWarning() throws Exception {
         sql("INSERT INTO ip_pool_relation(pool_id,relation_type,relation_pool_id,is_deleted) VALUES(1,'in_linked',2,0)",
                 "UPDATE ip_investment_pool SET status='disabled' WHERE id=2");
         StockPoolExcelImportService imports = importService();
         StockPoolExcelImportReq req = upload(imports, false, true, "in", "600001.SH");
         StockPoolExcelImportDto checked = imports.checkImport(req);
         assertThat(checked.getCheckItems()).hasSize(2);
-        assertThat(checked.getCheckItems()).anyMatch(row -> "linkage".equals(row.getItemTag()) && !row.isCanAdjust() && !row.getFailReasons().isEmpty());
+        assertThat(checked.getCheckItems()).anySatisfy(row -> {
+            assertThat(row.getItemTag()).isEqualTo("linkage");
+            assertThat(row.isCanAdjust()).isTrue();
+            assertThat(row.getWarnings()).contains("投资池未启用");
+        });
         imports.submitImport(req);
-        assertThat(count("ip_adjust_log_stock")).isEqualTo(1);
+        assertThat(count("ip_adjust_log_stock")).isEqualTo(2);
         audit.submitAdjustAudit(auditReq(batchGroup("600001.SH"), "5", "approve"));
-        assertThat(count("ip_pool_status_stock")).isEqualTo(1);
+        assertThat(count("ip_pool_status_stock")).isEqualTo(2);
+    }
+
+    /** 市场不匹配和退市可勾选，已在目标池和在途的记录仍不可调整 */
+    @Test
+    public void stockExcelShouldShowMarketAndDelistingWarningsAndKeepStateBlockers() throws Exception {
+        sql("UPDATE rrs_stockinfo SET market_code='HKEX',security_status='D' WHERE stock_code='600001.SH'",
+                "INSERT INTO ip_pool_status_stock(stock_code,target_pool_id,audit_status,is_deleted) VALUES('600002.SH',2,'20',0)",
+                "INSERT INTO ip_pool_relation(pool_id,relation_type,relation_pool_id,is_deleted) VALUES(1,'in_linked',2,0)");
+        StockPoolExcelImportService imports = importService();
+        StockPoolExcelImportReq req = upload(imports, false, false, "in", "600001.SH", "600002.SH");
+        StockPoolExcelImportDto checked = imports.checkImport(req);
+        assertThat(checked.isHasAdjustTips()).isTrue();
+        assertThat(checked.getCheckItems()).filteredOn(StockPoolExcelImportCheckItemDto::isCanAdjust).singleElement()
+                .satisfies(row -> assertThat(row.getWarnings()).contains("股票市场不在投资池允许范围内", "已终止或退市股票不能发起调库"));
+        assertThat(checked.getCheckItems()).filteredOn(row -> !row.isCanAdjust()).singleElement()
+                .satisfies(row -> assertThat(row.getFailReasons()).contains("股票已在目标投资池中"));
+        assertThat(jdbc.queryForObject("SELECT chk_dscr FROM sys_imp_tmp_detl WHERE imp_id=? AND fld001='600001.SH'",
+                String.class, req.getImpId())).contains("调整提示", "市场", "退市");
+
+        assertThat(imports.submitImport(req).getLogIds()).hasSize(1);
+        StockPoolExcelImportReq pendingReq = upload(imports, false, true, "in", "600001.SH");
+        assertThat(imports.checkImport(pendingReq).getCheckItems()).hasSize(2).noneMatch(StockPoolExcelImportCheckItemDto::isCanAdjust);
+        audit.submitAdjustAudit(auditReq(batchGroup("600001.SH"), "5", "approve"));
+        assertThat(count("ip_pool_status_stock")).isEqualTo(2);
+    }
+
+    /** 独立清空先拦截整个失败批次，全部通过后才按专用流程写库 */
+    @Test
+    public void standaloneClearShouldUseDedicatedDirectFlowAndRejectLargerInvalidBatch() {
+        importService();
+        sql("INSERT INTO ip_pool_status_stock(stock_code,target_pool_id,audit_status,is_deleted) VALUES"
+                + "('600001.SH',1,'20',0),('600002.SH',2,'20',0)",
+                "UPDATE ip_investment_pool SET out_report_restriction='any' WHERE id=2");
+        configureFlow(127L, true, "preempt");
+        FlowDefinitionBo direct = flows.queryFlowById(127L);
+        direct.setFlowKey("stock:no-approval");
+        when(flows.queryActiveFlowByKey("stock:no-approval")).thenReturn(direct);
+        AssetExcelClearService target = new AssetExcelClearService();
+        ReflectionTestUtils.setField(target, "investmentPoolMapper", pools);
+        ReflectionTestUtils.setField(target, "stockPoolExcelImportMapper", session.getMapper(StockPoolExcelImportMapper.class));
+        ReflectionTestUtils.setField(target, "stockPoolAdjustService", apply);
+        AssetExcelClearService clearing = transactional(target);
+        AssetExcelClearReq req = new AssetExcelClearReq();
+        req.setPoolIds(Arrays.asList(1L, 2L));
+        req.setCurrentUserId("1");
+        req.setCurrentUserName("管理员");
+        assertThat(clearing.queryClearPoolList(req, "stock")).anyMatch(pool -> pool.getId() == 1L && pool.getMemberCount() == 1);
+
+        assertThatThrownBy(() -> clearing.clearPools(req, "stock")).isInstanceOf(BizException.class)
+                .hasMessageContaining("报告");
+        assertThat(count("ip_adjust_log_stock")).isZero();
+        assertThat(jdbc.queryForList("SELECT is_deleted FROM ip_pool_status_stock", Integer.class)).containsOnly(0);
+
+        sql("UPDATE ip_investment_pool SET out_report_restriction='none' WHERE id=2");
+        List<Long> ids = clearing.clearPools(req, "stock");
+        assertThat(ids).hasSize(2);
+        assertThat(jdbc.queryForList("SELECT audit_status FROM ip_adjust_log_stock", String.class)).containsOnly("20");
+        assertThat(jdbc.queryForList("SELECT flow_key FROM ip_adjust_log_stock", String.class)).containsOnly("stock:no-approval");
+        assertThat(jdbc.queryForList("SELECT adjust_type FROM ip_adjust_log_stock", String.class)).containsOnly("清空目标池");
+        assertThat(jdbc.queryForList("SELECT is_deleted FROM ip_pool_status_stock", Integer.class)).containsOnly(1);
+    }
+
+    /** 显式调出已不在目标池的股票时只记录通过日志 */
+    @Test
+    public void excelShouldAllowDirectOutboundWhenStockIsAlreadyAbsent() throws Exception {
+        sql("UPDATE ip_investment_pool SET batch_out_flow_id=20,batch_out_flow_key='stock_fast' WHERE id=1");
+        StockPoolExcelImportService imports = importService();
+        StockPoolExcelImportReq req = upload(imports, false, false, "out", "600001.SH");
+        StockPoolExcelImportCheckItemDto row = imports.checkImport(req).getCheckItems().get(0);
+        assertThat(row.isCanAdjust()).isTrue();
+        assertThat(row.getWarnings()).contains("股票当前不在目标投资池中");
+
+        assertThat(imports.submitImport(req).getLogIds()).hasSize(1);
+        assertThat(jdbc.queryForObject("SELECT audit_status FROM ip_adjust_log_stock", String.class)).isEqualTo("20");
+        assertThat(count("ip_pool_status_stock")).isZero();
     }
 
     /** 同股票不同目标池在写入前全部复核，来源行独立审批且提交不落池。 */
@@ -275,6 +356,91 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         assertThat(jdbc.queryForList("SELECT audit_status FROM ip_adjust_log_stock", String.class)).containsOnly("00");
         assertThat(jdbc.queryForList("SELECT save_rslt FROM sys_imp_tmp_detl", String.class)).containsOnly("1");
         assertThat(count("ip_pool_status_stock")).isZero();
+    }
+
+    /** 仅提交跨页勾选的股票，回填对应来源及实际审批步骤 */
+    @Test public void pagedImportShouldSubmitOnlySelectedResult() throws Exception {
+        StockPoolExcelImportService imports = importService();
+        StockPoolExcelImportReq req = upload(imports, false, false, "in", "600001.SH", "600002.SH");
+        req.setPagedCheckResults(true);
+        req.setCheckVersion(imports.checkImport(req).getCheckVersion());
+        req.setSelectAllResults(false);
+        assertThatThrownBy(() -> imports.submitImport(req)).isInstanceOf(BizException.class)
+                .hasMessageContaining("没有可提交");
+        req.setPageSize(1);
+        req.setPageIndex(2);
+        String secondId = imports.queryCheckPage(req).getRecords().get(0).get("checkResultId").asText();
+        req.setSelectionResultIds(Collections.singletonList(secondId));
+        StockPoolAdjustMapper observed = observeAdjustments();
+        StockPoolExcelImportDto submitted = imports.submitImport(req);
+        assertThat(submitted.getLogIds()).hasSize(1);
+        assertThat(jdbc.queryForList("SELECT stock_code FROM ip_adjust_log_stock", String.class)).containsExactly("600002.SH");
+        assertThat(jdbc.queryForList("SELECT save_rslt FROM sys_imp_tmp_detl ORDER BY row_no", String.class))
+                .containsExactly("0", "1");
+        assertThat(jdbc.queryForList("SELECT DISTINCT adjust_log_id FROM ip_adjust_step_stock", Long.class))
+                .containsExactlyElementsOf(submitted.getLogIds());
+        verify(observed).queryExcelStateList(anyList(), eq("1"), any());
+        verify(observed, never()).queryStockHasPendingProcess(any(), any(), any());
+        verify(observed, never()).queryStockByCode(any());
+        verify(observed).addExcelAdjustLogList(anyList());
+        verify(observed).addExcelAdjustStepList(anyList());
+    }
+
+    /** 弹性限制只提示，单独选中联动项时沿用来源流程并只写联动项 */
+    @Test public void pagedImportShouldSubmitOnlyCompanionWithSoftWarning() throws Exception {
+        sql("INSERT INTO ip_pool_relation(pool_id,relation_type,relation_pool_id,is_deleted) VALUES"
+                        + "(1,'in_linked',2,0),(2,'in_soft_restrict',3,0)",
+                "INSERT INTO ip_pool_status_stock(stock_code,target_pool_id,audit_status,is_deleted) VALUES"
+                        + "('600001.SH',3,'20',0),('600002.SH',2,'20',0)",
+                "CREATE ALIAS JSON_EXTRACT FOR '" + getClass().getName() + ".extractJsonArrayElements'");
+        StockPoolExcelImportService imports = importService();
+        StockPoolExcelImportReq req = upload(imports, false, true, "in", "600001.SH", "600002.SH");
+        req.setPagedCheckResults(true);
+        StockPoolExcelImportDto check = imports.checkImport(req);
+        req.setCheckVersion(check.getCheckVersion());
+        assertThat(check.isHasAdjustTips()).isTrue();
+        req.setCheckFilter("tips");
+        PageResult<ObjectNode> tips = imports.queryCheckPage(req);
+        assertThat(tips.getTotal()).isEqualTo(1);
+        ObjectNode companion = tips.getRecords().get(0);
+        assertThat(companion.path("canAdjust").asBoolean()).isTrue();
+        assertThat(companion.path("itemTag").asText()).isEqualTo("linkage");
+        assertThat(companion.path("warnings").get(0).asText()).contains("弹性限制池");
+
+        req.setCheckFilter("failed");
+        String blocked = imports.queryCheckPage(req).getRecords().get(0).path("checkResultId").asText();
+        req.setSelectAllResults(false);
+        req.setSelectionResultIds(Collections.singletonList(blocked));
+        assertThatThrownBy(() -> imports.submitImport(req)).isInstanceOf(BizException.class)
+                .hasMessageContaining("未通过本次校验");
+
+        req.setCheckFilter("");
+        req.setFlowConfirmation(true);
+        req.setSelectionResultIds(Collections.singletonList(companion.path("checkResultId").asText()));
+        PageResult<ObjectNode> confirmation = imports.queryCheckPage(req);
+        assertThat(confirmation.getTotal()).isEqualTo(1);
+        assertThat(confirmation.getRecords().get(0).path("sourceDefaultFlowName").asText()).isEqualTo("股票流程");
+
+        // H2 提供快照池名筛选使用的 MySQL JSON_VALUE 等效方法
+        jdbc.execute("CREATE ALIAS JSON_VALUE FOR '"
+                + StockPoolAdjustExcelSubmitServiceTest.class.getName() + ".readJsonValue'");
+        // 已选主项即使被池名筛选隐藏，配套项仍能显示其名称和代码
+        req.setSelectAllResults(true);
+        req.setSelectionResultIds(Collections.emptyList());
+        req.setCheckPoolName("股票池2");
+        assertThat(imports.queryCheckPage(req).getRecords()).singleElement().satisfies(record ->
+                assertThat(record.path("sourcePrimaryLabel").asText()).contains("600001.SH"));
+        req.setSelectAllResults(false);
+        req.setSelectionResultIds(Collections.singletonList(companion.path("checkResultId").asText()));
+        req.setCheckPoolName(null);
+        StockPoolExcelImportDto submitted = imports.submitImport(req);
+        assertThat(submitted.getLogIds()).hasSize(1);
+        assertThat(jdbc.queryForList("SELECT target_pool_id FROM ip_adjust_log_stock", Long.class)).containsExactly(2L);
+        assertThat(jdbc.queryForList("SELECT adjust_type FROM ip_adjust_log_stock", String.class)).containsExactly("Excel导入");
+        assertThat(jdbc.queryForList("SELECT DISTINCT adjust_log_id FROM ip_adjust_step_stock", Long.class))
+                .containsExactlyElementsOf(submitted.getLogIds());
+        assertThat(jdbc.queryForObject("SELECT ref_id FROM sys_imp_tmp_detl WHERE imp_id=? AND row_no=2",
+                Long.class, req.getImpId())).isEqualTo(submitted.getLogIds().get(0));
     }
 
     /** 以目标规模验证真实 Mapper 分块入库、分页及跨批次隔离 */
@@ -659,12 +825,13 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         String snapshot = jdbc.queryForObject("SELECT result_json FROM sys_imp_tmp", String.class);
         StockPoolAdjustMapper observed = observeAdjustments();
         doAnswer(call -> {
-            StockAdjustLogBo log = call.getArgument(0);
-            if ("600002.SH".equals(log.getStockCode())) {
-                throw new IllegalStateException("模拟后续来源写入失败");
-            }
-            return adjustments.addAdjustLog(log);
-        }).when(observed).addAdjustLog(any());
+            List<StockAdjustStepBo> steps = call.getArgument(0);
+            Long firstLog = steps.get(0).getAdjustLogId();
+            List<StockAdjustStepBo> firstGroup = steps.stream().filter(step -> firstLog.equals(step.getAdjustLogId()))
+                    .collect(Collectors.toList());
+            adjustments.addExcelAdjustStepList(firstGroup);
+            throw new IllegalStateException("模拟后续来源写入失败");
+        }).when(observed).addExcelAdjustStepList(anyList());
         assertThatThrownBy(() -> imports.submitImport(req)).isInstanceOf(IllegalStateException.class);
         assertThat(count("ip_adjust_log_stock")).isZero();
         assertThat(count("ip_adjust_step_stock")).isZero();
@@ -689,14 +856,15 @@ public class StockPoolAdjustExcelSubmitServiceTest {
                 .containsExactlyInAnyOrder("Excel导入", "联动调整");
     }
 
-    /** 关闭关系开关也不可绕过硬性来源池规则。 */
-    @Test public void disabledRelationsShouldStillEnforceHardSourceRules() throws Exception {
+    /** 关闭联动和互斥时仍显示来源池提示 */
+    @Test public void disabledRelationsShouldStillShowSourcePoolWarning() throws Exception {
         sql("INSERT INTO ip_pool_relation(pool_id,relation_type,relation_pool_id,is_deleted) VALUES(1,'source',2,0)");
         StockPoolExcelImportService imports = importService();
         StockPoolExcelImportReq req = upload(imports, false, false, "in", "600001.SH");
-        assertThat(imports.checkImport(req).getCheckItems().get(0).isCanAdjust()).isFalse();
-        assertThatThrownBy(() -> imports.submitImport(req)).isInstanceOf(BizException.class);
-        assertThat(count("ip_adjust_log_stock")).isZero();
+        StockPoolExcelImportCheckItemDto row = imports.checkImport(req).getCheckItems().get(0);
+        assertThat(row.isCanAdjust()).isTrue();
+        assertThat(row.getWarnings()).anyMatch(reason -> reason.contains("来源池"));
+        assertThat(imports.submitImport(req).getLogIds()).hasSize(1);
     }
 
     /** 关系在校验后新增，提交必须要求重校验且不能写入旧有效集合。 */
@@ -735,6 +903,114 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         assertThat(imports.checkImport(req).getCheckItems().get(0).isCanAdjust()).isFalse();
         assertThat(count("ip_adjust_log_stock")).isZero();
         assertThat(status(apply.addAdjustLog(request("600002.SH", true, 1L)))).isEqualTo("20");
+    }
+
+    /** 批量候选默认推荐，支持跨行改选一般流程后一次提交 */
+    @Test public void pagedExcelShouldRecommendBatchAndHonorChangedNormalFlow() throws Exception {
+        sql("UPDATE ip_investment_pool SET batch_in_flow_id=10,batch_in_flow_key='stock_normal',"
+                + "batch_in_flow_name='股票批量入库' WHERE id IN (1,2)");
+        StockPoolExcelImportService imports = importService();
+        StockPoolExcelImportReq req = upload(imports, false, false, "in", "600001.SH", "600002.SH");
+        req.setPagedCheckResults(true);
+        req.setCheckVersion(imports.checkImport(req).getCheckVersion());
+
+        List<ObjectNode> rows = imports.queryCheckPage(req).getRecords();
+        assertThat(rows).hasSize(2);
+        for (ObjectNode row : rows) {
+            assertThat(row.path("selectedFlowType").asText()).isEqualTo("batchInbound");
+            JsonNode options = row.path("flowOptions");
+            assertThat(options.get(0).path("flowName").asText()).isEqualTo("股票批量入库");
+            assertThat(options.get(0).path("recommended").asBoolean()).isTrue();
+            assertThat(options.get(1).path("flowType").asText()).isEqualTo("normalInbound");
+            assertThat(options.get(1).path("recommended").asBoolean()).isFalse();
+        }
+
+        ExcelImportCheckReq.FlowChoice keepNormal = new ExcelImportCheckReq.FlowChoice();
+        keepNormal.setResultId(rows.get(1).path("checkResultId").asText());
+        keepNormal.setFlowId(10L);
+        keepNormal.setFlowKey("stock_normal");
+        keepNormal.setFlowType("normalInbound");
+        req.setFlowChoices(Collections.singletonList(keepNormal));
+        assertThat(imports.submitImport(req).getLogIds()).hasSize(2);
+        assertThat(jdbc.queryForList("SELECT flow_type FROM ip_adjust_log_stock ORDER BY target_pool_id", String.class))
+                .containsExactly("batchInbound", "normalInbound");
+        assertThat(jdbc.queryForList("SELECT audit_status FROM ip_adjust_log_stock", String.class)).containsOnly("00");
+    }
+
+    /** 已配置的直通批量流程和一般流程同时可选，批量流程提交后直接入池 */
+    @Test
+    public void excelShouldOfferDirectBatchAndSaveApprovedInbound() throws Exception {
+        sql("UPDATE ip_investment_pool SET batch_in_flow_id=20,batch_in_flow_key='stock_fast',"
+                + "batch_in_flow_name='股票批量入库流程' WHERE id IN (1,2)");
+        StockPoolExcelImportService imports = importService();
+        StockPoolExcelImportReq req = upload(imports, false, false, "in", "600001.SH", "600002.SH");
+        List<StockPoolExcelImportCheckItemDto> rows = imports.checkImport(req).getCheckItems();
+        assertThat(rows).hasSize(2).allSatisfy(row -> {
+            assertThat(row.getSelectedFlowType()).isEqualTo("batchInbound");
+            assertThat(row.getFlowOptions()).extracting(option -> option.getFlowType())
+                    .containsExactly("batchInbound", "normalInbound");
+        });
+
+        List<Long> ids = imports.submitImport(req).getLogIds();
+        assertThat(ids).hasSize(2);
+        assertThat(jdbc.queryForList("SELECT audit_status FROM ip_adjust_log_stock", String.class))
+                .containsExactly("20", "20");
+        assertThat(jdbc.queryForList("SELECT flow_type FROM ip_adjust_log_stock", String.class))
+                .containsExactly("batchInbound", "batchInbound");
+        assertThat(jdbc.queryForList("SELECT adjust_log_id FROM ip_pool_status_stock WHERE is_deleted=0", Long.class))
+                .containsExactlyInAnyOrderElementsOf(ids);
+        assertThat(jdbc.queryForList("SELECT node_type FROM ip_adjust_step_stock WHERE adjust_log_id=? ORDER BY id",
+                String.class, ids.get(0))).containsExactly("start", "approval", "end");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ip_adjust_step_stock WHERE step_status='pending'",
+                Integer.class)).isZero();
+    }
+
+    /** 直通调出结束当前在池记录并写入通过日志 */
+    @Test
+    public void excelShouldSaveApprovedDirectOutbound() throws Exception {
+        sql("UPDATE ip_investment_pool SET batch_out_flow_id=20,batch_out_flow_key='stock_fast' WHERE id=1");
+        sql("INSERT INTO ip_pool_status_stock(stock_code,target_pool_id,audit_status,is_deleted) VALUES('600001.SH',1,'20',0)");
+        StockPoolExcelImportService imports = importService();
+        StockPoolExcelImportReq req = upload(imports, false, false, "out", "600001.SH");
+        assertThat(imports.checkImport(req).getCheckItems().get(0).getSelectedFlowType()).isEqualTo("batchOutbound");
+
+        assertThat(imports.submitImport(req).getLogIds()).hasSize(1);
+        assertThat(jdbc.queryForObject("SELECT audit_status FROM ip_adjust_log_stock", String.class)).isEqualTo("20");
+        assertThat(jdbc.queryForObject("SELECT is_deleted FROM ip_pool_status_stock", Integer.class)).isEqualTo(1);
+    }
+
+    /** 目标池容量已满时保留提示，直通批量仍按 Excel 口径落池 */
+    @Test
+    public void excelShouldKeepCapacityWarningForDirectBatch() throws Exception {
+        sql("UPDATE ip_investment_pool SET batch_in_flow_id=20,batch_in_flow_key='stock_fast',max_capacity=1 WHERE id=1");
+        StockPoolExcelImportService imports = importService();
+        StockPoolExcelImportReq req = upload(imports, false, false, "in", "600001.SH", "600002.SH");
+        jdbc.update("UPDATE sys_imp_tmp_detl SET fld004='股票池1' WHERE imp_id=? AND fld001='600002.SH'", req.getImpId());
+        sql("INSERT INTO ip_pool_status_stock(stock_code,target_pool_id,audit_status,is_deleted) VALUES('600003.SH',1,'20',0)");
+        assertThat(imports.checkImport(req).getCheckItems()).hasSize(2).allSatisfy(row -> {
+            assertThat(row.isCanAdjust()).isTrue();
+            assertThat(row.getWarnings()).contains("目标投资池容量已满");
+        });
+
+        assertThat(imports.submitImport(req).getLogIds()).hasSize(2);
+        assertThat(count("ip_adjust_log_stock")).isEqualTo(2);
+        assertThat(count("ip_pool_status_stock")).isEqualTo(3);
+    }
+
+    /** 批量流程变更后旧快照不能提交，重新校验回退到可用的一般流程 */
+    @Test public void excelShouldRejectStaleBatchChoiceAndFallBackToNormal() throws Exception {
+        sql("UPDATE ip_investment_pool SET batch_in_flow_id=10 WHERE id=1");
+        StockPoolExcelImportService imports = importService();
+        StockPoolExcelImportReq req = upload(imports, false, false, "in", "600001.SH");
+        assertThat(imports.checkImport(req).getCheckItems().get(0).getSelectedFlowType()).isEqualTo("batchInbound");
+        // 批量流程改配未发布的定义，重新校验时回退到有效的一般流程
+        sql("UPDATE ip_investment_pool SET batch_in_flow_id=99,batch_in_flow_key='stock_unpublished' WHERE id=1");
+        assertThatThrownBy(() -> imports.submitImport(req)).isInstanceOf(BizException.class)
+                .hasMessageContaining("所选的一般或批量审批流程已失效");
+        assertThat(count("ip_adjust_log_stock")).isZero();
+        StockPoolExcelImportCheckItemDto rechecked = imports.checkImport(req).getCheckItems().get(0);
+        assertThat(rechecked.getSelectedFlowType()).isEqualTo("normalInbound");
+        assertThat(rechecked.getFlowOptions()).hasSize(1);
     }
 
     /** 一般流程必须使用当前目标池的已发布版本与Key。 */
@@ -783,8 +1059,8 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         assertThat(status(group)).isEqualTo("11");
     }
 
-    /** 最终审批读取当前评级，提交后降级不能通过旧评级快照落池。 */
-    @Test public void latestRatingShouldBlockFinalApproval() throws Exception {
+    /** Excel 评级限制在提交和终审沿用提示口径 */
+    @Test public void excelRatingChangeShouldNotBlockFinalApproval() throws Exception {
         sql("UPDATE ip_investment_pool SET grade_astrict='buy' WHERE id=1",
                 "INSERT INTO rrs_stock_rating(stock_code,rating_code,rating_date,is_deleted) VALUES('600001.SH','buy','2026-10-01',0)");
         StockPoolExcelImportService imports = importService();
@@ -792,8 +1068,9 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         imports.checkImport(req); imports.submitImport(req);
         StockAdjustSubmitDto group = batchGroup("600001.SH");
         sql("INSERT INTO rrs_stock_rating(stock_code,rating_code,rating_date,is_deleted) VALUES('600001.SH','sell','2026-10-08',0)");
-        assertThatThrownBy(() -> audit.submitAdjustAudit(auditReq(group, "5", "approve"))).isInstanceOf(BizException.class).hasMessageContaining("评级");
-        assertThat(status(group)).isEqualTo("00"); assertThat(count("ip_pool_status_stock")).isZero();
+        audit.submitAdjustAudit(auditReq(group, "5", "approve"));
+        assertThat(status(group)).isEqualTo("20");
+        assertThat(count("ip_pool_status_stock")).isEqualTo(1);
     }
 
     /** 清空先保存调出申请，成员等待审批且不会提前释放容量。 */
@@ -812,7 +1089,11 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         assertThat(status(clearing)).isEqualTo("00");
         sql("UPDATE ip_investment_pool SET max_capacity=1 WHERE id=1");
         req = upload(imports, true, false, "in", "600002.SH");
-        assertThat(imports.checkImport(req).getCheckItems()).anyMatch(row -> "manual".equals(row.getItemTag()) && !row.isCanAdjust());
+        assertThat(imports.checkImport(req).getCheckItems()).anySatisfy(row -> {
+            assertThat(row.getItemTag()).isEqualTo("manual");
+            assertThat(row.isCanAdjust()).isTrue();
+            assertThat(row.getWarnings()).contains("目标投资池容量已满");
+        });
     }
 
     /** 构造绑定真实通用临时表、股票服务及事务的导入编排。 */
