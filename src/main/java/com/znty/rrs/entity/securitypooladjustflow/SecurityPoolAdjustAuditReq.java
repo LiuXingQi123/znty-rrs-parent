@@ -35,6 +35,9 @@ public class SecurityPoolAdjustAuditReq {
     /** 调整意见，仅驳回待修改重新提交时使用；空字符串可清空 */
     private String adjustAdvice;
 
+    /** 证券分析，仅驳回待修改重新提交时使用；null 表示不修改 */
+    private String analysis;
+
     /** 当前处理人 ID */
     private String handlerId;
 

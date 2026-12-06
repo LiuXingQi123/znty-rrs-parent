@@ -123,7 +123,7 @@ public class CrmwPoolAdjustFlowService {
      * 2. 查询并校验当前待处理步骤
      * 3. 管理员也是处理人时，优先定位到管理员自己的待处理步骤
      * 4. 校验当前步骤是否可处理
-     * 5. 驳回待修改重新提交时保存本批次的调整原因和意见
+     * 5. 驳回待修改重新提交时保存本批次的调整原因、意见和证券分析
      * 6. 驳回待修改提交时保存调库记录附件变更
      * 7. 处理当前步骤并按流程配置推进
      *
@@ -149,6 +149,8 @@ public class CrmwPoolAdjustFlowService {
 
         // 5. 驳回待修改重新提交时保存本批次的调整原因和意见
         applyReasonAdviceChangesForModifySubmit(req, step);
+        // 保存本批次的证券分析修改
+        applyAnalysisChangesForModifySubmit(req, step);
 
         List<String> originalFileNameList =
                 sysAttachmentService.parseOriginalFileNameListJson(originalFileNameListJson);
@@ -314,6 +316,49 @@ public class CrmwPoolAdjustFlowService {
         if (updated != logs.size()) {
             throw new BizException("调库申请状态已发生变化，请刷新后重试");
         }
+    }
+
+    /**
+     * 驳回待修改重新提交时，保存当前步骤所属批次的证券分析
+     *
+     * 执行顺序：
+     * 1. 请求未传证券分析时直接跳过，否则通过流程语义校验当前操作属于修改后的重新提交
+     * 2. 校验证券分析不超过 5000 字，且本批次调库记录存在、处于驳回待修改状态，并核对处理人为原发起人或管理员
+     * 3. 更新本批次 CRMW 证券快照中的证券分析字段
+     *
+     * @param req 审批请求，未传证券分析时保持原值
+     * @param step 已校验权限的待处理步骤
+     */
+    private void applyAnalysisChangesForModifySubmit(CrmwPoolAdjustAuditReq req, IpAdjustStepBo step) {
+        if (req.getAnalysis() == null) {
+            return;
+        }
+        // 1. 通过流程语义校验当前操作属于修改后的重新提交
+        if (!ProcessAction.APPROVE.getCode().equals(req.getProcessAction()) || !isModifyStep(step)) {
+            throw new BizException("仅驳回待修改提交时允许修改证券分析");
+        }
+        // 2. 校验证券分析长度及批次记录状态和原发起人权限
+        if (req.getAnalysis().length() > 5000) {
+            throw new BizException("证券分析不能超过5000字");
+        }
+        List<IpAdjustLogBo> logs = crmwPoolAdjustMapper.queryAdjustLogListForAudit(
+                step.getAdjustLogId(), step.getAdjustBatchNo());
+        if (logs.isEmpty()) {
+            throw new BizException("当前调库批次记录不存在");
+        }
+        for (IpAdjustLogBo log : logs) {
+            if (!AuditStatus.REJECT_MODIFY.getCode().equals(log.getAuditStatus())) {
+                throw new BizException("调库记录不处于驳回待修改状态，调库记录 ID：" + log.getId());
+            }
+            // 普通处理人必须是当前批次的原发起人，管理员沿用代办权限
+            if (!isAdminOperator(req) && (!hasText(req.getHandlerId())
+                    || !req.getHandlerId().equals(log.getAdjusterId()))) {
+                throw new BizException("仅发起人可修改证券分析，调库记录 ID：" + log.getId());
+            }
+        }
+        // 3. 更新本批次 CRMW 证券快照中的证券分析字段
+        crmwPoolAdjustMapper.editAdjustSnapshotAnalysis(
+                step.getAdjustLogId(), step.getAdjustBatchNo(), req.getAnalysis());
     }
 
     /**

@@ -62,6 +62,27 @@ public class SecurityPoolAdjustFlowServiceTest {
         verify(mapper, never()).editAdjustStepProcess(any(), any(), any(), any());
     }
 
+    /** 普通审批节点不得修改申请人的证券分析 */
+    @Test
+    public void submitAdjustAuditShouldRejectAnalysisChangesAtApprovalStep() {
+        SecurityPoolAdjustMapper mapper = mock(SecurityPoolAdjustMapper.class);
+        FlowMapper flowMapper = mock(FlowMapper.class);
+        // 构建审批服务与当前用户的正常审批待办
+        SecurityPoolAdjustFlowService service = buildService(mapper, flowMapper);
+        IpAdjustStepBo step = buildPendingStep(10L, "3", "研究员2");
+        SecurityPoolAdjustAuditReq req = buildReq(10L, "3", "研究员2", "同意");
+        req.setAnalysis("审批人尝试修改证券分析");
+        when(mapper.queryAdjustStepById(10L)).thenReturn(step);
+        when(mapper.queryAdjustLogListForAudit(1L, "BATCH001"))
+                .thenReturn(Collections.singletonList(buildLog("00", "2")));
+
+        assertThatThrownBy(() -> service.submitAdjustAudit(req))
+                .isInstanceOf(BizException.class)
+                .hasMessage("仅驳回待修改提交时允许修改证券分析");
+        verify(mapper, never()).editAdjustSnapshotAnalysis(any(), any(), any());
+        verify(mapper, never()).editAdjustStepProcess(any(), any(), any(), any());
+    }
+
     /** 验证 submitAdjustAuditShouldUseAdminOwnPendingStepWhenAdminIsHandler 测试场景。 */
     @Test
     public void submitAdjustAuditShouldUseAdminOwnPendingStepWhenAdminIsHandler() {
@@ -256,7 +277,9 @@ public class SecurityPoolAdjustFlowServiceTest {
         SecurityPoolAdjustAuditReq req = buildReq(10L, "2", "研究员1", "已修改");
         req.setAdjustReason("补充后的调整原因");
         req.setAdjustAdvice("");
+        req.setAnalysis("补充后的证券分析");
         when(mapper.editAdjustLogReasonAdvice(1L, "BATCH001", "补充后的调整原因", "")).thenReturn(1);
+        when(mapper.editAdjustSnapshotAnalysis(1L, "BATCH001", "补充后的证券分析")).thenReturn(1);
         when(mapper.queryAdjustStepById(10L)).thenReturn(step);
         when(mapper.editAdjustStepProcess(10L, "submit", "submit", "已修改")).thenReturn(1);
         when(mapper.queryAdjustLogListForAudit(1L, "BATCH001")).thenReturn(Collections.singletonList(buildLog("11", "2")));
@@ -277,6 +300,7 @@ public class SecurityPoolAdjustFlowServiceTest {
         service.submitAdjustAudit(req);
 
         verify(mapper).editAdjustLogReasonAdvice(1L, "BATCH001", "补充后的调整原因", "");
+        verify(mapper).editAdjustSnapshotAnalysis(1L, "BATCH001", "补充后的证券分析");
 
         verify(mapper).editAdjustStepProcess(10L, "submit", "submit", "已修改");
     }

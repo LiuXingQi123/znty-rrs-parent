@@ -625,6 +625,18 @@ public interface SecurityPoolAdjustMapper {
                                   @Param("adjustAdvice") String adjustAdvice);
 
     /**
+     * 更新驳回待修改批次的证券快照分析，仅匹配未删除且处于驳回待修改状态的调库记录
+     *
+     * @param adjustLogId 调库日志 ID
+     * @param adjustBatchNo 调库批次号
+     * @param analysis 证券分析
+     * @return 受影响的行数
+     */
+    int editAdjustSnapshotAnalysis(@Param("adjustLogId") Long adjustLogId,
+                                   @Param("adjustBatchNo") String adjustBatchNo,
+                                   @Param("analysis") String analysis);
+
+    /**
      * 更新指定批次或调库记录的审核状态
      *
      * @param adjustLogId 调库日志 ID
