@@ -22,32 +22,36 @@
             AND a.is_deleted = 0
         <where>
             r.is_deleted = 0
-            <if test="reportTitle != null and reportTitle != ''">
-                AND r.report_title LIKE CONCAT('%', #{reportTitle}, '%')
+            AND r.security_type IN
+            <foreach collection="allowedSecurityTypes" item="allowedSecurityType" open="(" separator="," close=")">
+                #{allowedSecurityType}
+            </foreach>
+            <if test="req.reportTitle != null and req.reportTitle != ''">
+                AND r.report_title LIKE CONCAT('%', #{req.reportTitle}, '%')
             </if>
-            <if test="authorName != null and authorName != ''">
-                AND r.author_name LIKE CONCAT('%', #{authorName}, '%')
+            <if test="req.authorName != null and req.authorName != ''">
+                AND r.author_name LIKE CONCAT('%', #{req.authorName}, '%')
             </if>
-            <if test="reportTypes != null and reportTypes.size() > 0">
+            <if test="req.reportTypes != null and req.reportTypes.size() > 0">
                 AND r.report_type IN
-                <foreach collection="reportTypes" item="reportType" open="(" separator="," close=")">
+                <foreach collection="req.reportTypes" item="reportType" open="(" separator="," close=")">
                     #{reportType}
                 </foreach>
             </if>
-            <if test="securityType != null and securityType != ''">
-                AND r.security_type = #{securityType}
+            <if test="req.securityType != null and req.securityType != ''">
+                AND r.security_type = #{req.securityType}
             </if>
-            <if test="securityCode != null and securityCode != ''">
-                AND r.security_code LIKE CONCAT(#{securityCode}, '%')
+            <if test="req.securityCode != null and req.securityCode != ''">
+                AND r.security_code LIKE CONCAT(#{req.securityCode}, '%')
             </if>
-            <if test="companyCode != null and companyCode != ''">
-                AND r.company_code LIKE CONCAT(#{companyCode}, '%')
+            <if test="req.companyCode != null and req.companyCode != ''">
+                AND r.company_code LIKE CONCAT(#{req.companyCode}, '%')
             </if>
-            <if test="crteTimeStart != null and crteTimeStart != ''">
-                AND r.crte_time >= #{crteTimeStart}
+            <if test="req.crteTimeStart != null and req.crteTimeStart != ''">
+                AND r.crte_time >= #{req.crteTimeStart}
             </if>
-            <if test="crteTimeEnd != null and crteTimeEnd != ''">
-                AND r.crte_time &lt;= CONCAT(#{crteTimeEnd}, ' 23:59:59')
+            <if test="req.crteTimeEnd != null and req.crteTimeEnd != ''">
+                AND r.crte_time &lt;= CONCAT(#{req.crteTimeEnd}, ' 23:59:59')
             </if>
         </where>
         ORDER BY r.crte_time DESC
@@ -66,6 +70,10 @@
             AND r.is_deleted = 0
         WHERE a.table_name = 'rrs_report_in'
           AND a.is_deleted = 0
+          AND r.security_type IN
+        <foreach collection="allowedSecurityTypes" item="allowedSecurityType" open="(" separator="," close=")">
+            #{allowedSecurityType}
+        </foreach>
           AND a.id IN
         <foreach collection="attachmentIds" item="attachmentId" open="(" separator="," close=")">
             #{attachmentId}

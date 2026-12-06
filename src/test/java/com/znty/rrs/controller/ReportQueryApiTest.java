@@ -52,7 +52,7 @@ public class ReportQueryApiTest extends ControllerApiTestSupport {
                 .thenReturn(new PageResult<>(Collections.singletonList(row), 3, 1, 1));
 
         postJson(mockMvc, "/api/v1/reportQuery/queryReportPage",
-                "{\"reportTitle\":\"研报\",\"authorName\":\"明远\",\"reportTypes\":[\"bond_in_report\",\"fund_in_report\"],"
+                "{\"currentUserId\":\"1\",\"reportTitle\":\"研报\",\"authorName\":\"明远\",\"reportTypes\":[\"bond_in_report\",\"fund_in_report\"],"
                         + "\"securityType\":\"bond\",\"companyCode\":\"c100\",\"pageSize\":1}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.records[0].reportId").value(20))
@@ -60,6 +60,7 @@ public class ReportQueryApiTest extends ControllerApiTestSupport {
                 .andExpect(jsonPath("$.data.total").value(3));
         ArgumentCaptor<ReportQueryReq> req = ArgumentCaptor.forClass(ReportQueryReq.class);
         verify(service).queryReportPage(req.capture());
+        assertThat(req.getValue().getCurrentUserId()).isEqualTo("1");
         assertThat(req.getValue().getReportTitle()).isEqualTo("研报");
         assertThat(req.getValue().getAuthorName()).isEqualTo("明远");
         assertThat(req.getValue().getReportTypes()).containsExactly("bond_in_report", "fund_in_report");
@@ -68,16 +69,17 @@ public class ReportQueryApiTest extends ControllerApiTestSupport {
         assertThat(req.getValue().getPageSize()).isEqualTo(1);
     }
 
-    /** 验证下载接口接收勾选的附件 ID，并以 Base64 返回文件内容 */
+    /** 验证下载接口接收当前用户和勾选的附件 ID，并以 Base64 返回文件内容 */
     @Test
     public void shouldDownloadSelectedAttachmentsAsBase64() throws Exception {
         when(service.downloadAttachments(any(ReportQueryDownloadReq.class))).thenReturn(new byte[]{1, 2, 3});
 
-        postJson(mockMvc, "/api/v1/reportQuery/downloadAttachments", "{\"attachmentIds\":[1,2]}")
+        postJson(mockMvc, "/api/v1/reportQuery/downloadAttachments", "{\"currentUserId\":\"1\",\"attachmentIds\":[1,2]}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data").value("AQID"));
         ArgumentCaptor<ReportQueryDownloadReq> req = ArgumentCaptor.forClass(ReportQueryDownloadReq.class);
         verify(service).downloadAttachments(req.capture());
+        assertThat(req.getValue().getCurrentUserId()).isEqualTo("1");
         assertThat(req.getValue().getAttachmentIds()).containsExactly(1L, 2L);
     }
 }

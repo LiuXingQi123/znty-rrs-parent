@@ -2,10 +2,12 @@ package com.znty.rrs.service;
 
 import com.github.pagehelper.PageInterceptor;
 import com.znty.rrs.common.PageResult;
+import com.znty.rrs.entity.mymatters.BusinessDomainDto;
 import com.znty.rrs.entity.reportquery.ReportQueryDownloadReq;
 import com.znty.rrs.entity.reportquery.ReportQueryReq;
 import com.znty.rrs.entity.reportquery.ReportQueryRowDto;
 import com.znty.rrs.exception.BizException;
+import com.znty.rrs.mapper.BusinessPermissionMapper;
 import com.znty.rrs.mapper.ReportQueryMapper;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
@@ -32,13 +34,17 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * 使用真实 SQL 验证研报分页、附件范围与下载内容
@@ -86,8 +92,17 @@ public class ReportQueryMapperSqlTest {
 
         SysAttachmentService attachments = new SysAttachmentService();
         ReflectionTestUtils.setField(attachments, "storagePath", storage.getRoot().getAbsolutePath());
+        BusinessPermissionMapper businessPermissionMapper = mock(BusinessPermissionMapper.class);
+        when(businessPermissionMapper.queryBusinessDomainList(1L)).thenReturn(domains("bond", "fund", "stock"));
+        when(businessPermissionMapper.queryBusinessDomainList(2L)).thenReturn(domains("bond"));
+        when(businessPermissionMapper.queryBusinessDomainList(3L)).thenReturn(domains("fund"));
+        when(businessPermissionMapper.queryBusinessDomainList(4L)).thenReturn(domains("stock"));
+        when(businessPermissionMapper.queryBusinessDomainList(5L)).thenReturn(Collections.emptyList());
+        when(businessPermissionMapper.queryBusinessDomainList(6L)).thenReturn(domains("bond", "fund"));
+
         service = new ReportQueryService();
         ReflectionTestUtils.setField(service, "reportQueryMapper", session.getMapper(ReportQueryMapper.class));
+        ReflectionTestUtils.setField(service, "businessPermissionMapper", businessPermissionMapper);
         ReflectionTestUtils.setField(service, "sysAttachmentService", attachments);
 
         jdbc.update("INSERT INTO rrs_report_in (id,report_title,author_name,report_type,security_type,"
@@ -97,7 +112,9 @@ public class ReportQueryMapperSqlTest {
                 + "(22,'基金研报','张明远','fund_in_report','fund','000001','c10009',0,'2026-06-01 09:00:00'),"
                 + "(23,'已删除研报','张明远','bond_in_report','bond','108008901.IB','c10008',1,'2026-05-31 09:00:00'),"
                 + "(24,'其他研报','李思涵','other_report','other','000002','c10010',0,'2026-06-02 09:00:00'),"
-                + "(25,'另一主体研报','李思涵','fund_in_report','fund','000003','c20001',0,'2026-06-03 09:00:00')");
+                + "(25,'另一主体研报','李思涵','fund_in_report','fund','000003','c20001',0,'2026-06-03 09:00:00'),"
+                + "(26,'发行主体研报','张明远','bond_in_report','company',NULL,'c30001',0,'2026-06-04 09:00:00'),"
+                + "(27,'股票深度研报','李思涵','stock_in_report','stock','600000.SH','c40001',0,'2026-06-05 09:00:00')");
         jdbc.update("INSERT INTO sys_attachment (id,table_name,main_id,attachment_category,original_file_name,file_name,is_deleted) VALUES "
                 + "(1,'rrs_report_in',20,'report_in','信评.pdf','one.pdf',0),"
                 + "(2,'rrs_report_in',20,'report_in',?,'two.pdf',0),"
@@ -105,7 +122,17 @@ public class ReportQueryMapperSqlTest {
                 + "(4,'rrs_report_out',20,'report_out','外部.pdf','outside.pdf',0),"
                 + "(5,'rrs_report_in',20,'material_hand','其他材料.pdf','material.pdf',0),"
                 + "(6,'rrs_report_in',23,'report_in','已删除报告.pdf','deleted-report.pdf',0),"
-                + "(7,'ip_adjust_log',20,'material_hand','调库材料.pdf','adjust-material.pdf',0)", "旧目录\\信评.pdf");
+                + "(7,'ip_adjust_log',20,'material_hand','调库材料.pdf','adjust-material.pdf',0),"
+                + "(8,'rrs_report_in',22,'report_in','基金.pdf','fund.pdf',0)", "旧目录\\信评.pdf");
+    }
+
+    /** 构造业务域列表 */
+    private List<BusinessDomainDto> domains(String... codes) {
+        return Arrays.stream(codes).map(code -> {
+            BusinessDomainDto dto = new BusinessDomainDto();
+            dto.setBusinessDomain(code);
+            return dto;
+        }).collect(Collectors.toList());
     }
 
     /** 关闭测试会话并释放内存库 */
@@ -118,9 +145,12 @@ public class ReportQueryMapperSqlTest {
     /** 验证附件按行分页，无有效附件的报告仍显示一行 */
     @Test
     public void shouldPageByAttachmentAndKeepReportsWithoutAnActiveFile() {
-        assertThat(service.queryReportPage(new ReportQueryReq()).getTotal()).isEqualTo(7);
+        ReportQueryReq allReq = new ReportQueryReq();
+        allReq.setCurrentUserId("1");
+        assertThat(service.queryReportPage(allReq).getTotal()).isEqualTo(9);
 
         ReportQueryReq req = new ReportQueryReq();
+        req.setCurrentUserId("1");
         req.setReportTitle("债券");
         req.setSecurityCode("1080089");
         req.setReportTypes(Collections.singletonList("bond_in_report"));
@@ -150,6 +180,7 @@ public class ReportQueryMapperSqlTest {
     @Test
     public void shouldFilterByCompanyPrefixAndAnySelectedReportType() {
         ReportQueryReq req = new ReportQueryReq();
+        req.setCurrentUserId("1");
         req.setCompanyCode("c100");
         req.setReportTypes(Arrays.asList("bond_in_report", "fund_in_report"));
         assertThat(service.queryReportPage(req).getRecords())
@@ -164,6 +195,7 @@ public class ReportQueryMapperSqlTest {
     @Test
     public void shouldFilterByAuthorSubstringAndSecurityType() {
         ReportQueryReq req = new ReportQueryReq();
+        req.setCurrentUserId("1");
         req.setAuthorName("明远");
         req.setSecurityType("bond");
         assertThat(service.queryReportPage(req).getRecords())
@@ -172,6 +204,45 @@ public class ReportQueryMapperSqlTest {
         req.setSecurityType("fund");
         assertThat(service.queryReportPage(req).getRecords())
                 .extracting(ReportQueryRowDto::getReportId).containsExactly(22L);
+    }
+
+    /** 验证按业务域权限隔离可见研报范围，无权限用户返回空结果 */
+    @Test
+    public void shouldRestrictVisibleReportsByUserBusinessDomains() {
+        ReportQueryReq bondReq = new ReportQueryReq();
+        bondReq.setCurrentUserId("2");
+        assertThat(service.queryReportPage(bondReq).getRecords())
+                .extracting(ReportQueryRowDto::getReportId)
+                .containsExactly(26L, 24L, 20L, 20L, 20L, 21L);
+
+        ReportQueryReq fundReq = new ReportQueryReq();
+        fundReq.setCurrentUserId("3");
+        assertThat(service.queryReportPage(fundReq).getRecords())
+                .extracting(ReportQueryRowDto::getReportId)
+                .containsExactly(25L, 24L, 22L);
+
+        ReportQueryReq stockReq = new ReportQueryReq();
+        stockReq.setCurrentUserId("4");
+        assertThat(service.queryReportPage(stockReq).getRecords())
+                .extracting(ReportQueryRowDto::getReportId)
+                .containsExactly(27L, 24L);
+
+        ReportQueryReq multiReq = new ReportQueryReq();
+        multiReq.setCurrentUserId("6");
+        assertThat(service.queryReportPage(multiReq).getRecords())
+                .extracting(ReportQueryRowDto::getReportId)
+                .containsExactly(26L, 25L, 24L, 22L, 20L, 20L, 20L, 21L);
+
+        ReportQueryReq noPermReq = new ReportQueryReq();
+        noPermReq.setCurrentUserId("5");
+        PageResult<ReportQueryRowDto> empty = service.queryReportPage(noPermReq);
+        assertThat(empty.getTotal()).isEqualTo(0);
+        assertThat(empty.getRecords()).isEmpty();
+
+        ReportQueryReq invalidUserReq = new ReportQueryReq();
+        invalidUserReq.setCurrentUserId("");
+        assertThatThrownBy(() -> service.queryReportPage(invalidUserReq))
+                .isInstanceOf(BizException.class).hasMessage("当前用户 ID 无效");
     }
 
     /** 验证单个附件返回原文件，多选打包时保留同名文件和手工附件 */
@@ -186,6 +257,7 @@ public class ReportQueryMapperSqlTest {
         Files.write(root.resolve("material.pdf"), manual);
 
         ReportQueryDownloadReq req = new ReportQueryDownloadReq();
+        req.setCurrentUserId("1");
         req.setAttachmentIds(Arrays.asList(1L, 1L));
         assertThat(service.downloadAttachments(req)).isEqualTo(first);
 
@@ -204,10 +276,11 @@ public class ReportQueryMapperSqlTest {
         }
     }
 
-    /** 验证无效、已删除或不属于内部研报的附件无法下载 */
+    /** 验证无效、已删除、不属于内部研报或越权的附件无法下载 */
     @Test
     public void shouldRejectUnavailableOrUnrelatedFiles() {
         ReportQueryDownloadReq req = new ReportQueryDownloadReq();
+        req.setCurrentUserId("1");
         req.setAttachmentIds(Collections.emptyList());
         assertThatThrownBy(() -> service.downloadAttachments(req))
                 .isInstanceOf(BizException.class).hasMessageContaining("请选择有效的研报附件");
@@ -217,12 +290,27 @@ public class ReportQueryMapperSqlTest {
             assertThatThrownBy(() -> service.downloadAttachments(req))
                     .isInstanceOf(BizException.class).hasMessageContaining("已失效");
         }
+
+        // 仅拥有债券业务域的用户无法下载基金研报附件
+        ReportQueryDownloadReq crossDomainReq = new ReportQueryDownloadReq();
+        crossDomainReq.setCurrentUserId("2");
+        crossDomainReq.setAttachmentIds(Collections.singletonList(8L));
+        assertThatThrownBy(() -> service.downloadAttachments(crossDomainReq))
+                .isInstanceOf(BizException.class).hasMessageContaining("无权访问");
+
+        // 无业务域权限的用户无法下载任何附件
+        ReportQueryDownloadReq noPermReq = new ReportQueryDownloadReq();
+        noPermReq.setCurrentUserId("5");
+        noPermReq.setAttachmentIds(Collections.singletonList(1L));
+        assertThatThrownBy(() -> service.downloadAttachments(noPermReq))
+                .isInstanceOf(BizException.class).hasMessageContaining("无权下载");
     }
 
     /** 验证单个和批量下载都能提示缺失附件的报告标题、文件名和 ID */
     @Test
     public void shouldIdentifyTheMissingAttachmentInSingleAndBatchDownloads() throws Exception {
         ReportQueryDownloadReq req = new ReportQueryDownloadReq();
+        req.setCurrentUserId("1");
         req.setAttachmentIds(Collections.singletonList(1L));
         assertThatThrownBy(() -> service.downloadAttachments(req))
                 .isInstanceOf(BizException.class)

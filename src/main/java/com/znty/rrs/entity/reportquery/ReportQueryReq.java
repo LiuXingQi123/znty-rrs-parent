@@ -13,6 +13,9 @@ import java.util.List;
 @EqualsAndHashCode(callSuper = true)
 public class ReportQueryReq extends PageRequest {
 
+    /** 当前用户 ID，用于按业务域限制可查看的研报范围 */
+    private String currentUserId;
+
     /** 报告标题关键字，按包含匹配 */
     private String reportTitle;
 
