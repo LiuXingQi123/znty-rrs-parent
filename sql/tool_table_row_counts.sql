@@ -56,12 +56,15 @@ WHERE TABLE_SCHEMA = 'ais_inv_analysis'
       't_inv_company',
       'company_observer_view',
       't_inv_grade_result',
+      'v_inv_grade_result',
       't_sys_role',
       't_sys_role_evt',
       't_sys_user',
       't_sys_user_evt',
       't_sys_user_role',
-      't_sys_user_role_evt'
+      't_sys_user_role_evt',
+      't_sys_permission',
+      't_sys_resource'
   );
 SET @sql = IFNULL(@sql, 'SELECT NULL AS `表名称`, 0 AS `数据条数` WHERE 1 = 0');
 SET @sql = CONCAT(@sql, ' ORDER BY `数据条数` DESC');
@@ -85,6 +88,7 @@ WHERE TABLE_SCHEMA = 'ais_inv_ods'
       'wind_compintroduction',
       'wind_cbondissuer',
       'wind_cbondissuerrating',
+      'wind_companyfinancial',
       'wind_windcustomcode',
       'wind_cbondchangewindcode'
   );

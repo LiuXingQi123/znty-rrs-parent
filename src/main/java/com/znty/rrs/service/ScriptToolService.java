@@ -306,11 +306,12 @@ public class ScriptToolService {
                 "t_inv_company", "t_inv_grade_result", "v_inv_grade_result", "company_observer_view",
                 "t_sys_role", "t_sys_role_evt",
                 "t_sys_user", "t_sys_user_evt",
-                "t_sys_user_role", "t_sys_user_role_evt")));
+                "t_sys_user_role", "t_sys_user_role_evt",
+                "t_sys_permission", "t_sys_resource")));
         // 3. AIS 投资 ODS 库：仅统计本地已有表
         groups.add(buildRowCountGroup("ais_inv_ods", "AIS 投资 ODS 库", Arrays.asList(
                 "wind_compintroduction", "wind_cbondissuer", "wind_cbondissuerrating",
-                "wind_windcustomcode", "wind_cbondchangewindcode")));
+                "wind_companyfinancial", "wind_windcustomcode", "wind_cbondchangewindcode")));
         return groups;
     }
 
