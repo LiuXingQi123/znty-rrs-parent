@@ -68,6 +68,7 @@ public class ScheduledTaskDemoDataTest {
                 StandardCharsets.UTF_8);
         List<TaskConfig> configs = Arrays.asList(
                 new TaskConfig("bond_temp_code_replace", "债券临时代码替换（仅债券）", "0 40 4,8,9,13,18,22 * * ?"),
+                new TaskConfig("fund_temp_code_replace", "基金临时代码替换（仅基金）", "0 45 4,8,9,13,18,22 * * ?"),
                 new TaskConfig("bond_security_type_change", "债券类型变更（仅债券）", "0 0 22 * * ?"),
                 new TaskConfig("security_expired_auto_out", "到期证券自动出池", "0 0 23 * * ?"),
                 new TaskConfig("crmw_expired_auto_out", "CRMW到期自动出池", "0 5 23 * * ?"),
@@ -180,8 +181,9 @@ public class ScheduledTaskDemoDataTest {
         taskSources.put("wind_code_sync", "WindCodeSyncService.java");
         taskSources.put("company_abs_bond_auto_in", "CompanyAbsBondAutoInService.java");
         taskSources.put("crmw_forbidden_auto_out", "CrmwForbiddenAutoOutService.java");
+        taskSources.put("fund_temp_code_replace", "FundTempCodeReplaceService.java");
 
-        assertThat(taskSources).hasSize(19);
+        assertThat(taskSources).hasSize(20);
         for (Map.Entry<String, String> entry : taskSources.entrySet()) {
             String source = new String(Files.readAllBytes(Paths.get("src", "main", "java", "com", "znty",
                     "rrs", "service", entry.getValue())), StandardCharsets.UTF_8);

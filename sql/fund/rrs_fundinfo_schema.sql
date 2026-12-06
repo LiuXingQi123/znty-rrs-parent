@@ -55,6 +55,7 @@ CREATE TABLE `rrs_fundinfo`
     `premium_discount_rate`   DECIMAL(10, 6) DEFAULT NULL COMMENT '折溢价率(%)，正数为溢价 / 负数为折价',
     `data_date`               DATE         DEFAULT NULL COMMENT '最新净值、行情和规模对应的业务日期',
     `source_system`           VARCHAR(32)  DEFAULT NULL COMMENT '数据来源系统',
+    `security_source`         VARCHAR(32)  DEFAULT NULL COMMENT '基金来源：official=原始数据（可能含临时代码） / temporary=临时代码占位基金 / temp_converted=临时代码转正式基金',
     `memo`                    VARCHAR(512) DEFAULT NULL COMMENT '备注',
     `is_deleted`              TINYINT(1)   DEFAULT NULL COMMENT '逻辑删除标志：0=正常 / 1=已删除',
     `crte_time`               DATETIME     DEFAULT NULL COMMENT '创建时间',

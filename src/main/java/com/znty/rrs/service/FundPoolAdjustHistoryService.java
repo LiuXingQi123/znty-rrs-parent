@@ -4,6 +4,7 @@ import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 import com.znty.rrs.common.PageResult;
 import com.znty.rrs.common.util.QueryListExportHelper;
+import com.znty.rrs.common.util.StockQueryFilterHelper;
 import com.znty.rrs.entity.common.SecurityTypeOptionDto;
 import com.znty.rrs.entity.commonfile.CommonFileDto;
 import com.znty.rrs.entity.fundpooladjusthistory.FundPoolAdjustHistoryDto;
@@ -46,6 +47,9 @@ public class FundPoolAdjustHistoryService {
      * @return 分页后的基金池调整历史记录
      */
     public PageResult<FundPoolAdjustHistoryDto> queryFundPoolAdjustHistoryPage(FundPoolAdjustHistoryReq req) {
+        if (Boolean.TRUE.equals(req.getMyFunds())) {
+            req.setCurrentUserId(StockQueryFilterHelper.requireUserId(req.getCurrentUserId()));
+        }
         // 1. 按筛选条件分页查询调整历史
         PageHelper.startPage(req.getPageIndex(), req.getPageSize());
         List<FundPoolAdjustHistoryDto> list = fundPoolAdjustHistoryMapper.queryFundPoolAdjustHistoryPage(req);
@@ -69,6 +73,9 @@ public class FundPoolAdjustHistoryService {
      * @return 可下载的 Excel 文件
      */
     public CommonFileDto exportFundPoolAdjustHistoryExcel(FundPoolAdjustHistoryReq req) {
+        if (Boolean.TRUE.equals(req.getMyFunds())) {
+            req.setCurrentUserId(StockQueryFilterHelper.requireUserId(req.getCurrentUserId()));
+        }
         // 1. 复用列表 SQL 查询全部命中记录，不受当前分页限制
         List<FundPoolAdjustHistoryDto> list = fundPoolAdjustHistoryMapper.queryFundPoolAdjustHistoryPage(req);
         // 2. 回填投资池全路径名称，保证导出与页面展示一致
@@ -120,6 +127,7 @@ public class FundPoolAdjustHistoryService {
             target.setTargetPoolPath(source.getTargetPoolPath());
             // 审核状态按统一字典转换为导出文案
             target.setAuditStatusLabel(QueryListExportHelper.auditStatusLabel(source.getAuditStatus()));
+            target.setAdjustReason(source.getAdjustReason());
             result.add(target);
         }
         return result;

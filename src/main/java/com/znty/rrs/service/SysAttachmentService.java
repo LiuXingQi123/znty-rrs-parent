@@ -604,6 +604,75 @@ public class SysAttachmentService {
     }
 
     /**
+     * 按调库日志 ID 查询未删除的基金手工报告附件
+     *
+     * 执行顺序：
+     * 1. 校验调库日志 ID 非空后查询未删除的手工基金报告附件
+     *
+     * @param adjustLogId 基金调库日志 ID
+     * @return 手工上传的基金报告附件列表
+     */
+    public List<SysAttachmentBo> queryHandFundReportAttachments(Long adjustLogId) {
+        if (adjustLogId == null) {
+            throw new BizException("调库日志 ID 不能为空");
+        }
+        return sysAttachmentMapper.queryHandFundReportAttachments(adjustLogId);
+    }
+
+    /**
+     * 复核基金调库已绑定的报告是否满足目标池要求
+     *
+     * 执行顺序：
+     * 1. 校验报告限制配置取值合法
+     * 2. 读取基金调库已绑定附件，区分手工上传与报告库来源
+     * 3. 核对来源附件引用的报告库附件仍有效，再按目标池限制确认是否满足要求
+     *
+     * @param logId 当前基金调库日志 ID
+     * @param restriction 目标池报告限制，none=无需报告，any=需要报告，internal=需要内部报告
+     */
+    public void validateFundBoundReports(Long logId, String restriction) {
+        // 1. 检查报告限制配置属于允许的取值
+        if (restriction != null && !"none".equals(restriction) && !"any".equals(restriction) && !"internal".equals(restriction)) {
+            throw new BizException("基金池报告限制配置无效：" + restriction);
+        }
+        // 2. 读取基金调库已绑定附件，区分手工上传与报告库来源
+        boolean hasReport = false;
+        boolean hasInternal = false;
+        List<Long> sourceIds = new ArrayList<>();
+        List<Long> internalSourceIds = new ArrayList<>();
+        List<SysAttachmentBo> attachments = sysAttachmentMapper.queryFundAdjustAttachmentList(logId);
+        if (attachments != null) {
+            for (SysAttachmentBo attachment : attachments) {
+                String category = attachment.getAttachmentCategory();
+                if (AttachmentCategory.FUND_REPORT_HAND.getCode().equals(category)) {
+                    hasReport = true;
+                } else if (AttachmentCategory.FUND_REPORT_IN.getCode().equals(category)) {
+                    hasReport = true;
+                    hasInternal = true;
+                    if (attachment.getSourceAttachmentId() != null) {
+                        internalSourceIds.add(attachment.getSourceAttachmentId());
+                    }
+                } else if (AttachmentCategory.FUND_REPORT_OUT.getCode().equals(category)) {
+                    hasReport = true;
+                    if (attachment.getSourceAttachmentId() != null) {
+                        sourceIds.add(attachment.getSourceAttachmentId());
+                    }
+                }
+            }
+        }
+        // 3. 复核引用的报告库来源附件仍有效，再按目标池限制确认是否满足要求
+        if (!internalSourceIds.isEmpty()) {
+            validateCreditReportSources(internalSourceIds, true);
+        }
+        if (!sourceIds.isEmpty()) {
+            validateCreditReportSources(sourceIds, false);
+        }
+        if (("any".equals(restriction) && !hasReport) || ("internal".equals(restriction) && !hasInternal)) {
+            throw new BizException("基金日志报告不符合投资池报告限制，调整日志 ID：" + logId);
+        }
+    }
+
+    /**
      * 删除明确业务表中的附件，禁止不同业务同编号日志之间交叉操作
      *
      * 执行顺序：

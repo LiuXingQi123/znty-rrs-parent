@@ -47,6 +47,9 @@ public class StockPoolAdjustHistoryService {
      * @return 分页后的股票池调整历史记录
      */
     public PageResult<StockPoolAdjustHistoryDto> queryStockPoolAdjustHistoryPage(StockPoolAdjustHistoryReq req) {
+        if (Boolean.TRUE.equals(req.getMyStocks())) {
+            req.setCurrentUserId(StockQueryFilterHelper.requireUserId(req.getCurrentUserId()));
+        }
         // 1. 将结束日期转换为次日零点的排他上限，再分页查询股票池调整历史
         req.setAdjustTimeEndExclusive(StockQueryFilterHelper.endExclusive(req.getAdjustTimeStart(), req.getAdjustTimeEnd()));
         PageHelper.startPage(req.getPageIndex(), req.getPageSize());
@@ -71,6 +74,9 @@ public class StockPoolAdjustHistoryService {
      * @return 可下载的 Excel 文件
      */
     public CommonFileDto exportStockPoolAdjustHistoryExcel(StockPoolAdjustHistoryReq req) {
+        if (Boolean.TRUE.equals(req.getMyStocks())) {
+            req.setCurrentUserId(StockQueryFilterHelper.requireUserId(req.getCurrentUserId()));
+        }
         // 1. 复用列表 SQL 查询全部命中记录，不受当前分页限制
         req.setAdjustTimeEndExclusive(StockQueryFilterHelper.endExclusive(req.getAdjustTimeStart(), req.getAdjustTimeEnd()));
         List<StockPoolAdjustHistoryDto> list = stockPoolAdjustHistoryMapper.queryStockPoolAdjustHistoryPage(req);
@@ -123,6 +129,7 @@ public class StockPoolAdjustHistoryService {
             target.setTargetPoolPath(source.getTargetPoolPath());
             // 审核状态按统一字典转换为导出文案
             target.setAuditStatusLabel(QueryListExportHelper.auditStatusLabel(source.getAuditStatus()));
+            target.setAdjustReason(source.getAdjustReason());
             result.add(target);
         }
         return result;

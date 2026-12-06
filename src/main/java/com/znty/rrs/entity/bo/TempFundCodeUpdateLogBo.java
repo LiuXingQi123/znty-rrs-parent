@@ -54,7 +54,7 @@ public class TempFundCodeUpdateLogBo {
     /** 替换时间 */
     private Date replaceTime;
 
-    /** 人工转正操作人 ID */
+    /** 操作人 ID */
     private String operatorId;
 
     /** 创建时间 */

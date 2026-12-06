@@ -7,13 +7,12 @@ import com.znty.rrs.entity.commonfile.CommonFileDto;
 import com.znty.rrs.entity.fundpooladjusthistory.FundPoolAdjustHistoryDto;
 import com.znty.rrs.entity.fundpooladjusthistory.FundPoolAdjustHistoryReq;
 import com.znty.rrs.service.FundPoolAdjustHistoryService;
+import java.util.List;
+import javax.annotation.Resource;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-
-import javax.annotation.Resource;
-import java.util.List;
 
 /**
  * 基金池调整历史控制器
@@ -67,5 +66,4 @@ public class FundPoolAdjustHistoryController {
             @RequestBody FundPoolAdjustHistoryReq req) {
         return ApiResponse.success(fundPoolAdjustHistoryService.queryFundTypeList());
     }
-
 }

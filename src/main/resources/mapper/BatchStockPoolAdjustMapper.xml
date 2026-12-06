@@ -7,7 +7,7 @@
         结合股票主档（rrs_stockinfo）和股票池状态（ip_pool_status_stock）筛选调库候选
     -->
 
-    <!-- 分页查询支持股票的启用叶子池，数量仅统计股票独立池状态 -->
+    <!-- 分页查询支持股票的启用叶子池，在池数量由服务层按批次汇总回填 -->
     <select id="queryPoolPage" resultType="com.znty.rrs.entity.batchstockpooladjust.BatchStockPoolDto">
         SELECT p.id
                , p.pool_name
@@ -16,11 +16,6 @@
                , p.variety_codes
                , p.description
                , p.max_capacity
-               , (SELECT COUNT(DISTINCT ps.stock_code)
-                 FROM ip_pool_status_stock ps
-                 WHERE ps.target_pool_id = p.id
-                   AND ps.audit_status = '20'
-                   AND ps.is_deleted = 0) AS current_count
         FROM ip_investment_pool p
         <where>
             AND p.status = 'enabled'
@@ -73,7 +68,8 @@
             AND si.market_code IN ('SSE', 'SZSE', 'HKEX')
             <if test="direction == 'in'">
                 AND NOT EXISTS (
-                    SELECT 1 FROM ip_pool_status_stock ps
+                    SELECT 1
+                    FROM ip_pool_status_stock ps
                     WHERE ps.stock_code = si.stock_code
                       AND ps.target_pool_id = #{poolId}
                       AND ps.audit_status = '20'
@@ -82,7 +78,8 @@
             </if>
             <if test="direction == 'out'">
                 AND EXISTS (
-                    SELECT 1 FROM ip_pool_status_stock ps
+                    SELECT 1
+                    FROM ip_pool_status_stock ps
                     WHERE ps.stock_code = si.stock_code
                       AND ps.target_pool_id = #{poolId}
                       AND ps.audit_status = '20'

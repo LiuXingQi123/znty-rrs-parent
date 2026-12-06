@@ -7,7 +7,7 @@
         结合基金主档（rrs_fundinfo）和基金池状态（ip_pool_status_fund）筛选调库候选
     -->
 
-    <!-- 分页查询支持基金的启用叶子投资池，数量仅统计基金独立池状态 -->
+    <!-- 分页查询支持基金的启用叶子投资池，在池数量由服务层按批次汇总回填 -->
     <select id="queryPoolPage" resultType="com.znty.rrs.entity.batchfundpooladjust.BatchFundPoolDto">
         SELECT p.id
                , p.pool_name
@@ -16,11 +16,6 @@
                , p.variety_codes
                , p.description
                , p.max_capacity
-               , (SELECT COUNT(DISTINCT ps.fund_code)
-                 FROM ip_pool_status_fund ps
-                 WHERE ps.target_pool_id = p.id
-                   AND ps.audit_status = '20'
-                   AND ps.is_deleted = 0) AS current_count
         FROM ip_investment_pool p
         <where>
             AND p.status = 'enabled'
@@ -76,7 +71,8 @@
             AND fi.security_status != 'D'
             <if test="direction == 'in'">
                 AND NOT EXISTS (
-                    SELECT 1 FROM ip_pool_status_fund ps
+                    SELECT 1
+                    FROM ip_pool_status_fund ps
                     WHERE ps.fund_code = fi.fund_code
                       AND ps.target_pool_id = #{poolId}
                       AND ps.audit_status = '20'
@@ -85,7 +81,8 @@
             </if>
             <if test="direction == 'out'">
                 AND EXISTS (
-                    SELECT 1 FROM ip_pool_status_fund ps
+                    SELECT 1
+                    FROM ip_pool_status_fund ps
                     WHERE ps.fund_code = fi.fund_code
                       AND ps.target_pool_id = #{poolId}
                       AND ps.audit_status = '20'

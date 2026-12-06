@@ -14,15 +14,18 @@ import com.znty.rrs.entity.bo.FlowNodeBo;
 import com.znty.rrs.entity.bo.FundAdjustLogBo;
 import com.znty.rrs.entity.bo.FundAdjustStepBo;
 import com.znty.rrs.entity.bo.FundInfoBo;
+import com.znty.rrs.entity.bo.InvestmentPoolBo;
 import com.znty.rrs.entity.bo.NodeApprovalConfigBo;
 import com.znty.rrs.entity.bo.NodeApprovalHandlerBo;
 import com.znty.rrs.entity.bo.RoleBo;
 import com.znty.rrs.entity.bo.UserBo;
 import com.znty.rrs.entity.fundpooladjust.FundPoolAdjustAuditDto;
 import com.znty.rrs.entity.fundpooladjust.FundPoolAdjustAuditReq;
+import com.znty.rrs.entity.fundpooladjust.FundPoolAdjustSubmitReq;
 import com.znty.rrs.exception.BizException;
 import com.znty.rrs.mapper.FlowMapper;
 import com.znty.rrs.mapper.FundPoolAdjustMapper;
+import com.znty.rrs.mapper.InvestmentPoolMapper;
 import com.znty.rrs.mapper.TempFundCodeMapper;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -37,6 +40,7 @@ import javax.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 处理基金池调库审批和流程流转
@@ -46,6 +50,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class FundPoolAdjustFlowService {
+
     /** 基金池调整数据访问组件 */
     @Resource
     private FundPoolAdjustMapper fundPoolAdjustMapper;
@@ -62,6 +67,18 @@ public class FundPoolAdjustFlowService {
     @Resource
     private TempFundCodeMapper tempFundCodeMapper;
 
+    /** 公共附件服务，用于驳回修改阶段增删和复核基金附件 */
+    @Resource
+    private SysAttachmentService sysAttachmentService;
+
+    /** 投资池配置数据访问组件 */
+    @Resource
+    private InvestmentPoolMapper investmentPoolMapper;
+
+    /** 报告服务，终审通过后沉淀手工上传的内部基金报告 */
+    @Resource
+    private ReportService reportService;
+
     /** 临时代码是否和正式代码一样自动通过 O32 节点 */
     private boolean temporaryCodeO32AutoApproval = BusinessSwitches.TEMPORARY_CODE_O32_AUTO_APPROVAL;
 
@@ -69,25 +86,74 @@ public class FundPoolAdjustFlowService {
      * 提交基金调库审批处理意见并按流程配置推进
      *
      * 执行顺序：
-     * 1. 校验审批提交参数
-     * 2. 管理员同时是处理人时定位其本人的待办步骤
-     * 3. 校验步骤状态和当前处理人
-     * 4. 在任何步骤或日志更新前锁定主档，并复核锁等待期间是否发生代码替换
-     * 5. 加载当前步骤所属流程版本的快照
-     * 6. 驳回待修改重新提交时保存本批次的调整原因和意见
-     * 7. 处理当前步骤并按流程配置推进
+     * 1. JSON 入口不允许引用本地上传文件索引
+     * 2. 复用事务内审批处理入口完成流转
      *
      * @param req 当前步骤、处理人及审批动作
      * @return 审批后的批次状态与流程流转结果
      */
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public FundPoolAdjustAuditDto submitAdjustAudit(FundPoolAdjustAuditReq req) {
+        // 1. JSON 入口不允许引用本地上传文件索引
+        if (req != null && req.getAttachmentChanges() != null && req.getAttachmentChanges().stream().anyMatch(change ->
+                change != null && ((change.getReportFileIndexes() != null && !change.getReportFileIndexes().isEmpty())
+                        || (change.getMaterialFileIndexes() != null && !change.getMaterialFileIndexes().isEmpty())))) {
+            throw new BizException("本地文件必须通过 multipart 提交");
+        }
+        // 2. 复用事务内审批处理入口完成流转
+        return submitAdjustAuditInternal(req, null);
+    }
+
+    /**
+     * 驳回待修改阶段 multipart 审核，文件和审批状态在同一事务内提交或回滚
+     *
+     * 执行顺序：
+     * 1. 检查审核请求非空并解析上传文件原始名称
+     * 2. 创建本次提交的文件上下文
+     * 3. 复用统一审批流转入口完成附件变更与推进
+     *
+     * @param req 当前步骤、处理人、审批动作及附件变更明细
+     * @param files 本次新上传的本地附件文件
+     * @param originalFileNameListJson 上传文件原始文件名列表 JSON
+     * @return 审批后的批次状态与流程流转结果
+     */
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public FundPoolAdjustAuditDto submitAdjustAudit(FundPoolAdjustAuditReq req, List<MultipartFile> files,
+                                                    String originalFileNameListJson) {
+        if (req == null) {
+            throw new BizException("审核请求不能为空");
+        }
+        List<String> names = sysAttachmentService.parseOriginalFileNameListJson(originalFileNameListJson);
+        SysAttachmentService.SubmissionFiles submission = sysAttachmentService.createSubmissionFiles(
+                files, req.getHandlerId(), names);
+        // 复用统一审批流转入口，附件变更发生在推进步骤之前
+        return submitAdjustAuditInternal(req, submission);
+    }
+
+    /**
+     * 核实步骤和权限，处理原因及附件变更后推进审批
+     *
+     * 执行顺序：
+     * 1. 校验审批提交参数
+     * 2. 管理员同时是处理人时定位其本人的待办步骤
+     * 3. 校验步骤状态、上下文和当前处理人
+     * 4. 在任何步骤或日志更新前锁定主档，并复核锁等待期间是否发生代码替换
+     * 5. 加载当前步骤所属流程版本的快照
+     * 6. 驳回待修改重新提交时保存本批次的调整原因、意见和附件变更
+     * 7. 处理当前步骤并按流程配置推进
+     *
+     * @param req 当前步骤、处理人及审批动作
+     * @param submission 已校验的本地上传文件上下文，可为空
+     * @return 审批后的批次状态与流程流转结果
+     */
+    private FundPoolAdjustAuditDto submitAdjustAuditInternal(FundPoolAdjustAuditReq req,
+                                                             SysAttachmentService.SubmissionFiles submission) {
         // 1. 校验审批提交参数
         validateAuditReq(req);
         FundAdjustStepBo step = fundPoolAdjustMapper.queryAdjustStepById(req.getStepId());
         // 2. 管理员同时是处理人时定位其本人的待办步骤
         step = resolveActualProcessStep(req, step);
-        // 3. 校验步骤状态和当前处理人
+        // 3. 校验步骤状态、上下文和当前处理人
         validatePendingStep(req, step);
         // 4. 在任何步骤或日志更新前锁定主档，并复核锁等待期间是否发生代码替换
         lockCurrentBatchFund(step);
@@ -106,10 +172,108 @@ public class FundPoolAdjustFlowService {
         if (currentNode == null) {
             throw new BizException("审批流程节点不存在");
         }
-        // 6. 驳回待修改重新提交时保存本批次的调整原因和意见
+        // 6. 驳回待修改重新提交时保存本批次的调整原因和意见变更
         applyReasonAdviceChangesForModifySubmit(req, step, snapshot, currentNode);
+        // 同步处理驳回待修改重新提交时的附件删除、上传及报告引用变更
+        applyAttachmentChangesForModifySubmit(req, step, snapshot, currentNode, submission);
         // 7. 处理当前步骤并按流程配置推进
         return processAdjustAudit(req, step, snapshot, currentNode);
+    }
+
+    /**
+     * 在驳回待修改重新提交时核验范围并处理本批次附件变更
+     *
+     * 执行顺序：
+     * 1. 未传附件变更时直接返回
+     * 2. 校验当前动作与节点属于驳回待修改重新提交，且仅原发起人或管理员可改本批附件
+     * 3. 校验每条变更日志属于当前批次且不重复，按记录删除旧附件并绑定新上传及引用附件
+     * 4. 非 Excel 来源批次按最新目标池配置复核已绑定报告要求
+     *
+     * @param req 当前处理人的审批请求
+     * @param step 当前待处理步骤
+     * @param snapshot 当前流程版本快照
+     * @param node 当前流程节点
+     * @param submission 已校验的本地上传文件上下文，可为空
+     */
+    private void applyAttachmentChangesForModifySubmit(FundPoolAdjustAuditReq req, FundAdjustStepBo step,
+                                                       FlowSnapshot snapshot, FlowNodeBo node,
+                                                       SysAttachmentService.SubmissionFiles submission) {
+        if (req.getAttachmentChanges() == null || req.getAttachmentChanges().isEmpty()) {
+            return;
+        }
+        // 1. 仅驳回待修改重新提交时允许变更基金附件
+        if (!ProcessAction.APPROVE.getCode().equals(req.getProcessAction())
+                // 判断节点是否为驳回后的发起人修改语义节点
+                || !isModifyNode(snapshot, node, snapshot.configMap.get(node.getId()))) {
+            throw new BizException("仅驳回待修改提交时允许变更基金附件");
+        }
+        // 2. 从真实步骤读取本批日志，核对状态和发起人身份
+        List<FundAdjustLogBo> logs = queryBatchLogs(step);
+        Map<Long, FundAdjustLogBo> byId = new HashMap<>();
+        for (FundAdjustLogBo log : logs) {
+            if (!AuditStatus.REJECT_MODIFY.getCode().equals(log.getAuditStatus())
+                    || (!AdminUserIdUtil.isAdminUser(req.getHandlerId()) && !req.getHandlerId().equals(log.getAdjusterId()))) {
+                throw new BizException("仅本批次发起人的修改待办可变更附件");
+            }
+            byId.put(log.getId(), log);
+        }
+        // 3. 逐条处理附件删除、本地上传及报告库引用复制
+        Set<Long> seen = new HashSet<>();
+        for (FundPoolAdjustAuditReq.AttachmentChange change : req.getAttachmentChanges()) {
+            if (change == null || !byId.containsKey(change.getAdjustLogId()) || !seen.add(change.getAdjustLogId())) {
+                throw new BizException("附件变更日志不属于当前批次或出现重复");
+            }
+            FundAdjustLogBo log = byId.get(change.getAdjustLogId());
+            if (change.getReportSourceAttachmentIds() != null && !change.getReportSourceAttachmentIds().isEmpty()) {
+                sysAttachmentService.validateCreditReportSources(change.getReportSourceAttachmentIds(), false);
+            }
+            sysAttachmentService.deleteAdjustLogAttachments("ip_adjust_log_fund", log.getId(), change.getDeleteAttachmentIds());
+            FundPoolAdjustSubmitReq.AdjustItem item = new FundPoolAdjustSubmitReq.AdjustItem();
+            item.setReportFileIndexes(change.getReportFileIndexes());
+            item.setMaterialFileIndexes(change.getMaterialFileIndexes());
+            item.setReportSourceAttachmentIds(change.getReportSourceAttachmentIds());
+            item.setMaterialSourceAttachmentIds(change.getMaterialSourceAttachmentIds());
+            fundPoolAdjustService.bindAttachments(log.getId(), item, submission, req.getHandlerId());
+        }
+        // 4. 非 Excel 来源批次按最新目标池配置复核报告要求
+        boolean excelImport = logs.stream().anyMatch(log ->
+                "Excel导入".equals(log.getAdjustType()) || "Excel清空".equals(log.getAdjustType()));
+        if (!excelImport) {
+            // 复核主项已绑定报告是否满足目标池报告限制要求
+            validateBoundReports(logs);
+        }
+    }
+
+    /**
+     * 复核基金批次主项已绑定报告是否满足目标池报告限制
+     *
+     * 执行顺序：
+     * 1. 加载投资池配置映射
+     * 2. 对手工与批量主项按调整方向复核已绑定报告附件
+     *
+     * @param logs 同一基金调库批次的日志列表
+     */
+    private void validateBoundReports(List<FundAdjustLogBo> logs) {
+        if (investmentPoolMapper == null || sysAttachmentService == null) {
+            return;
+        }
+        Map<Long, InvestmentPoolBo> pools = new HashMap<>();
+        for (InvestmentPoolBo pool : investmentPoolMapper.queryPoolList()) {
+            if (pool != null && pool.getId() != null) {
+                pools.put(pool.getId(), pool);
+            }
+        }
+        for (FundAdjustLogBo log : logs) {
+            InvestmentPoolBo pool = pools.get(log.getTargetPoolId());
+            if (pool == null) {
+                throw new BizException("目标投资池不存在或已删除");
+            }
+            boolean isManual = "手工调整".equals(log.getAdjustType()) || "手动批量调整".equals(log.getAdjustType());
+            String restriction = isManual
+                    ? ("调入".equals(log.getAdjustMode()) ? pool.getInReportRestriction() : pool.getOutReportRestriction())
+                    : "none";
+            sysAttachmentService.validateFundBoundReports(log.getId(), restriction);
+        }
     }
 
     /**
@@ -169,7 +333,7 @@ public class FundPoolAdjustFlowService {
      * @param req 待校验的审批请求
      */
     private void validateAuditReq(FundPoolAdjustAuditReq req) {
-        if (req.getStepId() == null) {
+        if (req == null || req.getStepId() == null || req.getStepId() <= 0) {
             throw new BizException("流程步骤 ID 不能为空");
         }
         if (!ProcessAction.APPROVE.getCode().equals(req.getProcessAction())
@@ -508,8 +672,14 @@ public class FundPoolAdjustFlowService {
         if (updated != logs.size()) {
             throw new BizException("基金调库申请状态已发生变化，请刷新后重试");
         }
-        // 4. 审批通过后将调整结果写入基金池当前状态
+        // 4. 审批通过后将调整结果写入基金池当前状态，并沉淀手工上传的内部基金报告
         fundPoolAdjustService.applyPoolStatusChanges(logs);
+        for (FundAdjustLogBo log : logs) {
+            log.setAuditStatus(AuditStatus.APPROVED.getCode());
+        }
+        if (reportService != null) {
+            reportService.addInternalFundReportsOnFinish(logs);
+        }
     }
 
     /**
@@ -1168,6 +1338,7 @@ public class FundPoolAdjustFlowService {
      * 记录流程是否已经结束，以及是否为后续人工节点创建待办
      */
     private static class FlowAdvanceResult {
+
         /** 流程是否已结束 */
         private boolean finished;
 
@@ -1181,6 +1352,7 @@ public class FundPoolAdjustFlowService {
      * 保存节点索引、连线列表、审批配置和处理人索引，供本轮流转判断复用
      */
     private static class FlowSnapshot {
+
         /** 流程节点索引 */
         private final Map<Long, FlowNodeBo> nodeMap;
 
@@ -1220,6 +1392,7 @@ public class FundPoolAdjustFlowService {
      * 将解析到的用户 ID 和姓名成对保存，创建审批步骤时一起写入
      */
     private static class HandlerTarget {
+
         /** 用户 ID */
         private final String id;
 

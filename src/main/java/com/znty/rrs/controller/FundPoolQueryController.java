@@ -2,10 +2,12 @@ package com.znty.rrs.controller;
 
 import com.znty.rrs.common.ApiResponse;
 import com.znty.rrs.common.PageResult;
+import com.znty.rrs.entity.bo.MySecurityPoolBo;
 import com.znty.rrs.entity.common.SecurityTypeOptionDto;
 import com.znty.rrs.entity.commonfile.CommonFileDto;
 import com.znty.rrs.entity.fundpoolquery.FundPoolQueryDto;
 import com.znty.rrs.entity.fundpoolquery.FundPoolQueryReq;
+import com.znty.rrs.entity.fundpoolquery.MyFundPoolReq;
 import com.znty.rrs.service.FundPoolQueryService;
 import java.util.List;
 import javax.annotation.Resource;
@@ -17,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 基金池查询控制器
  *
- * 负责基金池当前状态查询、基金类型选项查询和结果导出
+ * 负责基金池当前状态查询、基金类型选项查询、结果导出及本人基金自选管理
  */
 @RestController
 @RequestMapping("/api/v1/fundPoolQuery")
@@ -58,5 +60,38 @@ public class FundPoolQueryController {
     @PostMapping("/queryFundTypeList")
     public ApiResponse<List<SecurityTypeOptionDto>> queryFundTypeList(@RequestBody FundPoolQueryReq req) {
         return ApiResponse.success(fundPoolQueryService.queryFundTypeList());
+    }
+
+    /**
+     * 收藏基金至当前用户自选池
+     *
+     * @param req 当前用户 ID 和基金代码
+     * @return 个人自选记录
+     */
+    @PostMapping("/addFundToMyPool")
+    public ApiResponse<MySecurityPoolBo> addFundToMyPool(@RequestBody MyFundPoolReq req) {
+        return ApiResponse.success(fundPoolQueryService.addFundToMyPool(req));
+    }
+
+    /**
+     * 从当前用户自选池移除基金收藏
+     *
+     * @param req 当前用户 ID 和基金代码
+     * @return 原个人自选记录
+     */
+    @PostMapping("/deleteFundFromMyPool")
+    public ApiResponse<MySecurityPoolBo> deleteFundFromMyPool(@RequestBody MyFundPoolReq req) {
+        return ApiResponse.success(fundPoolQueryService.deleteFundFromMyPool(req));
+    }
+
+    /**
+     * 查询当前用户已收藏的基金代码列表
+     *
+     * @param req 当前用户 ID
+     * @return 已收藏基金代码列表
+     */
+    @PostMapping("/queryFavoritedCodeList")
+    public ApiResponse<List<String>> queryFavoritedCodeList(@RequestBody MyFundPoolReq req) {
+        return ApiResponse.success(fundPoolQueryService.queryFavoritedCodeList(req));
     }
 }

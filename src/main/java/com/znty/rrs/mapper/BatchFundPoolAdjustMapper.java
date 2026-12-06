@@ -8,10 +8,11 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 /**
- * 基金池批量调整只读数据访问组件，业务写入委托基金单笔服务
+ * 基金池批量调整只读数据访问接口，业务写入委托基金单笔服务
  */
 @Mapper
 public interface BatchFundPoolAdjustMapper {
+
     /**
      * 分页查询已启用、支持基金且无启用子池的目标池，并统计各池当前基金数量
      *

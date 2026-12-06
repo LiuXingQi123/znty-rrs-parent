@@ -114,7 +114,8 @@
                 , NULL AS adjust_mode
                 , id AS record_id
             FROM ip_pool_status_fund
-            WHERE audit_status = '20' AND is_deleted = 0
+            WHERE audit_status = '20'
+              AND is_deleted = 0
               AND fund_code IN
             <foreach collection="codes" item="code" open="(" separator="," close=")">
                 #{code}
@@ -129,7 +130,9 @@
                 , NULL AS record_id
             FROM ip_adjust_log_fund al
             INNER JOIN ip_adjust_step_fund step ON step.adjust_batch_no = al.adjust_batch_no
-            WHERE al.audit_status IN ('00', '11') AND al.is_deleted = 0 AND step.step_status = 'pending'
+            WHERE al.audit_status IN ('00', '11')
+              AND al.is_deleted = 0
+              AND step.step_status = 'pending'
               AND al.fund_code IN
             <foreach collection="codes" item="code" open="(" separator="," close=")">
                 #{code}
@@ -143,7 +146,8 @@
                 , NULL AS adjust_mode
                 , NULL AS record_id
             FROM rrs_temp_fund_code
-            WHERE status = 'temporary' AND is_deleted = 0
+            WHERE status = 'temporary'
+              AND is_deleted = 0
               AND temp_fund_code IN
             <foreach collection="codes" item="code" open="(" separator="," close=")">
                 #{code}
@@ -158,7 +162,10 @@
                     , adjust_mode
                     , NULL AS record_id
                 FROM ip_adjust_log_fund
-                WHERE is_deleted = 0 AND adjuster_id = #{userId} AND submit_time >= #{recentSince}
+                WHERE is_deleted = 0
+                  AND audit_status NOT IN ('-1', '99')
+                  AND adjuster_id = #{userId}
+                  AND submit_time >= #{recentSince}
                   AND fund_code IN
                 <foreach collection="codes" item="code" open="(" separator="," close=")">
                     #{code}
@@ -167,7 +174,6 @@
         ) states
         ORDER BY states.record_id DESC
     </select>
-
 
     <!-- 按主键顺序锁定基金主档并清除锁前的 SqlSession 缓存，确保锁后复核日志和步骤使用当前状态 -->
     <select id="queryFundListForUpdate" resultType="com.znty.rrs.entity.bo.FundInfoBo" flushCache="true">
@@ -475,17 +481,35 @@
         SELECT COUNT(1) > 0
         FROM ip_adjust_log_fund al
         INNER JOIN ip_adjust_step_fund step ON step.adjust_batch_no = al.adjust_batch_no
-        WHERE al.fund_code = #{fundCode}
-          AND al.target_pool_id = #{targetPoolId}
-          AND al.audit_status IN ('00', '11')
-          AND al.is_deleted = 0
-          AND step.step_status = 'pending'
-        <if test="excludedBatchNo != null and excludedBatchNo != ''">
-            AND al.adjust_batch_no != #{excludedBatchNo}
-        </if>
+        <where>
+            al.fund_code = #{fundCode}
+            AND al.target_pool_id = #{targetPoolId}
+            AND al.audit_status IN ('00', '11')
+            AND al.is_deleted = 0
+            AND step.step_status = 'pending'
+            <if test="excludedBatchNo != null and excludedBatchNo != ''">
+                AND al.adjust_batch_no != #{excludedBatchNo}
+            </if>
+        </where>
     </select>
 
-    <!-- 判断同一调整人是否在三十秒内重复提交同方向调库 -->
+    <!-- 查询基金当前存在待处理步骤的目标池 ID 列表，供顶级池组并发拦截使用 -->
+    <select id="queryFundPendingPoolIdList" resultType="java.lang.Long">
+        SELECT DISTINCT al.target_pool_id
+        FROM ip_adjust_log_fund al
+        INNER JOIN ip_adjust_step_fund step ON step.adjust_batch_no = al.adjust_batch_no
+        <where>
+            al.fund_code = #{fundCode}
+            AND al.audit_status IN ('00', '11')
+            AND al.is_deleted = 0
+            AND step.step_status = 'pending'
+            <if test="excludedBatchNo != null and excludedBatchNo != ''">
+                AND al.adjust_batch_no != #{excludedBatchNo}
+            </if>
+        </where>
+    </select>
+
+    <!-- 判断同一调整人是否在三十秒内重复提交同方向调库，排除无效及已撤回申请 -->
     <select id="queryRecentDuplicate" resultType="boolean">
         SELECT COUNT(1) > 0
         FROM ip_adjust_log_fund
@@ -493,7 +517,8 @@
           AND target_pool_id = #{targetPoolId}
           AND adjust_mode = #{adjustMode}
           AND adjuster_id = #{adjusterId}
-          AND submit_time >= DATE_SUB(NOW(), INTERVAL 30 SECOND)
+          AND submit_time >= TIMESTAMPADD(SECOND, -30, NOW())
+          AND audit_status NOT IN ('-1', '99')
           AND is_deleted = 0
     </select>
 
@@ -564,4 +589,89 @@
             )
         </foreach>
     </insert>
+
+    <!-- 新增单笔基金调库信息快照 -->
+    <insert id="addAdjustFundSnapshot" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO ip_adjust_fund_snapshot (
+            adjust_log_id, submitter_id, submit_time, fund_code, fund_name, fund_short_name
+            , security_type, security_status, market_code, currency_code, establishment_date, list_date
+            , delist_date, fund_company_code, fund_company_name, is_h, is_hksc, latest_nav
+            , fund_manager_names, fund_administrator, fund_custodian, accumulated_nav, investment_style, trade_price
+            , issue_scale, issue_term, daily_ten_thousand_income, seven_day_annualized_yield, latest_scale, previous_close_price
+            , premium_discount_rate, data_date, is_deleted, crte_time, updt_time
+        ) VALUES (
+            #{adjustLogId}, #{submitterId}, #{submitTime}, #{fundCode}, #{fundName}, #{fundShortName}
+            , #{securityType}, #{securityStatus}, #{marketCode}, #{currencyCode}, #{establishmentDate}, #{listDate}
+            , #{delistDate}, #{fundCompanyCode}, #{fundCompanyName}, #{isH}, #{isHksc}, #{latestNav}
+            , #{fundManagerNames}, #{fundAdministrator}, #{fundCustodian}, #{accumulatedNav}, #{investmentStyle}, #{tradePrice}
+            , #{issueScale}, #{issueTerm}, #{dailyTenThousandIncome}, #{sevenDayAnnualizedYield}, #{latestScale}, #{previousClosePrice}
+            , #{premiumDiscountRate}, #{dataDate}, 0, NOW(), NOW()
+        )
+    </insert>
+
+    <!-- 按调库日志 ID 和基金代码查询该笔提交的基金信息快照 -->
+    <select id="queryFundSnapshotDetailByAdjustLogId" resultType="com.znty.rrs.entity.fundpooladjust.FundInfoDto">
+        SELECT snap.fund_code
+               , snap.fund_name
+               , snap.fund_short_name
+               , snap.security_type
+               , dst.security_type_name
+               , snap.security_status
+               , snap.market_code
+               , snap.currency_code
+               , snap.latest_nav
+               , snap.establishment_date
+               , snap.fund_manager_names
+               , snap.fund_administrator
+               , snap.fund_custodian
+               , snap.accumulated_nav
+               , snap.investment_style
+               , snap.trade_price
+               , snap.issue_scale
+               , snap.latest_scale
+               , snap.data_date
+               , snap.updt_time
+        FROM ip_adjust_fund_snapshot snap
+        LEFT JOIN dict_security_type dst ON dst.security_type = snap.security_type
+                                        AND dst.is_deleted = 0
+        WHERE snap.adjust_log_id = #{adjustLogId}
+          AND snap.fund_code = #{fundCode}
+          AND COALESCE(snap.is_deleted, 0) = 0
+        ORDER BY snap.id DESC
+        LIMIT 1
+    </select>
+
+    <!-- 按调库批次号和基金代码查询该批次的基金信息快照 -->
+    <select id="queryFundSnapshotDetailByBatchNo" resultType="com.znty.rrs.entity.fundpooladjust.FundInfoDto">
+        SELECT snap.fund_code
+               , snap.fund_name
+               , snap.fund_short_name
+               , snap.security_type
+               , dst.security_type_name
+               , snap.security_status
+               , snap.market_code
+               , snap.currency_code
+               , snap.latest_nav
+               , snap.establishment_date
+               , snap.fund_manager_names
+               , snap.fund_administrator
+               , snap.fund_custodian
+               , snap.accumulated_nav
+               , snap.investment_style
+               , snap.trade_price
+               , snap.issue_scale
+               , snap.latest_scale
+               , snap.data_date
+               , snap.updt_time
+        FROM ip_adjust_fund_snapshot snap
+        INNER JOIN ip_adjust_log_fund al ON al.id = snap.adjust_log_id
+                                        AND al.is_deleted = 0
+        LEFT JOIN dict_security_type dst ON dst.security_type = snap.security_type
+                                        AND dst.is_deleted = 0
+        WHERE al.adjust_batch_no = #{adjustBatchNo}
+          AND snap.fund_code = #{fundCode}
+          AND COALESCE(snap.is_deleted, 0) = 0
+        ORDER BY snap.id DESC
+        LIMIT 1
+    </select>
 </mapper>

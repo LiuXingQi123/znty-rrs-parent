@@ -38,4 +38,7 @@ public class FundPoolAdjustReq extends PageRequest {
 
     /** 调库记录 ID */
     private Long adjustLogId;
+
+    /** 是否为新发起调库，true 时强制读取最新主档不回显历史快照 */
+    private boolean newAdjustment;
 }

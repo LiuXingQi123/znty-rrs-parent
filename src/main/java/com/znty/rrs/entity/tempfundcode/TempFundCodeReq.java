@@ -1,6 +1,8 @@
 package com.znty.rrs.entity.tempfundcode;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.znty.rrs.common.PageRequest;
+import java.util.Date;
 import java.util.List;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -26,6 +28,10 @@ public class TempFundCodeReq extends PageRequest {
 
     /** 临时基金产品类型编码，来自 category_type=fund 的产品类型字典 */
     private String tempSecurityType;
+
+    /** 临时预计发行/成立日期（选填） */
+    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
+    private Date tempIssueDate;
 
     /** 正式基金代码，其他正式信息从主档读取 */
     private String fundCode;

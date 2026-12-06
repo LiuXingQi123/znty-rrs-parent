@@ -64,14 +64,20 @@ public class AssetExcelClearService {
     /**
      * 查询当前用户可清空的启用叶子池及其当前成员数
      *
+     * 执行顺序：
+     * 1. 查询投资池配置并筛选当前用户具备导入权限的可清空叶子池
+     * 2. 分批统计各池有效成员数量，空池按零返回
+     * 3. 关联投资池全路径名称并按配置顺序返回
+     *
      * @param req 当前操作人
      * @param variety 基金或股票的品种编码
      * @return 按池配置顺序排列的可清空池
      */
     public List<AssetClearPoolDto> queryClearPoolList(AssetExcelClearReq req, String variety) {
         List<InvestmentPoolBo> pools = investmentPoolMapper.queryPoolList();
-        // 1. 核对可用池和导入、调整权限
+        // 1. 核对可用池和导入权限，筛选出支持指定品种的启用叶子池
         Set<Long> allowed = queryAllowedPoolIds(req.getCurrentUserId(), pools);
+        // 过滤出当前用户可清空的启用叶子池 ID
         Set<Long> ids = clearablePoolIds(pools, allowed, variety);
         if (ids.isEmpty()) {
             return Collections.emptyList();
@@ -100,6 +106,11 @@ public class AssetExcelClearService {
     /**
      * 核对所选投资池，批量加载成员并执行对应的独立直通流程
      *
+     * 执行顺序：
+     * 1. 校验所选投资池非空，在事务内复核池配置和当前操作人清空权限
+     * 2. 基金清空时校验评分、投资类型及风管领导审批三项必填参数
+     * 3. 分批读取所选池有效在池成员，按代码归集后委托对应资产服务执行直通清空
+     *
      * @param req 所选池和操作人，基金清空时包含三项必填信息
      * @param variety 基金或股票的品种编码
      * @return 本次生效的调库日志 ID
@@ -113,6 +124,7 @@ public class AssetExcelClearService {
         List<InvestmentPoolBo> pools = investmentPoolMapper.queryPoolList();
         // 1. 在本次事务中重新核对池配置和当前操作人权限
         Set<Long> allowed = queryAllowedPoolIds(req.getCurrentUserId(), pools);
+        // 校验全部所选投资池均属于当前用户可清空的启用叶子池
         if (!clearablePoolIds(pools, allowed, variety).containsAll(selected)) {
             throw new BizException("所选投资池不存在、已停用或没有清空权限");
         }
@@ -145,6 +157,10 @@ public class AssetExcelClearService {
     /**
      * 按证券池独立清空方式整理一只资产的出库和配套操作
      *
+     * 执行顺序：
+     * 1. 将本次勾选且有成员的主目标池加入出库集合
+     * 2. 遍历池关系展开调出联动目标池，检测并阻断方向冲突项
+     *
      * @param mainPools 本次实际勾选且存在当前成员的主目标池
      * @param currentPools 当前在池的投资池 ID
      * @param relations 本次已加载的池关系
@@ -163,8 +179,6 @@ public class AssetExcelClearService {
             Target item;
             if (RelationType.OUT_LINKED.getCode().equals(relation.getRelationType())) {
                 item = new Target(relation.getPoolId(), AdjustMode.OUT.getCode(), "linkage");
-            } else if (RelationType.OUT_MUTEX.getCode().equals(relation.getRelationType()) && !currentPools.contains(poolId)) {
-                item = new Target(relation.getPoolId(), AdjustMode.IN.getCode(), "mutex");
             } else {
                 continue;
             }
@@ -177,7 +191,11 @@ public class AssetExcelClearService {
     }
 
     /**
-     * 查询当前用户同时拥有导入和调整权限的池
+     * 查询当前用户拥有 Excel 导入权限的池
+     *
+     * 执行顺序：
+     * 1. 校验用户 ID 非空，管理员直接返回全部有效池 ID
+     * 2. 非管理员解析数字用户 ID、查询角色并提取其 Excel 导入权限池
      *
      * @param userId 操作人 ID
      * @param pools 当前有效池配置
@@ -197,14 +215,15 @@ public class AssetExcelClearService {
             throw new BizException("当前用户 ID 不合法");
         }
         Set<Long> roles = new HashSet<>(investmentPoolMapper.queryUserRoleIdList(id));
-        // 两种权限各读取一次，清空主项和关系项沿用同一权限判断
-        Set<Long> allowed = permissionPoolIds(id, roles, PermissionType.EXCEL_IMPORTABLE);
-        allowed.retainAll(permissionPoolIds(id, roles, PermissionType.ADJUSTABLE));
-        return allowed;
+        // 对齐债券清空口径，仅校验 Excel 导入权限
+        return permissionPoolIds(id, roles, PermissionType.EXCEL_IMPORTABLE);
     }
 
     /**
      * 提取用户本人及其角色已配置的单类权限
+     *
+     * 执行顺序：
+     * 1. 查询指定类型的权限配置并过滤出匹配当前用户或其角色的投资池 ID
      *
      * @param id 操作人 ID
      * @param roles 操作人角色 ID
@@ -222,8 +241,12 @@ public class AssetExcelClearService {
     /**
      * 选出支持指定品种且没有启用子池的可操作池
      *
+     * 执行顺序：
+     * 1. 统计所有启用池的父池集合以排除非末级池
+     * 2. 按启用状态、导入权限、末级池及品种包含条件筛选出目标池 ID
+     *
      * @param pools 当前有效的池配置
-     * @param allowed 同时具备导入和调整权限的池
+     * @param allowed 具备 Excel 导入权限的池
      * @param variety 基金或股票的品种编码
      * @return 按原顺序排列的池 ID
      */
@@ -240,6 +263,7 @@ public class AssetExcelClearService {
      * 保存清空主项和本次由它触发的配套调整信息
      */
     static final class Target {
+
         /** 发起当前调整的清空主池 */
         final Long sourcePoolId;
 
@@ -249,6 +273,16 @@ public class AssetExcelClearService {
         /** 清空主项、联动或互斥 */
         final String tag;
 
+        /**
+         * 构造清空调整项
+         *
+         * 执行顺序：
+         * 1. 保存来源清空主池、调整方向与调整来源标签
+         *
+         * @param sourcePoolId 发起当前调整的清空主池 ID
+         * @param mode 调库方向
+         * @param tag 清空主项、联动或互斥标签
+         */
         Target(Long sourcePoolId, String mode, String tag) {
             this.sourcePoolId = sourcePoolId;
             this.mode = mode;

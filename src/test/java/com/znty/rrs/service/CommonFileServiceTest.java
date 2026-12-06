@@ -97,9 +97,22 @@ public class CommonFileServiceTest {
             for (int column = 0; column < headers.length; column++) {
                 assertEquals(headers[column], workbook.getSheetAt(0).getRow(0).getCell(column).getStringCellValue());
             }
-            assertEquals("填写说明", workbook.getSheetAt(1).getSheetName());
+            Sheet guide = workbook.getSheetAt(1);
+            assertEquals("填写说明", guide.getSheetName());
             assertTrue(workbook.getSheetAt(0).getDataValidations().size() >= 2);
+            assertTrue(guide.getRow(10).getCell(1).getStringCellValue().contains("预期通过"));
+            assertTrue(guide.getRow(18).getCell(1).getStringCellValue().contains("预期可调整"));
+            assertTrue(guide.getRow(28).getCell(1).getStringCellValue().contains("预期失败"));
         }
+        MockMultipartFile file = new MockMultipartFile("file", dto.getFileName(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes);
+        List<Map<String, String>> rows = ExcelImportHelper.parseFirstSheet(file, 2000);
+        assertEquals(26, rows.size());
+        assertEquals("FUND003.OF", rows.get(0).get("基金代码"));
+        assertEquals("FUND008.SH", rows.get(1).get("基金代码"));
+        assertEquals("TFUND003", rows.get(4).get("基金代码"));
+        assertEquals("FUND_LONG_DEMO_CODE_2026_EXTENDED_001.OF", rows.get(7).get("基金代码"));
+        assertEquals("", rows.get(25).get("基金代码"));
     }
 
     /** 股票模板固定四列、附说明页并保留文本股票代码格式。 */
@@ -116,14 +129,14 @@ public class CommonFileServiceTest {
             assertEquals("@", book.getSheetAt(0).getRow(1).getCell(3).getCellStyle().getDataFormatString());
             Sheet guide = book.getSheetAt(1);
             assertEquals("填写说明", guide.getSheetName());
-            assertTrue(guide.getRow(13).getCell(1).getStringCellValue().contains("预期可调整"));
-            assertTrue(guide.getRow(14).getCell(1).getStringCellValue().contains("预期可调整"));
-            assertTrue(guide.getRow(15).getCell(1).getStringCellValue().contains("预期失败"));
+            assertTrue(guide.getRow(11).getCell(1).getStringCellValue().contains("预期通过"));
+            assertTrue(guide.getRow(20).getCell(1).getStringCellValue().contains("预期可调整"));
+            assertTrue(guide.getRow(33).getCell(1).getStringCellValue().contains("预期失败"));
         }
     }
 
     @Test
-    public void downloadStockTemplateShouldParseExactlyFiveDemoRows() {
+    public void downloadStockTemplateShouldParseAllDemoRows() {
         CommonFileReq req = new CommonFileReq();
         req.setTemplateCode("stock_pool_import");
         CommonFileDto dto = service.downloadTemplate(req);
@@ -131,15 +144,16 @@ public class CommonFileServiceTest {
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 Base64.getDecoder().decode(dto.getContentBase64()));
         List<Map<String, String>> rows = ExcelImportHelper.parseFirstSheet(file, 2000);
-        assertEquals(5, rows.size());
-        String[] codes = {"STOCK003.SH", "STOCK009.HK", "STOCK005.HK", "STOCK011.SZ", "STOCK013.SZ"};
-        for (int index = 0; index < rows.size(); index++) {
-            assertEquals(codes[index], rows.get(index).get("股票代码"));
-            assertEquals(String.valueOf(index + 2), rows.get(index).get("__rowNo"));
-            assertEquals(index == 1 ? "公司港股库" : "公司股票库", rows.get(index).get("父池名称"));
-            assertEquals(index == 1 ? "港股基础库" : "基础库", rows.get(index).get("子池名称"));
-            assertTrue(!rows.get(index).get("股票名称").isEmpty());
-        }
+        assertEquals(29, rows.size());
+        assertEquals("STOCK003.SH", rows.get(0).get("股票代码"));
+        assertEquals("2", rows.get(0).get("__rowNo"));
+        assertEquals("STOCK009.HK", rows.get(1).get("股票代码"));
+        assertEquals("STOCK017.SH", rows.get(2).get("股票代码"));
+        assertEquals("STOCK008.SZ", rows.get(3).get("股票代码"));
+        assertEquals("STOCK_LONG_DEMO_CODE_2026_EXTENDED_001.SZ", rows.get(8).get("股票代码"));
+        assertEquals("STOCK005.HK", rows.get(9).get("股票代码"));
+        assertEquals("STOCK013.SZ", rows.get(22).get("股票代码"));
+        assertEquals("", rows.get(28).get("股票代码"));
     }
 
     @Test

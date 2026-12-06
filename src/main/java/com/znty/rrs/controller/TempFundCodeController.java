@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 基金临时代码接口，提供人工登记、转正、取消及删除能力
+ * 基金临时代码控制器，提供人工登记、转正、取消及删除能力
  */
 @RestController
 @RequestMapping("/api/v1/tempFundCode")
@@ -59,7 +59,7 @@ public class TempFundCodeController {
     /**
      * 新增临时代码和占位主档
      *
-     * @param req 临时基金四项录入信息及操作人
+     * @param req 临时基金录入信息（必填四项、可选预计发行日期）及操作人
      * @return 新增临时代码和占位主档的结果
      */
     @PostMapping("/addTempFundCode")
@@ -90,7 +90,7 @@ public class TempFundCodeController {
     }
 
     /**
-     * 校验业务引用并软删除登记
+     * 校验业务引用并物理删除未引用临时代码登记及占位主档
      *
      * @param req 待删除登记 ID 及操作人
      * @return 删除成功响应，数据为空

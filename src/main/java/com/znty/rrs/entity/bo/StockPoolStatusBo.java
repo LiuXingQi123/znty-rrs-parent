@@ -37,10 +37,18 @@ public class StockPoolStatusBo {
     /** 冻结的上次评级 */
     private String previousRating;
 
-    /** 调整类型：手工调整=人工选择 / 联动调整=关联池联动 / 互斥调整=互斥池调整 / 关联调整=关联池调整 / 自动调整=系统触发 / Excel导入=文件导入 / 手动批量调整=人工批量发起 */
+    /**
+     * 调整类型
+     *
+     * 手工调整=人工选择、联动调整=关联池联动、互斥调整=互斥池调整、关联调整=关联池调整、自动调整=系统触发、Excel导入=文件导入、手工批量调整=人工批量发起、清空目标池=目标池清空
+     */
     private String adjustType;
 
-    /** 调整模式：调入=进入目标池 / 调出=退出目标池 */
+    /**
+     * 调整模式
+     *
+     * 调入=进入目标池、调出=退出目标池
+     */
     private String adjustMode;
 
     /** 调库批次号 */
@@ -64,7 +72,11 @@ public class StockPoolStatusBo {
     /** 流程 Key 快照 */
     private String flowKey;
 
-    /** 流程类型快照：normalInbound=一般调入 / normalOutbound=一般调出 / fastInbound=快速调入 / fastOutbound=快速调出 */
+    /**
+     * 流程类型快照
+     *
+     * normalInbound=一般调入、normalOutbound=一般调出、fastInbound=快速调入、fastOutbound=快速调出、batchInbound=批量调入、batchOutbound=批量调出、noApproval=免审批直通
+     */
     private String flowType;
 
     /** 审核状态，仅终审通过写入 */
@@ -94,7 +106,11 @@ public class StockPoolStatusBo {
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date entryTime;
 
-    /** 删除标记 */
+    /**
+     * 逻辑删除标志
+     *
+     * 0=正常、1=已删除
+     */
     private Integer isDeleted;
 
     /** 创建时间 */

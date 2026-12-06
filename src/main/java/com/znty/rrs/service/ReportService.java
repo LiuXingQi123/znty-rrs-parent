@@ -6,6 +6,7 @@ import com.znty.rrs.common.PageResult;
 import com.znty.rrs.common.enums.AdjustMode;
 import com.znty.rrs.common.enums.CategoryType;
 import com.znty.rrs.common.enums.ReportType;
+import com.znty.rrs.entity.bo.FundAdjustLogBo;
 import com.znty.rrs.entity.bo.IpAdjustLogBo;
 import com.znty.rrs.entity.bo.StockAdjustLogBo;
 import com.znty.rrs.common.enums.AuditStatus;
@@ -261,6 +262,57 @@ public class ReportService {
             Long reportId = addInReport(report);
             if (reportId == null) {
                 throw new BizException("股票报告沉淀失败：内部报告写入失败");
+            }
+            sysAttachmentService.bindReportFileAttachments(reportId, attachments);
+        }
+    }
+
+    /**
+     * 基金整组终审落池后，按各日志的手工报告附件生成内部基金报告
+     *
+     * 执行顺序：
+     * 1. 逐项校验日志已审批通过并查询未删除的手工基金报告附件
+     * 2. 查询投资池全路径并写入内部报告，复用手工上传的物理附件
+     *
+     * @param logList 审批通过的基金调库日志列表
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void addInternalFundReportsOnFinish(List<FundAdjustLogBo> logList) {
+        if (logList == null || logList.isEmpty()) {
+            return;
+        }
+        Map<Long, String> paths = null;
+        for (FundAdjustLogBo log : logList) {
+            if (!AuditStatus.APPROVED.getCode().equals(log.getAuditStatus())) {
+                throw new BizException("基金报告沉淀失败：调整尚未审批通过");
+            }
+            List<SysAttachmentBo> attachments = sysAttachmentService.queryHandFundReportAttachments(log.getId());
+            if (attachments == null || attachments.isEmpty()) {
+                continue;
+            }
+            if (paths == null) {
+                paths = investmentPoolService.queryPoolFullNameMap();
+            }
+            String path = paths.get(log.getTargetPoolId());
+            if (path == null || path.trim().isEmpty()) {
+                path = log.getTargetPoolName();
+            }
+            String fundDisplayName = log.getFundName() != null && !log.getFundName().trim().isEmpty()
+                    ? log.getFundName() : log.getFundShortName();
+            if (path == null || fundDisplayName == null) {
+                throw new BizException("基金报告沉淀失败：投资池或基金名称无效");
+            }
+            ReportInBo report = new ReportInBo();
+            report.setAuthorName(log.getAdjusterName());
+            report.setReportTitle(fundDisplayName + log.getAdjustMode() + path + "报告");
+            // 按基金品种与调入调出方向确定内部报告类型
+            report.setReportType(resolveReportType(CategoryType.FUND.getCode(), log.getAdjustMode()));
+            report.setSecurityCode(log.getFundCode());
+            report.setSecurityType(CategoryType.FUND.getCode());
+            report.setDataSource("uploaded");
+            Long reportId = addInReport(report);
+            if (reportId == null) {
+                throw new BizException("基金报告沉淀失败：内部报告写入失败");
             }
             sysAttachmentService.bindReportFileAttachments(reportId, attachments);
         }

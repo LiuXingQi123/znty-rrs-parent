@@ -140,6 +140,15 @@
         </foreach>
     </update>
 
+    <!-- 按调库日志 ID 查询未删除的基金手工报告附件，按附件 ID 升序返回 -->
+    <select id="queryHandFundReportAttachments" resultType="com.znty.rrs.entity.bo.SysAttachmentBo">
+        SELECT *
+        FROM sys_attachment
+        WHERE table_name = 'ip_adjust_log_fund' AND main_id = #{adjustLogId}
+          AND attachment_category = 'fund_report_hand' AND is_deleted = 0
+        ORDER BY id ASC
+    </select>
+
     <!-- 按调库日志 ID 查询未删除的股票手工研究报告附件，按附件 ID 升序返回 -->
     <select id="queryHandStockReportAttachments" resultType="com.znty.rrs.entity.bo.SysAttachmentBo">
         SELECT *

@@ -15,13 +15,16 @@ import com.znty.rrs.common.enums.FundInvestmentType;
 import com.znty.rrs.common.enums.HandlerType;
 import com.znty.rrs.common.enums.NodeType;
 import com.znty.rrs.common.enums.PermissionType;
+import com.znty.rrs.common.enums.PoolType;
 import com.znty.rrs.common.enums.ProcessAction;
 import com.znty.rrs.common.enums.RelationType;
 import com.znty.rrs.common.enums.StepStatus;
+import com.znty.rrs.common.util.AdminUserIdUtil;
 import com.znty.rrs.common.util.AssetExcelAdjustRules;
 import com.znty.rrs.common.util.AssetExcelFlowOptionHelper;
 import com.znty.rrs.entity.excelimport.AssetExcelCheckData;
 import com.znty.rrs.entity.excelimport.AssetExcelClearReq;
+import com.znty.rrs.entity.bo.AdjustFundSnapshotBo;
 import com.znty.rrs.entity.bo.FlowDefinitionBo;
 import com.znty.rrs.entity.bo.FlowEdgeBo;
 import com.znty.rrs.entity.bo.FlowNodeBo;
@@ -52,11 +55,13 @@ import com.znty.rrs.mapper.FlowMapper;
 import com.znty.rrs.mapper.FundPoolAdjustMapper;
 import com.znty.rrs.mapper.InvestmentPoolMapper;
 import com.znty.rrs.mapper.TempFundCodeMapper;
+import java.math.BigDecimal;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -88,6 +93,7 @@ import org.springframework.web.multipart.MultipartFile;
  */
 @Service
 public class FundPoolAdjustService {
+
     /** 管理员用户 ID */
     private static final String ADMIN_USER_ID = "1";
 
@@ -170,7 +176,8 @@ public class FundPoolAdjustService {
      *
      * 执行顺序：
      * 1. 校验基金代码
-     * 2. 查询只读详情和产品类型名称
+     * 2. 非新发起调库且携带日志 ID 或批次号时，优先回显该笔提交快照
+     * 3. 新发起调库或缺少本笔快照（如批量/Excel 调库）时，回退读取当前主档信息
      *
      * @param req 需携带基金代码的查询条件
      * @return 基金只读基础信息
@@ -180,7 +187,21 @@ public class FundPoolAdjustService {
         if (fundCode == null || fundCode.trim().isEmpty()) {
             throw new BizException("基金代码不能为空");
         }
-        FundInfoDto dto = fundPoolAdjustMapper.queryFundDetailByCode(fundCode.trim());
+        String code = fundCode.trim();
+        boolean newAdjustment = req.isNewAdjustment() && req.getAdjustLogId() == null;
+        FundInfoDto dto = null;
+        // 1. 非新发起调库时优先按日志 ID 或批次号回显提交快照
+        if (!newAdjustment) {
+            if (req.getAdjustLogId() != null) {
+                dto = fundPoolAdjustMapper.queryFundSnapshotDetailByAdjustLogId(req.getAdjustLogId(), code);
+            } else if (req.getAdjustBatchNo() != null && !req.getAdjustBatchNo().trim().isEmpty()) {
+                dto = fundPoolAdjustMapper.queryFundSnapshotDetailByBatchNo(req.getAdjustBatchNo().trim(), code);
+            }
+        }
+        // 2. 新发起调库或未生成快照时回退读取基金主档
+        if (dto == null) {
+            dto = fundPoolAdjustMapper.queryFundDetailByCode(code);
+        }
         if (dto == null) {
             throw new BizException("基金不存在或已删除");
         }
@@ -203,7 +224,7 @@ public class FundPoolAdjustService {
         // 1. 校验基金可调整状态并读取基金信息
         FundInfoBo fund = requireFund(req.getFundCode(), true);
         List<InvestmentPoolBo> allPools = investmentPoolMapper.queryPoolList();
-        if (!ADMIN_USER_ID.equals(req.getCurrentUserId())) {
+        if (!AdminUserIdUtil.isAdminUser(req.getCurrentUserId())) {
             // 解析用户 ID 并按调整权限过滤可见投资池
             allPools = filterPoolsByPermission(allPools, parseUserId(req.getCurrentUserId()));
         }
@@ -318,29 +339,58 @@ public class FundPoolAdjustService {
         FundAdjustLogBo firstLog = logs.get(0);
         // 1. 锁定待落池基金主档，与临时代码变更串行处理
         Map<String, FundInfoBo> lockedFunds = lockFundList(Collections.singletonList(firstLog.getFundCode()));
-        // 2. 使用已锁定的当前主档复核基金状态
+        // 2. 使用已锁定的当前主档复核基金状态、权限、规则及报告
         // 同批日志以实际发起流程的主项识别 Excel 来源
         boolean excelImport = logs.stream().anyMatch(log -> AssetExcelAdjustRules.isExcelType(log.getAdjustType()));
+        // 从锁定主档映射中校验并读取目标基金记录
         FundInfoBo fund = requireLoadedFund(firstLog.getFundCode(), lockedFunds, !excelImport);
         Map<Long, InvestmentPoolBo> poolMap = investmentPoolMapper.queryPoolList().stream()
                 .filter(pool -> pool.getId() != null)
                 .collect(Collectors.toMap(InvestmentPoolBo::getId, pool -> pool));
         Set<Long> currentPoolIds = new HashSet<>(fundPoolAdjustMapper.queryFundCurrentPoolIdList(fund.getFundCode()));
         List<PoolRelationBo> relations = excelImport ? Collections.emptyList() : fundPoolAdjustMapper.queryAllPoolRelationList();
+        Set<Long> sourcePoolIds = new HashSet<>(currentPoolIds);
+        Set<Long> batchInPoolIds = new HashSet<>();
+        Set<Long> batchOutPoolIds = new HashSet<>();
+        for (FundAdjustLogBo log : logs) {
+            if (log != null && log.getTargetPoolId() != null) {
+                if (AdjustMode.IN.getCode().equals(log.getAdjustMode())) {
+                    sourcePoolIds.add(log.getTargetPoolId());
+                    batchInPoolIds.add(log.getTargetPoolId());
+                } else if (AdjustMode.OUT.getCode().equals(log.getAdjustMode())) {
+                    batchOutPoolIds.add(log.getTargetPoolId());
+                }
+            }
+        }
+        String adjusterId = firstLog.getAdjusterId();
+        // 解析调整人 ID 并按权限加载其可调整的投资池集合
+        Set<Long> adjustablePoolIds = excelImport || AdminUserIdUtil.isAdminUser(adjusterId)
+                ? poolMap.keySet()
+                : queryAdjustablePoolIds(parseUserId(adjusterId));
         for (FundAdjustLogBo log : logs) {
             if (log == null || !fund.getFundCode().equals(log.getFundCode())) {
                 throw new BizException("基金调库批次包含无效记录");
             }
             // 确认本条调库记录的目标投资池仍然存在
             InvestmentPoolBo pool = requirePool(poolMap, log.getTargetPoolId());
-            // 按当前池状态复核本条调整规则，并排除正在审批的批次
+            if (!excelImport && !adjustablePoolIds.contains(pool.getId())) {
+                throw new BizException("调整人已无目标投资池调整权限：" + pool.getPoolName());
+            }
+            // 按当前池状态和顶级池组在途情况复核本条调整规则，并排除正在审批的批次
             List<String> failures = excelImport
                     ? AssetExcelAdjustRules.validateState("基金", log.getAdjustMode(), currentPoolIds.contains(pool.getId()),
-                            () -> fundPoolAdjustMapper.queryFundHasPendingProcess(fund.getFundCode(), pool.getId(), log.getAdjustBatchNo()))
-                    : validatePoolAdjust(fund, pool, log.getAdjustMode(), currentPoolIds, relations,
-                            log.getAdjustBatchNo(), false, null);
+                            () -> hasPendingProcessInPoolGroup(fund.getFundCode(), pool.getId(), poolMap, log.getAdjustBatchNo(), null))
+                    : validatePoolAdjust(fund, pool, log.getAdjustMode(), currentPoolIds, sourcePoolIds, poolMap, relations,
+                            log.getAdjustBatchNo(), false, null, batchInPoolIds, batchOutPoolIds, log.getFundScore(), true);
             if (!failures.isEmpty()) {
                 throw new BizException(pool.getPoolName() + "：" + String.join("；", failures));
+            }
+            if (!excelImport && sysAttachmentService != null) {
+                String restriction = ("手工调整".equals(log.getAdjustType()) || "手动批量调整".equals(log.getAdjustType()))
+                        ? (AdjustMode.IN.getCode().equals(log.getAdjustMode())
+                                ? pool.getInReportRestriction() : pool.getOutReportRestriction())
+                        : "none";
+                sysAttachmentService.validateFundBoundReports(log.getId(), restriction);
             }
         }
     }
@@ -395,15 +445,33 @@ public class FundPoolAdjustService {
     }
 
     /**
+     * 使用批量预加载的数据执行基金调库校验，供批量调库服务避免逐只重复查库
+     *
+     * 执行顺序：
+     * 1. 复用已预加载的主档、投资池配置、关系及在池在途状态执行校验与关系展开
+     *
+     * @param req 基金代码及目标池调整项
+     * @param masters 已批量查询的基金主档
+     * @param batchData 已批量查询的池配置、关系和状态缓存
+     * @return 按来源展开的基金校验结果
+     */
+    FundAdjustCheckDto checkBatchAdjustItem(FundAdjustCheckReq req, Map<String, FundInfoBo> masters,
+                                            AssetExcelCheckData batchData) {
+        // 复用预加载主档与缓存执行基金调库规则校验
+        return checkAdjust(req, masters, batchData, false);
+    }
+
+    /**
      * 使用本次已读取的数据执行基金调库规则
      *
      * 执行顺序：
-     * 1. 加载主档、在池状态和池关系
+     * 1. 加载主档、在池状态、同批来源池和池关系
      * 2. 按手工目标展开校验与配套项
+     * 3. 非 Excel 入口按传入用户核对调整权限，并在同组内执行双向失败传播
      *
      * @param req 调库校验请求
-     * @param masters Excel 批次已读取的主档，单笔时为空
-     * @param excel Excel 批次的共用校验数据，单笔时为空
+     * @param masters 批次已读取的主档，单笔时为空
+     * @param excel 批次共用的校验数据缓存，单笔时为空
      * @param excelImport 是否由 Excel 入口单独匹配审批流程
      * @return 按来源展开的校验结果
      */
@@ -415,7 +483,8 @@ public class FundPoolAdjustService {
         // 1. 取得本轮主档和在池数据，再校验基金状态
         FundInfoBo fund = excel == null ? requireFund(req.getFundCode(), !excelImport)
                 : requireLoadedFund(req.getFundCode(), masters, !excelImport);
-        if (excelImport && excel == null && "D".equals(fund.getSecurityStatus()) && "temporary".equals(fund.getSourceSystem())) {
+        // 临时基金占位记录即使在 Excel 导入场景下也不允许退市状态继续发起调库
+        if (excelImport && excel == null && "D".equals(fund.getSecurityStatus()) && isTemporaryFundMaster(fund)) {
             throw new BizException("已终止或退市基金不能发起调库");
         }
         Map<Long, InvestmentPoolBo> poolMap = excel == null ? investmentPoolMapper.queryPoolList().stream()
@@ -424,6 +493,19 @@ public class FundPoolAdjustService {
         Set<Long> currentPoolIds = excel == null ? new HashSet<>(fundPoolAdjustMapper.queryFundCurrentPoolIdList(fund.getFundCode()))
                 : excel.currentPools(fund.getFundCode());
         List<PoolRelationBo> relations = excel == null ? fundPoolAdjustMapper.queryAllPoolRelationList() : excel.relations;
+        Set<Long> requestInPoolIds = new HashSet<>();
+        Set<Long> requestOutPoolIds = new HashSet<>();
+        Set<Long> sourcePoolIds = new HashSet<>(currentPoolIds);
+        for (FundAdjustCheckReq.CheckItem item : req.getItems()) {
+            if (item != null && item.getTargetPoolId() != null) {
+                if (AdjustMode.IN.getCode().equals(item.getAdjustMode())) {
+                    requestInPoolIds.add(item.getTargetPoolId());
+                    sourcePoolIds.add(item.getTargetPoolId());
+                } else if (AdjustMode.OUT.getCode().equals(item.getAdjustMode())) {
+                    requestOutPoolIds.add(item.getTargetPoolId());
+                }
+            }
+        }
         LinkedHashMap<String, FundAdjustCheckDto.CheckResultItem> resultMap = new LinkedHashMap<>();
         int groupIndex = 1;
         // 2. 按来源展开基金主项和配套项
@@ -431,13 +513,117 @@ public class FundPoolAdjustService {
             String groupKey = "fund-group-" + groupIndex++;
             // 校验并记录手工选择的目标池调整项
             addCheckResult(resultMap, fund, item.getTargetPoolId(), item.getAdjustMode(), ITEM_MANUAL,
-                    groupKey, poolMap, currentPoolIds, relations, excel, excelImport);
+                    groupKey, poolMap, currentPoolIds, sourcePoolIds, relations, excel, excelImport,
+                    requestInPoolIds, requestOutPoolIds, req.getFundScore());
             // 根据目标池关系补充联动和互斥调整项
-            expandRelationItems(resultMap, fund, item, groupKey, poolMap, currentPoolIds, relations, excel, excelImport);
+            expandRelationItems(resultMap, fund, item, groupKey, poolMap, currentPoolIds, sourcePoolIds,
+                    relations, excel, excelImport, requestInPoolIds, requestOutPoolIds, req.getFundScore());
+        }
+        // 3. 非 Excel 入口按需核对用户调整权限，并执行同组双向失败传播
+        if (!excelImport) {
+            if (req.getCurrentUserId() != null && !req.getCurrentUserId().trim().isEmpty()) {
+                // 解析当前操作人 ID 并获取其可调整投资池权限集合
+                Set<Long> allowed = excel != null ? excel.adjustablePools
+                        : AdminUserIdUtil.isAdminUser(req.getCurrentUserId()) ? poolMap.keySet()
+                        : queryAdjustablePoolIds(parseUserId(req.getCurrentUserId()));
+                for (FundAdjustCheckDto.CheckResultItem item : resultMap.values()) {
+                    if (item.getTargetPoolId() != null && !allowed.contains(item.getTargetPoolId())) {
+                        List<String> reasons = new ArrayList<>(item.getFailReasons());
+                        reasons.add("当前用户没有投资池调整权限");
+                        item.setFailReasons(reasons);
+                        item.setCanAdjust(false);
+                        // 权限校验失败时禁用该项下所有审批流程候选
+                        disableFlowOptions(item);
+                    }
+                }
+            }
+            // 同组内手工项与配套联动/互斥项双向传播阻断状态，避免双池或联动缺失
+            propagateGroupFailures(resultMap.values());
         }
         FundAdjustCheckDto dto = new FundAdjustCheckDto();
         dto.setItems(new ArrayList<>(resultMap.values()));
         return dto;
+    }
+
+    /**
+     * 在非 Excel 调库分组内双向传播校验失败状态
+     *
+     * 执行顺序：
+     * 1. 按分组归集手工主项与联动、互斥配套项
+     * 2. 配套项失败时反阻断同组手工主项并记录具体原因
+     * 3. 手工主项失败时同步阻断同组全部配套项并禁用审批流程候选
+     *
+     * @param items 当前基金展开后的全部校验结果项
+     */
+    private void propagateGroupFailures(Collection<FundAdjustCheckDto.CheckResultItem> items) {
+        Map<String, List<FundAdjustCheckDto.CheckResultItem>> byGroup = new LinkedHashMap<>();
+        for (FundAdjustCheckDto.CheckResultItem item : items) {
+            byGroup.computeIfAbsent(item.getAdjustGroupKey(), key -> new ArrayList<>()).add(item);
+        }
+        for (List<FundAdjustCheckDto.CheckResultItem> groupItems : byGroup.values()) {
+            FundAdjustCheckDto.CheckResultItem manual = null;
+            List<FundAdjustCheckDto.CheckResultItem> autoItems = new ArrayList<>();
+            for (FundAdjustCheckDto.CheckResultItem item : groupItems) {
+                if (ITEM_MANUAL.equals(item.getItemTag())) {
+                    manual = item;
+                } else {
+                    autoItems.add(item);
+                }
+            }
+            if (manual == null) {
+                continue;
+            }
+            // 配套联动或互斥项失败时反向阻断同组手工主项，防止双池或联动缺失
+            for (FundAdjustCheckDto.CheckResultItem auto : autoItems) {
+                if (!auto.isCanAdjust()) {
+                    String prefix = ITEM_MUTEX.equals(auto.getItemTag()) ? "配套互斥调整失败" : "配套联动调整失败";
+                    String poolLabel = auto.getPoolName() == null ? "" : "（" + auto.getPoolName() + "）";
+                    String detail = auto.getFailReasons() == null || auto.getFailReasons().isEmpty()
+                            ? prefix + poolLabel
+                            : prefix + poolLabel + "：" + String.join("；", auto.getFailReasons());
+                    List<String> reasons = new ArrayList<>(manual.getFailReasons());
+                    if (!reasons.contains(detail)) {
+                        reasons.add(detail);
+                    }
+                    manual.setFailReasons(reasons);
+                    manual.setCanAdjust(false);
+                    // 同步禁用被反阻断手工主项下的全部流程候选
+                    disableFlowOptions(manual);
+                }
+            }
+            // 手工主项失败时同步阻断同组所有配套项
+            if (!manual.isCanAdjust()) {
+                for (FundAdjustCheckDto.CheckResultItem auto : autoItems) {
+                    if (auto.isCanAdjust()) {
+                        List<String> reasons = new ArrayList<>(auto.getFailReasons());
+                        if (reasons.isEmpty()) {
+                            reasons.add("同组手工调整项未通过校验");
+                        }
+                        auto.setFailReasons(reasons);
+                        auto.setCanAdjust(false);
+                        // 同步禁用被阻断配套项下的全部流程候选
+                        disableFlowOptions(auto);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 禁用单个校验结果项下的全部审批流程候选
+     *
+     * 执行顺序：
+     * 1. 将该项下所有流程候选项标记为不可选
+     *
+     * @param item 待禁用流程的校验结果项
+     */
+    private void disableFlowOptions(FundAdjustCheckDto.CheckResultItem item) {
+        if (item.getFlowOptions() == null) {
+            return;
+        }
+        for (FundAdjustCheckDto.FlowOption option : item.getFlowOptions()) {
+            option.setSelectable(false);
+        }
     }
 
     /**
@@ -478,28 +664,17 @@ public class FundPoolAdjustService {
         Map<Long, InvestmentPoolBo> poolMap = excel != null ? excel.pools : investmentPoolMapper.queryPoolList().stream()
                 .filter(pool -> pool.getId() != null)
                 .collect(Collectors.toMap(InvestmentPoolBo::getId, pool -> pool));
-        // 查询当前导入用户的调整权限，管理员沿用单笔申请的权限口径
-        Set<Long> adjustablePoolIds = excel != null ? excel.adjustablePools
-                : ADMIN_USER_ID.equals(adjusterId)
-                // 查询用户直接或通过角色拥有调整权限的池，再解析数字用户 ID
-                ? poolMap.keySet() : queryAdjustablePoolIds(parseUserId(adjusterId));
-        // 2. 核对调整权限和主项报告要求
+        // 对齐债券 Excel 导入权限口径：仅校验手工目标池的 Excel 导入权限，报告限制在 Excel 导入不阻断
+        Set<Long> importablePoolIds = excel != null ? excel.excelImportablePools
+                : AdminUserIdUtil.isAdminUser(adjusterId)
+                ? poolMap.keySet() : queryExcelImportablePoolIds(parseUserId(adjusterId));
+        // 2. 核对手工主项导入权限并匹配一般及批量审批流程
         for (FundAdjustCheckDto.CheckResultItem result : dto.getItems()) {
             List<String> failures = new ArrayList<>(result.getFailReasons());
             InvestmentPoolBo pool = poolMap.get(result.getTargetPoolId());
-            if (pool != null && !adjustablePoolIds.contains(pool.getId())) {
-                failures.add("当前用户没有投资池调整权限：" + pool.getPoolName());
-            }
-            if (pool != null && ITEM_MANUAL.equals(result.getItemTag())) {
-                FundPoolAdjustSubmitReq.AdjustItem reportItem = new FundPoolAdjustSubmitReq.AdjustItem();
-                reportItem.setItemTag(ITEM_MANUAL);
-                reportItem.setAdjustMode(result.getAdjustMode());
-                try {
-                    // 用无附件的主项复核报告要求，关系项维持单笔申请的报告规则
-                    validateReportRestriction(reportItem, pool);
-                } catch (BizException exception) {
-                    failures.add(exception.getMessage() + "；Excel 导入暂不支持报告附件，请通过基金池单笔调库提交");
-                }
+            if (pool != null && ITEM_MANUAL.equals(result.getItemTag())
+                    && !importablePoolIds.contains(pool.getId())) {
+                failures.add("当前用户没有投资池 Excel 导入权限：" + pool.getPoolName());
             }
             if (pool != null && ITEM_MANUAL.equals(result.getItemTag())) {
                 // 主项按对应方向选择流程，配套项沿用本组主项流程
@@ -542,7 +717,7 @@ public class FundPoolAdjustService {
         }
 
         // 2. 复用证券池的批量配置取法，可用时优先推荐批量流程
-        AdjustCheckDto.FlowOption configured = AssetExcelFlowOptionHelper.resolveConfiguredBatchFlow(pool, mode, flowMapper);
+        AdjustCheckDto.FlowOption configured = AssetExcelFlowOptionHelper.resolveConfiguredBatchFlow(pool, mode, flowMapper, excel);
         // 目标池的批量流程允许按配置直通结束或进入人工审批
         if (configured != null && isExcelFlowAvailable(configured.getFlowId(), configured.getFlowKey(), fundCode, excel, true)) {
             FundAdjustCheckDto.FlowOption batch = new FundAdjustCheckDto.FlowOption();
@@ -620,10 +795,17 @@ public class FundPoolAdjustService {
         Map<Long, InvestmentPoolBo> pools = investmentPoolMapper.queryPoolList().stream()
                 .filter(pool -> pool.getId() != null)
                 .collect(Collectors.toMap(InvestmentPoolBo::getId, pool -> pool));
-        // 管理员可调整所有池，其他用户读取本人及角色拥有的调整权限
-        Set<Long> adjustable = ADMIN_USER_ID.equals(userId)
-                ? pools.keySet() : queryAdjustablePoolIds(parseUserId(userId));
-        return new AssetExcelCheckData(pools, fundPoolAdjustMapper.queryAllPoolRelationList(), adjustable);
+        if (AdminUserIdUtil.isAdminUser(userId)) {
+            return new AssetExcelCheckData(pools, fundPoolAdjustMapper.queryAllPoolRelationList(),
+                    pools.keySet(), pools.keySet());
+        }
+        // 解析非管理员用户 ID 后分别查询调整权限与 Excel 导入权限
+        Long parsedUserId = parseUserId(userId);
+        // 查询用户具备调整权限的投资池
+        Set<Long> adjustable = queryAdjustablePoolIds(parsedUserId);
+        // 查询用户具备 Excel 导入权限的投资池
+        Set<Long> importable = queryExcelImportablePoolIds(parsedUserId);
+        return new AssetExcelCheckData(pools, fundPoolAdjustMapper.queryAllPoolRelationList(), adjustable, importable);
     }
 
     /**
@@ -730,92 +912,205 @@ public class FundPoolAdjustService {
         // 1. 按主键顺序锁定整批基金主档
         Map<String, FundInfoBo> lockedFunds = lockFundList(requests.stream()
                 .map(FundPoolAdjustSubmitReq::getFundCode).collect(Collectors.toList()));
-        Map<String, AssetExcelCheckData> excelByUser = new HashMap<>();
-        if (!requireCompleteRelations) {
-            // 2. Excel 申请按操作人批量读取当前状态和近期申请
-            Map<String, Set<String>> codesByUser = requests.stream().collect(Collectors.groupingBy(
-                    FundPoolAdjustSubmitReq::getAdjusterId, Collectors.mapping(FundPoolAdjustSubmitReq::getFundCode, Collectors.toSet())));
-            Date recentSince = new Date(System.currentTimeMillis() - 30000L);
-            for (Map.Entry<String, Set<String>> entry : codesByUser.entrySet()) {
-                AssetExcelCheckData excel = loadExcelCheckData(entry.getKey());
-                loadExcelStates(excel, entry.getValue(), entry.getKey(), recentSince);
-                excelByUser.put(entry.getKey(), excel);
-            }
+        // 2. 批量按操作人预加载投资池、关系、权限、在池、在途及近期申请，消除批量与 Excel 的逐只查库
+        Map<String, AssetExcelCheckData> dataByUser = new HashMap<>();
+        Map<String, Set<String>> codesByUser = requests.stream().collect(Collectors.groupingBy(
+                FundPoolAdjustSubmitReq::getAdjusterId, Collectors.mapping(FundPoolAdjustSubmitReq::getFundCode, Collectors.toSet())));
+        Date recentSince = new Date(System.currentTimeMillis() - 30000L);
+        for (Map.Entry<String, Set<String>> entry : codesByUser.entrySet()) {
+            AssetExcelCheckData data = loadExcelCheckData(entry.getKey());
+            loadExcelStates(data, entry.getValue(), entry.getKey(), recentSince);
+            dataByUser.put(entry.getKey(), data);
         }
-        // 3. 逐组复核，全部通过后才开始写申请
+        // 3. 逐组复核，全部通过后才开始批量写入
+        boolean excelImport = !requireCompleteRelations;
         List<PreparedSubmit> preparedRequests = new ArrayList<>();
         for (FundPoolAdjustSubmitReq req : requests) {
+            AssetExcelCheckData data = dataByUser.get(req.getAdjusterId());
             if (requireCompleteRelations) {
-                // 在主档锁内重新展开关系，拒绝遗漏、增补或伪造的关系明细
-                validateBatchRelationItems(req, requireLoadedFund(req.getFundCode(), lockedFunds, true));
+                // 在主档锁内读取目标基金主档
+                FundInfoBo locked = requireLoadedFund(req.getFundCode(), lockedFunds, true);
+                // 复用批量预加载数据重新展开关系，拒绝遗漏、增补或伪造的关系明细
+                validateSubmittedRelations(req, locked, data.pools, data.currentPools(locked.getFundCode()),
+                        data.relations, true);
             }
             // 先复核全部分组，防止本批新写入待办影响后续分组的校验
-            preparedRequests.add(prepareSubmit(req, lockedFunds, excelByUser.get(req.getAdjusterId())));
+            preparedRequests.add(prepareSubmit(req, lockedFunds, data, excelImport));
         }
-        if (!requireCompleteRelations) {
-            // 4. 批量写入已复核的基金申请和初始审批步骤
-            return saveExcelPrepared(preparedRequests, false);
+        if (excelImport) {
+            // 4. Excel 批量写入日志、初始步骤和直通池状态
+            return saveExcelPrepared(preparedRequests, false, dataByUser);
+        }
+        // 4. 手动批量同样走批量写入日志和初始步骤，再为各日志绑定共享附件
+        return saveBatchPrepared(preparedRequests, submissionFiles, dataByUser);
+    }
+
+    /**
+     * 批量写入手动批量调库的基金日志、初始审批步骤并绑定共享附件
+     *
+     * 执行顺序：
+     * 1. 为每组生成批次号、日志和初始步骤，确认一般流程不会静默直通
+     * 2. 按每批 1000 条批量插入日志并回填主键
+     * 3. 绑定上传及报告库来源附件，再批量插入初始审批步骤
+     *
+     * @param requests 已完成复核的批量基金申请
+     * @param submissionFiles 整批共用的上传文件上下文，可为空
+     * @param dataByUser 按操作人缓存的本轮数据，供处理人解析复用角色缓存
+     * @return 与请求顺序一致的批量提交结果
+     */
+    private List<FundAdjustSubmitDto> saveBatchPrepared(List<PreparedSubmit> requests,
+                                                        SysAttachmentService.SubmissionFiles submissionFiles,
+                                                        Map<String, AssetExcelCheckData> dataByUser) {
+        List<List<FundAdjustLogBo>> logsByRequest = new ArrayList<>();
+        List<FundAdjustLogBo> logs = new ArrayList<>();
+        List<FundPoolAdjustSubmitReq.AdjustItem> itemsByLog = new ArrayList<>();
+        List<String> adjustersByLog = new ArrayList<>();
+        List<FundAdjustStepBo> steps = new ArrayList<>();
+        Map<String, FundAdjustLogBo> mainByBatch = new HashMap<>();
+        // 1. 按分组组装日志与初始审批步骤
+        for (PreparedSubmit prepared : requests) {
+            FundPoolAdjustSubmitReq req = prepared.req;
+            AssetExcelCheckData cache = dataByUser == null ? null : dataByUser.get(req.getAdjusterId());
+            List<FundAdjustLogBo> requestLogs = new ArrayList<>();
+            logsByRequest.add(requestLogs);
+            Map<String, String> batchByGroup = new HashMap<>();
+            for (FundPoolAdjustSubmitReq.AdjustItem item : req.getItems()) {
+                // 读取分组标识
+                String groupKey = requireGroupKey(item);
+                // 按分组生成唯一调库批次号
+                String batchNo = batchByGroup.computeIfAbsent(groupKey, key -> generateBatchNo());
+                FlowSnapshot snapshot = prepared.snapshotByGroup.get(groupKey);
+                // 按基金主档与目标池配置构造待落库的调库日志
+                FundAdjustLogBo log = buildAdjustLog(req, prepared.fund, item, prepared.manualByGroup.get(groupKey),
+                        prepared.poolMap.get(item.getTargetPoolId()), prepared.poolMap, batchNo, snapshot);
+                logs.add(log);
+                itemsByLog.add(item);
+                adjustersByLog.add(req.getAdjusterId());
+                requestLogs.add(log);
+                if (ITEM_MANUAL.equals(item.getItemTag())) {
+                    mainByBatch.put(batchNo, log);
+                    // 按已发布流程快照初始化开始、发起及首个待办审批步骤
+                    boolean finished = createInitialSteps(null, batchNo, snapshot, req.getAdjusterId(),
+                            req.getAdjusterName(), steps::add, cache);
+                    if (finished) {
+                        throw new BizException("一般审批流程必须包含实际人工审批节点");
+                    }
+                }
+            }
+        }
+        // 2. 分批批量写入调库日志并回填主键 ID
+        for (int offset = 0; offset < logs.size(); offset += 1000) {
+            List<FundAdjustLogBo> chunk = logs.subList(offset, Math.min(offset + 1000, logs.size()));
+            if (fundPoolAdjustMapper.addExcelAdjustLogList(chunk) != chunk.size()
+                    || chunk.stream().anyMatch(log -> log.getId() == null)) {
+                throw new BizException("基金批量调库日志写入失败");
+            }
+        }
+        // 3. 绑定每条日志的共享上传文件或报告库来源附件
+        for (int index = 0; index < logs.size(); index++) {
+            bindAttachments(logs.get(index).getId(), itemsByLog.get(index), submissionFiles, adjustersByLog.get(index));
+        }
+        // 4. 回填主项日志 ID 并分批批量写入初始审批步骤
+        for (FundAdjustStepBo step : steps) {
+            step.setAdjustLogId(mainByBatch.get(step.getAdjustBatchNo()).getId());
+        }
+        for (int offset = 0; offset < steps.size(); offset += 1000) {
+            List<FundAdjustStepBo> chunk = steps.subList(offset, Math.min(offset + 1000, steps.size()));
+            if (fundPoolAdjustMapper.addExcelAdjustStepList(chunk) != chunk.size()) {
+                throw new BizException("基金批量调库审批步骤写入失败");
+            }
         }
         List<FundAdjustSubmitDto> results = new ArrayList<>();
-        for (PreparedSubmit prepared : preparedRequests) {
-            // 复用单笔基金申请的日志、流程快照及初始步骤写入
-            results.add(submitPrepared(prepared, submissionFiles));
+        for (List<FundAdjustLogBo> requestLogs : logsByRequest) {
+            FundAdjustSubmitDto result = new FundAdjustSubmitDto();
+            result.setAdjustLogIds(requestLogs.stream().map(FundAdjustLogBo::getId).collect(Collectors.toList()));
+            result.setAdjustBatchNos(requestLogs.stream().map(FundAdjustLogBo::getAdjustBatchNo).distinct().collect(Collectors.toList()));
+            results.add(result);
         }
         return results;
     }
 
     /**
-     * 批量页面按当前关系重新展开主项，核对分组、池、方向及来源标签
+     * 按当前池关系重新展开单笔或批量申请的主项，核对分组、池、方向及来源标签完整一致
      *
      * 执行顺序：
-     * 1. 查询投资池列表
-     * 2. 查询基金当前投资池 ID列表
-     * 3. 查询全部投资池关系列表
-     * 4. 逐项生成单条校验结果
+     * 1. 检查提交明细目标池非空、分组标识合法且无重复项
+     * 2. 按所有手工主项及当前所在池重新展开联动和调入互斥调出明细
+     * 3. 核对提交明细与最新关系展开集合完全一致，防止遗漏配套互斥调出造成双池
      *
      * @param req 基金调库申请及调整明细
      * @param fund 当前基金主档
+     * @param poolMap 当前投资池映射
+     * @param currentPoolIds 基金当前所在投资池 ID
+     * @param relations 当前全量池关系配置
+     * @param singleManualOnly 是否要求整个申请仅含一条手工主项（批量每只基金场景为 true）
      */
-    private void validateBatchRelationItems(FundPoolAdjustSubmitReq req, FundInfoBo fund) {
-        Map<Long, InvestmentPoolBo> poolMap = investmentPoolMapper.queryPoolList().stream()
-                .filter(pool -> pool.getId() != null)
-                .collect(Collectors.toMap(InvestmentPoolBo::getId, pool -> pool));
-        Set<Long> currentPoolIds = new HashSet<>(fundPoolAdjustMapper.queryFundCurrentPoolIdList(fund.getFundCode()));
-        List<PoolRelationBo> relations = fundPoolAdjustMapper.queryAllPoolRelationList();
-        LinkedHashMap<String, FundAdjustCheckDto.CheckResultItem> expected = new LinkedHashMap<>();
+    private void validateSubmittedRelations(FundPoolAdjustSubmitReq req, FundInfoBo fund,
+                                            Map<Long, InvestmentPoolBo> poolMap, Set<Long> currentPoolIds,
+                                            List<PoolRelationBo> relations, boolean singleManualOnly) {
         int manualCount = 0;
         Set<String> actualKeys = new HashSet<>();
+        Map<String, String> expectedKeyByPoolMode = new LinkedHashMap<>();
+        List<FundPoolAdjustSubmitReq.AdjustItem> manuals = new ArrayList<>();
+        // 1. 校验明细完整性并收集手工主项
         for (FundPoolAdjustSubmitReq.AdjustItem item : req.getItems()) {
             if (item == null || item.getTargetPoolId() == null) {
                 throw new BizException("基金调库明细的目标池不能为空：" + fund.getFundCode());
             }
-            // 取得完整分组标识，避免关系项跨组或缺少来源标签
+            // 读取当前明细所属的调库分组标识
             String groupKey = requireGroupKey(item);
             String actualKey = groupKey + "|" + item.getTargetPoolId() + "|"
                     + item.getAdjustMode() + "|" + item.getItemTag();
             if (!actualKeys.add(actualKey)) {
-                throw new BizException("基金批量调库存在重复明细：" + fund.getFundCode());
+                throw new BizException("基金调库存在重复明细：" + fund.getFundCode());
             }
             if (ITEM_MANUAL.equals(item.getItemTag())) {
                 manualCount++;
-                // 按最新目标池和基金所在池重新生成主项
-                addCheckResult(expected, fund, item.getTargetPoolId(), item.getAdjustMode(), ITEM_MANUAL,
-                        groupKey, poolMap, currentPoolIds, relations, null, false);
-                FundAdjustCheckReq.CheckItem manual = new FundAdjustCheckReq.CheckItem();
-                manual.setTargetPoolId(item.getTargetPoolId());
-                manual.setAdjustMode(item.getAdjustMode());
-                // 关系项包含相反方向互斥调整，不按主项方向截断
-                expandRelationItems(expected, fund, manual, groupKey, poolMap, currentPoolIds, relations, null, false);
+                manuals.add(item);
             }
         }
-        if (manualCount != 1) {
-            throw new BizException("基金批量每组必须包含一条手工调整项：" + fund.getFundCode());
+        if (manualCount == 0 || (singleManualOnly && manualCount != 1)) {
+            throw new BizException(singleManualOnly
+                    ? "基金批量每组必须包含一条手工调整项：" + fund.getFundCode()
+                    : "至少包含一条手工调整项：" + fund.getFundCode());
         }
-        Set<String> expectedKeys = new HashSet<>();
-        for (FundAdjustCheckDto.CheckResultItem item : expected.values()) {
-            expectedKeys.add(item.getAdjustGroupKey() + "|" + item.getTargetPoolId() + "|"
-                    + item.getAdjustMode() + "|" + item.getItemTag());
+        // 2. 按最新池关系重新展开应包含的全部主项、联动和调入互斥调出项
+        for (FundPoolAdjustSubmitReq.AdjustItem manual : manuals) {
+            // 读取手工主项分组标识
+            String groupKey = requireGroupKey(manual);
+            // 构造手工主项的池与方向唯一键
+            String manualPoolMode = itemKey(manual.getTargetPoolId(), manual.getAdjustMode());
+            expectedKeyByPoolMode.putIfAbsent(manualPoolMode,
+                    groupKey + "|" + manual.getTargetPoolId() + "|" + manual.getAdjustMode() + "|" + ITEM_MANUAL);
+            for (PoolRelationBo relation : relations) {
+                if (!manual.getTargetPoolId().equals(relation.getPoolId())) {
+                    continue;
+                }
+                if (AdjustMode.IN.getCode().equals(manual.getAdjustMode())) {
+                    if (RelationType.IN_LINKED.getCode().equals(relation.getRelationType())) {
+                        // 构造调入联动目标池唯一键并记录期望项
+                        String key = itemKey(relation.getRelationPoolId(), AdjustMode.IN.getCode());
+                        expectedKeyByPoolMode.putIfAbsent(key,
+                                groupKey + "|" + relation.getRelationPoolId() + "|" + AdjustMode.IN.getCode() + "|" + ITEM_LINKAGE);
+                    } else if (RelationType.IN_MUTEX.getCode().equals(relation.getRelationType())
+                            && currentPoolIds.contains(relation.getRelationPoolId())) {
+                        // 构造调入互斥配套调出唯一键并记录期望项
+                        String key = itemKey(relation.getRelationPoolId(), AdjustMode.OUT.getCode());
+                        expectedKeyByPoolMode.putIfAbsent(key,
+                                groupKey + "|" + relation.getRelationPoolId() + "|" + AdjustMode.OUT.getCode() + "|" + ITEM_MUTEX);
+                    }
+                } else if (AdjustMode.OUT.getCode().equals(manual.getAdjustMode())) {
+                    if (RelationType.OUT_LINKED.getCode().equals(relation.getRelationType())) {
+                        // 构造调出联动目标池唯一键并记录期望项
+                        String key = itemKey(relation.getRelationPoolId(), AdjustMode.OUT.getCode());
+                        expectedKeyByPoolMode.putIfAbsent(key,
+                                groupKey + "|" + relation.getRelationPoolId() + "|" + AdjustMode.OUT.getCode() + "|" + ITEM_LINKAGE);
+                    }
+                }
+            }
         }
+        // 3. 核对提交明细与最新展开集合完全一致
+        Set<String> expectedKeys = new HashSet<>(expectedKeyByPoolMode.values());
         if (!actualKeys.equals(expectedKeys)) {
             throw new BizException("基金调库主项、联动或互斥明细与最新关系不一致，请重新校验：" + fund.getFundCode());
         }
@@ -878,8 +1173,8 @@ public class FundPoolAdjustService {
         validateSubmitRequest(req);
         // 2. 与临时代码变更共用主档锁，在任何基金日志或步骤写入前取得
         Map<String, FundInfoBo> lockedFunds = lockFundList(Collections.singletonList(req.getFundCode()));
-        // 3. 完成全部基金、权限、目标池、报告及流程复核并固定写入上下文
-        PreparedSubmit prepared = prepareSubmit(req, lockedFunds, null);
+        // 3. 完成全部基金、关系完整性、权限、目标池、报告及流程复核并固定写入上下文
+        PreparedSubmit prepared = prepareSubmit(req, lockedFunds, null, false);
         // 4. 将已通过复核的单笔申请写入基金专属运行表
         return submitPrepared(prepared, submissionFiles);
     }
@@ -889,33 +1184,38 @@ public class FundPoolAdjustService {
      *
      * 执行顺序：
      * 1. 核对申请参数和主档状态
-     * 2. 读取本轮池配置、在池状态与池关系，复核实际提交项
-     * 3. 按同组主项流程构建已发布流程快照，单独提交配套项时使用原主项流程
+     * 2. 读取本轮池配置、在池状态与池关系，非 Excel 入口复核关系完整性
+     * 3. 复核实际提交项及审批流程快照
      *
      * @param req 待提交基金申请
      * @param lockedFunds 按主档主键顺序取得锁后的当前基金信息
-     * @param excel 本轮 Excel 校验已读取的数据，其他入口为空
+     * @param cache 本轮批量或 Excel 预加载的数据缓存，单笔时为空
+     * @param excelImport 是否为 Excel 导入提交入口
      * @return 全部复核通过的提交上下文
      */
     private PreparedSubmit prepareSubmit(FundPoolAdjustSubmitReq req, Map<String, FundInfoBo> lockedFunds,
-                                         AssetExcelCheckData excel) {
+                                         AssetExcelCheckData cache, boolean excelImport) {
         // 1. 核对来源和申请参数，只有 Excel 入口能写入 Excel 主项类型
         validateSubmitRequest(req);
-        if (excel == null && (AssetExcelAdjustRules.isExcelType(req.getAdjustType())
+        if (!excelImport && (AssetExcelAdjustRules.isExcelType(req.getAdjustType())
                 || AssetExcelClearService.CLEAR_TYPE.equals(req.getAdjustType()))) {
             throw new BizException("Excel 调整类型只能由 Excel 导入发起");
         }
         // 复核基金当前主档状态
-        FundInfoBo fund = requireLoadedFund(req.getFundCode(), lockedFunds, excel == null);
-        // 2. 使用本轮的池配置和状态，复核实际提交项
-        Map<Long, InvestmentPoolBo> poolMap = excel != null ? excel.pools : investmentPoolMapper.queryPoolList().stream()
+        FundInfoBo fund = requireLoadedFund(req.getFundCode(), lockedFunds, !excelImport);
+        // 2. 使用本轮的池配置和状态，复核关系完整性与实际提交项
+        Map<Long, InvestmentPoolBo> poolMap = cache != null ? cache.pools : investmentPoolMapper.queryPoolList().stream()
                 .filter(pool -> pool.getId() != null)
                 .collect(Collectors.toMap(InvestmentPoolBo::getId, pool -> pool));
-        Set<Long> currentPoolIds = excel != null ? excel.currentPools(fund.getFundCode())
+        Set<Long> currentPoolIds = cache != null ? cache.currentPools(fund.getFundCode())
                 : new HashSet<>(fundPoolAdjustMapper.queryFundCurrentPoolIdList(fund.getFundCode()));
-        List<PoolRelationBo> relations = excel != null ? excel.relations : fundPoolAdjustMapper.queryAllPoolRelationList();
+        List<PoolRelationBo> relations = cache != null ? cache.relations : fundPoolAdjustMapper.queryAllPoolRelationList();
+        if (!excelImport && cache == null) {
+            // 单笔提交同样复核联动及配套互斥调出明细，防止绕过互斥造成双池
+            validateSubmittedRelations(req, fund, poolMap, currentPoolIds, relations, false);
+        }
         // 用最新业务数据复核实际提交项
-        validateSubmitItems(req, fund, poolMap, currentPoolIds, relations, excel);
+        validateSubmitItems(req, fund, poolMap, currentPoolIds, relations, cache, excelImport);
 
         // 3. 确认各来源组使用的主项及审批流程
         Map<String, FundPoolAdjustSubmitReq.AdjustItem> manualByGroup = new HashMap<>();
@@ -926,11 +1226,11 @@ public class FundPoolAdjustService {
             }
         }
         FundPoolAdjustSubmitReq.AdjustItem sourcePrimary = req.getExcelSourcePrimary();
-        if (excel != null && sourcePrimary != null) {
+        if (excelImport && sourcePrimary != null) {
             // 读取提供默认流程的来源主项目标池
             InvestmentPoolBo sourcePool = requirePool(poolMap, sourcePrimary.getTargetPoolId());
             // 核对来源池的默认审批流程仍可用
-            validateExcelFlow(sourcePrimary, sourcePool, fund.getFundCode(), excel);
+            validateExcelFlow(sourcePrimary, sourcePool, fund.getFundCode(), cache);
             // 按分组登记只提供流程的原主项
             manualByGroup.put(requireGroupKey(sourcePrimary), sourcePrimary);
         }
@@ -944,8 +1244,8 @@ public class FundPoolAdjustService {
             }
             if (!snapshotByGroup.containsKey(groupKey)) {
                 // 在写入前固定来源组使用的已发布流程快照
-                FlowSnapshot snapshot = buildFlowSnapshot(manual.getFlowId(), fund.getFundCode(), excel,
-                        excel != null && AssetExcelFlowOptionHelper.isBatchFlow(manual.getFlowType()));
+                FlowSnapshot snapshot = buildFlowSnapshot(manual.getFlowId(), fund.getFundCode(), cache,
+                        excelImport && AssetExcelFlowOptionHelper.isBatchFlow(manual.getFlowType()));
                 if (snapshot == null) {
                     // 读取主项目标池以定位流程不可用的业务错误
                     InvestmentPoolBo pool = requirePool(poolMap, manual.getTargetPoolId());
@@ -992,11 +1292,18 @@ public class FundPoolAdjustService {
                     prepared.poolMap, batchNo, snapshot);
             fundPoolAdjustMapper.addAdjustLog(log);
             logIds.add(log.getId());
+            // 单笔基金调库提交时写入基金信息快照，批量及 Excel 导入不写快照
+            fundPoolAdjustMapper.addAdjustFundSnapshot(
+                    buildAdjustFundSnapshot(prepared.fund, log.getId(), req.getAdjusterId(), log.getSubmitTime()));
             // 将上传及来源附件绑定到当前调库日志
             bindAttachments(log.getId(), item, submissionFiles, req.getAdjusterId());
             if (ITEM_MANUAL.equals(item.getItemTag())) {
-                // 为手工调整项创建流程起始和待审批步骤
-                createInitialSteps(log.getId(), batchNo, snapshot, req.getAdjusterId(), req.getAdjusterName(), fundPoolAdjustMapper::addAdjustStep);
+                // 为手工调整项创建流程起始和待审批步骤，防止无人工节点静默滞留流程中
+                boolean finished = createInitialSteps(log.getId(), batchNo, snapshot, req.getAdjusterId(),
+                        req.getAdjusterName(), fundPoolAdjustMapper::addAdjustStep, null);
+                if (finished) {
+                    throw new BizException("一般审批流程必须包含实际人工审批节点");
+                }
             }
         }
         FundAdjustSubmitDto dto = new FundAdjustSubmitDto();
@@ -1008,9 +1315,14 @@ public class FundPoolAdjustService {
     /**
      * 按单笔调库规则核对独立清空的全部成员，再通过专用流程批量直通
      *
+     * 执行顺序：
+     * 1. 待清空成员为空时直接返回空列表，否则按顺序锁定基金主档并预加载在池、在途及池配置
+     * 2. 加载独立清空专用免审批流程，逐只展开并复核全部清空及配套出库项
+     * 3. 批量写入调库日志与自动步骤，并直接落库更新基金当前池状态
+     *
      * @param clear 操作人及清空参数
      * @param members 按基金代码归集的当前在池成员
-     * @param allowedPools 同时具备导入和调整权限的池
+     * @param allowedPools 具备 Excel 导入权限的池
      * @return 直通生效的调库日志 ID
      */
     List<Long> clearExcelPools(AssetExcelClearReq clear, Map<String, Set<Long>> members, Set<Long> allowedPools) {
@@ -1019,6 +1331,7 @@ public class FundPoolAdjustService {
         }
         // 1. 按主键顺序锁定主档并集中读取在池、在途和池配置
         Set<String> codes = members.keySet();
+        // 按固定顺序加锁待清空基金主档防止死锁
         Map<String, FundInfoBo> lockedFunds = lockFundList(new ArrayList<>(codes));
         String userId = clear.getCurrentUserId().trim();
         AssetExcelCheckData excel = loadExcelCheckData(userId);
@@ -1028,6 +1341,7 @@ public class FundPoolAdjustService {
         if (flow == null) {
             throw new BizException("基金清空直通流程未发布，请检查流程定义");
         }
+        // 构建独立清空专用免审批流程快照
         FlowSnapshot snapshot = buildFlowSnapshot(flow.getId(), codes.iterator().next(), excel, true);
         if (snapshot == null || snapshot.configMap.values().stream()
                 .anyMatch(config -> ApprovalStrategy.O32.getCode().equals(config.getApprovalStrategy()))) {
@@ -1065,7 +1379,9 @@ public class FundPoolAdjustService {
                     throw new BizException("没有投资池清空或配套调整权限：" + pool.getPoolName());
                 }
                 // 独立清空使用严格规则，目标池的一般流程不参与本入口
-                List<String> failures = validatePoolAdjust(fund, pool, target.mode, current, excel.relations, null, false, excel);
+                List<String> failures = validatePoolAdjust(fund, pool, target.mode, current, current, excel.pools,
+                        excel.relations, null, false, excel, Collections.emptySet(), targets.keySet(),
+                        clear.getClearFundScore(), false);
                 if (!failures.isEmpty()) {
                     throw new BizException("清空目标池失败，" + pool.getPoolName() + " / " + entry.getKey()
                             + "：" + String.join("；", failures));
@@ -1093,7 +1409,8 @@ public class FundPoolAdjustService {
             prepared.add(new PreparedSubmit(req, fund, excel.pools, mains, snapshots));
         }
         // 4. 仅在全部流程均可直通后一次写日志、步骤和池状态
-        return saveExcelPrepared(prepared, true).stream().flatMap(result -> result.getAdjustLogIds().stream())
+        return saveExcelPrepared(prepared, true, Collections.singletonMap(userId, excel)).stream()
+                .flatMap(result -> result.getAdjustLogIds().stream())
                 .collect(Collectors.toList());
     }
 
@@ -1108,9 +1425,11 @@ public class FundPoolAdjustService {
      *
      * @param requests 已完成实时复核的来源组
      * @param requireDirect 独立清空要求全部分组直接完成
+     * @param dataByUser 按操作人缓存的本轮数据，供处理人解析复用角色缓存
      * @return 与来源组顺序一致的提交结果
      */
-    private List<FundAdjustSubmitDto> saveExcelPrepared(List<PreparedSubmit> requests, boolean requireDirect) {
+    private List<FundAdjustSubmitDto> saveExcelPrepared(List<PreparedSubmit> requests, boolean requireDirect,
+                                                        Map<String, AssetExcelCheckData> dataByUser) {
         List<List<FundAdjustLogBo>> logsByRequest = new ArrayList<>();
         List<FundAdjustLogBo> logs = new ArrayList<>();
         List<FundAdjustStepBo> steps = new ArrayList<>();
@@ -1119,6 +1438,7 @@ public class FundPoolAdjustService {
         // 1. 按来源组生成日志和审批步骤
         for (PreparedSubmit prepared : requests) {
             FundPoolAdjustSubmitReq req = prepared.req;
+            AssetExcelCheckData cache = dataByUser == null ? null : dataByUser.get(req.getAdjusterId());
             List<FundAdjustLogBo> requestLogs = new ArrayList<>();
             logsByRequest.add(requestLogs);
             Map<String, String> batchByGroup = new HashMap<>();
@@ -1141,7 +1461,7 @@ public class FundPoolAdjustService {
                     mainByBatch.put(batchNo, log);
                     // 用原审批规则生成步骤，只勾选配套项时由首条已选日志承接
                     boolean finished = createInitialSteps(null, batchNo, snapshot,
-                            req.getAdjusterId(), req.getAdjusterName(), steps::add);
+                            req.getAdjusterId(), req.getAdjusterName(), steps::add, cache);
                     if (finished) {
                         if (!AssetExcelFlowOptionHelper.isBatchFlow(log.getFlowType())) {
                             throw new BizException("基金 Excel 仅允许配置的批量流程直通");
@@ -1312,28 +1632,52 @@ public class FundPoolAdjustService {
      * @param poolMap 当前投资池映射
      * @param currentPoolIds 基金当前所在的投资池 ID
      * @param relations 当前投资池关系配置
-     * @param excel 本轮 Excel 校验已读取的数据，其他入口为空
+     * @param cache 本轮批量或 Excel 校验预加载的共享缓存，普通单笔入口为空
+     * @param excelImport 是否为 Excel 导入提交入口
      */
     private void validateSubmitItems(FundPoolAdjustSubmitReq req, FundInfoBo fund,
                                      Map<Long, InvestmentPoolBo> poolMap, Set<Long> currentPoolIds,
-                                     List<PoolRelationBo> relations, AssetExcelCheckData excel) {
-        // 非管理员需解析用户 ID 并查询可调整的投资池
-        Set<Long> adjustablePoolIds = excel != null ? excel.adjustablePools
-                : ADMIN_USER_ID.equals(req.getAdjusterId())
-                // 管理员使用全部投资池，其他用户先解析 ID，再查询本人和角色获准调整的池
-                ? poolMap.keySet() : queryAdjustablePoolIds(parseUserId(req.getAdjusterId()));
+                                     List<PoolRelationBo> relations, AssetExcelCheckData cache, boolean excelImport) {
+        // 1. 按入口校验权限：Excel 仅校验 Excel 导入权限，普通与批量校验调整权限
+        Set<Long> allowedPoolIds;
+        if (excelImport) {
+            // 优先使用预加载缓存，否则解析操作人 ID 查询 Excel 导入权限池
+            allowedPoolIds = cache != null ? cache.excelImportablePools
+                    : AdminUserIdUtil.isAdminUser(req.getAdjusterId())
+                    ? poolMap.keySet() : queryExcelImportablePoolIds(parseUserId(req.getAdjusterId()));
+        } else {
+            // 优先使用预加载缓存，否则解析操作人 ID 查询可调整权限池
+            allowedPoolIds = cache != null ? cache.adjustablePools
+                    : AdminUserIdUtil.isAdminUser(req.getAdjusterId())
+                    ? poolMap.keySet() : queryAdjustablePoolIds(parseUserId(req.getAdjusterId()));
+        }
+        Set<Long> requestInPoolIds = new HashSet<>();
+        Set<Long> requestOutPoolIds = new HashSet<>();
+        Set<Long> sourcePoolIds = new HashSet<>(currentPoolIds);
+        for (FundPoolAdjustSubmitReq.AdjustItem item : req.getItems()) {
+            if (item != null && item.getTargetPoolId() != null) {
+                if (AdjustMode.IN.getCode().equals(item.getAdjustMode())) {
+                    requestInPoolIds.add(item.getTargetPoolId());
+                    sourcePoolIds.add(item.getTargetPoolId());
+                } else if (AdjustMode.OUT.getCode().equals(item.getAdjustMode())) {
+                    requestOutPoolIds.add(item.getTargetPoolId());
+                }
+            }
+        }
         Set<String> keys = new HashSet<>();
         for (FundPoolAdjustSubmitReq.AdjustItem item : req.getItems()) {
             // 确认提交明细的目标投资池仍然存在
             InvestmentPoolBo pool = requirePool(poolMap, item.getTargetPoolId());
-            if (!adjustablePoolIds.contains(pool.getId())) {
-                throw new BizException("当前用户没有投资池调整权限：" + pool.getPoolName());
+            if ((!excelImport || ITEM_MANUAL.equals(item.getItemTag())) && !allowedPoolIds.contains(pool.getId())) {
+                throw new BizException((excelImport ? "当前用户没有投资池 Excel 导入权限：" : "当前用户没有投资池调整权限：")
+                        + pool.getPoolName());
             }
             // 按最新池状态和关系配置复核当前调整项
-            List<String> failures = excel == null
-                    ? validatePoolAdjust(fund, pool, item.getAdjustMode(), currentPoolIds, relations, null, true, null)
+            List<String> failures = !excelImport
+                    ? validatePoolAdjust(fund, pool, item.getAdjustMode(), currentPoolIds, sourcePoolIds, poolMap,
+                            relations, null, true, cache, requestInPoolIds, requestOutPoolIds, req.getFundScore(), true)
                     : AssetExcelAdjustRules.validateState("基金", item.getAdjustMode(), currentPoolIds.contains(pool.getId()),
-                            () -> excel.hasPending(fund.getFundCode(), pool.getId()));
+                            () -> hasPendingProcessInPoolGroup(fund.getFundCode(), pool.getId(), poolMap, null, cache));
             if (!failures.isEmpty()) {
                 throw new BizException(pool.getPoolName() + "：" + String.join("；", failures));
             }
@@ -1343,30 +1687,25 @@ public class FundPoolAdjustService {
                 throw new BizException("提交明细存在重复投资池及方向：" + pool.getPoolName());
             }
             // 阻止当前用户短时间内对同一基金和目标池重复提交
-            if (excel == null ? fundPoolAdjustMapper.queryRecentDuplicate(fund.getFundCode(), pool.getId(),
+            if (cache == null ? fundPoolAdjustMapper.queryRecentDuplicate(fund.getFundCode(), pool.getId(),
                     item.getAdjustMode(), req.getAdjusterId())
-                    : excel.hasRecent(fund.getFundCode(), pool.getId(), item.getAdjustMode())) {
+                    : cache.hasRecent(fund.getFundCode(), pool.getId(), item.getAdjustMode())) {
                 throw new BizException("请勿在短时间内重复提交基金调库申请：" + pool.getPoolName());
             }
             FundPoolAdjustSubmitReq.AdjustItem manual = ITEM_MANUAL.equals(item.getItemTag()) ? item : null;
             if (manual != null) {
-                if (excel == null) {
-                    // 普通调库仍使用目标池配置的一般流程
-                    validateNormalFlow(manual, pool, fund.getFundCode(), null);
+                if (!excelImport) {
+                    // 普通与批量调库仍使用目标池配置的一般流程
+                    validateNormalFlow(manual, pool, fund.getFundCode(), cache);
                 } else {
                     // Excel 提交时复核所选一般或批量流程仍可用
-                    validateExcelFlow(manual, pool, fund.getFundCode(), excel);
+                    validateExcelFlow(manual, pool, fund.getFundCode(), cache);
                 }
             }
-            // 只勾选配套项时，首条实际发起流程的项目按主项核对报告要求
-            FundPoolAdjustSubmitReq.AdjustItem reportItem = item;
-            if (excel != null && req.getExcelSourcePrimary() != null && item == req.getItems().get(0)) {
-                reportItem = new FundPoolAdjustSubmitReq.AdjustItem();
-                reportItem.setItemTag(ITEM_MANUAL);
-                reportItem.setAdjustMode(item.getAdjustMode());
+            if (!excelImport) {
+                // 对齐债券：Excel 导入不因目标池报告限制阻断；普通与批量按配置校验报告
+                validateReportRestriction(item, pool);
             }
-            // 根据本条实际提交角色核对目标池报告要求
-            validateReportRestriction(reportItem, pool);
         }
     }
 
@@ -1437,19 +1776,25 @@ public class FundPoolAdjustService {
      * @param pool 目标投资池的报告限制配置
      */
     private void validateReportRestriction(FundPoolAdjustSubmitReq.AdjustItem item, InvestmentPoolBo pool) {
-        // 1. 手工调整项按调入或调出方向读取报告限制，没有报告限制时直接通过
+        // 1. 主动引用报告库附件时无论是否必填均核验来源有效
+        boolean hasManual = item.getReportFileIndexes() != null && !item.getReportFileIndexes().isEmpty();
+        boolean hasSource = item.getReportSourceAttachmentIds() != null
+                && !item.getReportSourceAttachmentIds().isEmpty();
         if (!ITEM_MANUAL.equals(item.getItemTag())) {
+            if (hasSource) {
+                sysAttachmentService.validateCreditReportSources(item.getReportSourceAttachmentIds(), false);
+            }
             return;
         }
         String restriction = AdjustMode.IN.getCode().equals(item.getAdjustMode())
                 ? pool.getInReportRestriction() : pool.getOutReportRestriction();
         if (restriction == null || "none".equals(restriction)) {
+            if (hasSource) {
+                sysAttachmentService.validateCreditReportSources(item.getReportSourceAttachmentIds(), false);
+            }
             return;
         }
         // 2. 需要报告时，检查已上传报告或已选择报告库附件
-        boolean hasManual = item.getReportFileIndexes() != null && !item.getReportFileIndexes().isEmpty();
-        boolean hasSource = item.getReportSourceAttachmentIds() != null
-                && !item.getReportSourceAttachmentIds().isEmpty();
         if (!hasManual && !hasSource) {
             throw new BizException("投资池要求提交基金报告：" + pool.getPoolName());
         }
@@ -1482,13 +1827,20 @@ public class FundPoolAdjustService {
      * @param groupKey 手工调整项的分组标识
      * @param poolMap 当前投资池映射
      * @param currentPoolIds 基金当前所在的投资池 ID
+     * @param sourcePoolIds 可用于满足来源池校验的池 ID 集合（含同批调入联动池）
      * @param relations 当前投资池关系配置
      * @param excel 本轮 Excel 校验已读取的数据，其他入口为空
+     * @param excelImport 是否为 Excel 导入校验入口
+     * @param requestInPoolIds 本次申请计划调入的投资池 ID 集合
+     * @param requestOutPoolIds 本次申请计划调出的投资池 ID 集合
+     * @param fundScore 当前申请填写的基金评分，为空时跳过范围校验或按必填拦截
      */
     private void addCheckResult(Map<String, FundAdjustCheckDto.CheckResultItem> resultMap, FundInfoBo fund,
                                 Long poolId, String adjustMode, String itemTag, String groupKey,
                                 Map<Long, InvestmentPoolBo> poolMap, Set<Long> currentPoolIds,
-                                List<PoolRelationBo> relations, AssetExcelCheckData excel, boolean excelImport) {
+                                Set<Long> sourcePoolIds, List<PoolRelationBo> relations,
+                                AssetExcelCheckData excel, boolean excelImport,
+                                Set<Long> requestInPoolIds, Set<Long> requestOutPoolIds, BigDecimal fundScore) {
         // 1. 用目标池和调整方向定位唯一校验结果
         String key = itemKey(poolId, adjustMode);
         if (resultMap.containsKey(key)) {
@@ -1510,7 +1862,8 @@ public class FundPoolAdjustService {
         List<String> failures = pool == null
                 ? new ArrayList<>(Collections.singletonList("投资池不存在或已删除"))
                 // 执行单池通用基金调库校验
-                : validatePoolAdjust(fund, pool, adjustMode, currentPoolIds, relations, null, !excelImport, excel);
+                : validatePoolAdjust(fund, pool, adjustMode, currentPoolIds, sourcePoolIds, poolMap, relations,
+                        null, !excelImport, excel, requestInPoolIds, requestOutPoolIds, fundScore, false);
         result.setFailReasons(failures);
         // 4. 保留弹性限制，并将 Excel 普通业务限制移到调整提示
         List<String> warnings = resolveSoftRelationWarnings(poolId, adjustMode, currentPoolIds, poolMap, relations);
@@ -1531,10 +1884,11 @@ public class FundPoolAdjustService {
     }
 
     /**
-     * 展开联动与互斥关系
+     * 展开联动与调入互斥调出关系（调出互斥对齐债券作为阻断校验，不展开配套调入）
      *
      * 执行顺序：
-     * 1. 逐项生成单条校验结果
+     * 1. 调入时展开调入联动与已在池的调入互斥调出项
+     * 2. 调出时仅展开调出联动项
      *
      * @param resultMap 已生成的调整项校验结果
      * @param fund 当前基金主档
@@ -1542,14 +1896,20 @@ public class FundPoolAdjustService {
      * @param groupKey 手工调整项的分组标识
      * @param poolMap 当前投资池映射
      * @param currentPoolIds 基金当前所在的投资池 ID
+     * @param sourcePoolIds 可作为来源池判定的池 ID 集合
      * @param relations 当前投资池关系配置
-     * @param excel 本轮 Excel 校验已读取的数据，其他入口为空
+     * @param excel 本轮批次预加载的数据缓存，单笔时为空
      * @param excelImport 是否由 Excel 入口单独匹配审批流程
+     * @param requestInPoolIds 本次请求中同时调入的目标池 ID 集合
+     * @param requestOutPoolIds 本次请求中同时调出的目标池 ID 集合
+     * @param fundScore 基金评分，可为空
      */
     private void expandRelationItems(Map<String, FundAdjustCheckDto.CheckResultItem> resultMap, FundInfoBo fund,
                                      FundAdjustCheckReq.CheckItem manual, String groupKey,
                                      Map<Long, InvestmentPoolBo> poolMap, Set<Long> currentPoolIds,
-                                     List<PoolRelationBo> relations, AssetExcelCheckData excel, boolean excelImport) {
+                                     Set<Long> sourcePoolIds, List<PoolRelationBo> relations,
+                                     AssetExcelCheckData excel, boolean excelImport,
+                                     Set<Long> requestInPoolIds, Set<Long> requestOutPoolIds, BigDecimal fundScore) {
         for (PoolRelationBo relation : relations) {
             if (!manual.getTargetPoolId().equals(relation.getPoolId())) {
                 continue;
@@ -1558,93 +1918,60 @@ public class FundPoolAdjustService {
                 if (RelationType.IN_LINKED.getCode().equals(relation.getRelationType())) {
                     // 为调入联动池补充同方向调整项
                     addCheckResult(resultMap, fund, relation.getRelationPoolId(), AdjustMode.IN.getCode(),
-                            ITEM_LINKAGE, groupKey, poolMap, currentPoolIds, relations, excel, excelImport);
+                            ITEM_LINKAGE, groupKey, poolMap, currentPoolIds, sourcePoolIds, relations,
+                            excel, excelImport, requestInPoolIds, requestOutPoolIds, fundScore);
                 } else if (RelationType.IN_MUTEX.getCode().equals(relation.getRelationType())
                         && currentPoolIds.contains(relation.getRelationPoolId())) {
                     // 为已入池的调入互斥池补充调出项
                     addCheckResult(resultMap, fund, relation.getRelationPoolId(), AdjustMode.OUT.getCode(),
-                            ITEM_MUTEX, groupKey, poolMap, currentPoolIds, relations, excel, excelImport);
+                            ITEM_MUTEX, groupKey, poolMap, currentPoolIds, sourcePoolIds, relations,
+                            excel, excelImport, requestInPoolIds, requestOutPoolIds, fundScore);
                 }
             } else if (AdjustMode.OUT.getCode().equals(manual.getAdjustMode())) {
                 if (RelationType.OUT_LINKED.getCode().equals(relation.getRelationType())) {
                     // 为调出联动池补充同方向调整项
                     addCheckResult(resultMap, fund, relation.getRelationPoolId(), AdjustMode.OUT.getCode(),
-                            ITEM_LINKAGE, groupKey, poolMap, currentPoolIds, relations, excel, excelImport);
-                } else if (RelationType.OUT_MUTEX.getCode().equals(relation.getRelationType())
-                        && !currentPoolIds.contains(relation.getRelationPoolId())) {
-                    // 为尚未入池的调出互斥池补充调入项
-                    addCheckResult(resultMap, fund, relation.getRelationPoolId(), AdjustMode.IN.getCode(),
-                            ITEM_MUTEX, groupKey, poolMap, currentPoolIds, relations, excel, excelImport);
+                            ITEM_LINKAGE, groupKey, poolMap, currentPoolIds, sourcePoolIds, relations,
+                            excel, excelImport, requestInPoolIds, requestOutPoolIds, fundScore);
                 }
             }
         }
     }
 
     /**
-     * 执行单池通用基金调库校验
+     * 执行基金单池规则校验，对齐债券全局禁止池、顶级池组在途、来源池 OR、调出互斥阻断与评分限制
      *
      * 执行顺序：
-     * 1. 以证券当前所在的池和本次调整方向校验目标池，本次不排除任何审批批次
+     * 1. 校验目标池启用、锁定、基金品种及市场准入配置
+     * 2. 对照当前池状态判断调入或调出方向是否有效，并拦截全局禁止池调入
+     * 3. 调入前检查目标池剩余容量（仅 maxCapacity > 0 生效）与基金评分限制
+     * 4. 按顶级根池组拦截同池组内存在待处理审批流程的并发申请
+     * 5. 校验来源池（OR 语义含同批调入）、调入调出限制池、调出互斥池及同批互斥冲突
+     * 6. 校验开放日区间与调出冻结期（缺失入池时间阻断）
+     * 7. 按需校验目标池配置了已发布且含人工节点的一般审批流程
      *
      * @param fund 当前基金主档
      * @param pool 目标投资池
      * @param adjustMode 调入或调出方向
      * @param currentPoolIds 基金当前所在的投资池 ID
-     * @param relations 当前投资池关系配置
-     * @return 校验失败原因列表
-     */
-    private List<String> validatePoolAdjust(FundInfoBo fund, InvestmentPoolBo pool, String adjustMode,
-                                            Set<Long> currentPoolIds, List<PoolRelationBo> relations) {
-        // 使用默认参数校验单个基金目标池调整项
-        return validatePoolAdjust(fund, pool, adjustMode, currentPoolIds, relations, null);
-    }
-
-    /**
-     * 校验基金单池调整规则，可排除当前正在审批的批次
-     *
-     * 执行顺序：
-     * 1. 用传入的批次号排除正在审批的本批记录，并复核目标池的一般流程配置
-     *
-     * @param fund 当前基金主档
-     * @param pool 目标投资池
-     * @param adjustMode 调入或调出方向
-     * @param currentPoolIds 基金当前所在的投资池 ID
-     * @param relations 当前投资池关系配置
-     * @param excludedBatchNo 复核时需要排除的调库批次号
-     * @return 校验失败原因列表
-     */
-    private List<String> validatePoolAdjust(FundInfoBo fund, InvestmentPoolBo pool, String adjustMode,
-                                            Set<Long> currentPoolIds, List<PoolRelationBo> relations,
-                                            String excludedBatchNo) {
-        // 排除指定批次后复用完整的基金单池校验
-        return validatePoolAdjust(fund, pool, adjustMode, currentPoolIds, relations, excludedBatchNo, true, null);
-    }
-
-    /**
-     * 执行基金单池规则校验，可控制是否复核当前发布的一般流程
-     *
-     * 执行顺序：
-     * 1. 校验目标池状态及对基金品种、基金市场的准入配置
-     * 2. 对照当前池状态判断调入或调出方向是否仍然有效
-     * 3. 调入前检查目标池是否仍有剩余容量
-     * 4. 阻止同一基金在目标池存在未完成调库流程时再次申请
-     * 5. 校验目标池配置的来源池及调入调出限制池
-     * 6. 配置开放日限制的投资池仅在开放区间内允许调整
-     * 7. 调出前核对基金入池时间是否满足冻结期要求
-     *
-     * @param fund 当前基金主档
-     * @param pool 目标投资池
-     * @param adjustMode 调入或调出方向
-     * @param currentPoolIds 基金当前所在的投资池 ID
+     * @param sourcePoolIds 可作为来源池判定的池 ID（含同批调入池）
+     * @param poolMap 当前投资池映射
      * @param relations 当前投资池关系配置
      * @param excludedBatchNo 复核时需要排除的调库批次号
      * @param validateFlow 是否校验目标池当前发布的一般流程
-     * @param excel 本轮 Excel 校验已读取的数据，其他入口为空
+     * @param excel 本轮预加载数据缓存，单笔时为空
+     * @param requestInPoolIds 本次请求同时调入的目标池 ID
+     * @param requestOutPoolIds 本次请求同时调出的目标池 ID
+     * @param fundScore 基金评分，可为空
+     * @param requireFundRate 为 true 且目标池配置了评分限制时强制校验评分非空
      * @return 校验失败原因列表
      */
     private List<String> validatePoolAdjust(FundInfoBo fund, InvestmentPoolBo pool, String adjustMode,
-                                            Set<Long> currentPoolIds, List<PoolRelationBo> relations,
-                                            String excludedBatchNo, boolean validateFlow, AssetExcelCheckData excel) {
+                                            Set<Long> currentPoolIds, Set<Long> sourcePoolIds,
+                                            Map<Long, InvestmentPoolBo> poolMap, List<PoolRelationBo> relations,
+                                            String excludedBatchNo, boolean validateFlow, AssetExcelCheckData excel,
+                                            Set<Long> requestInPoolIds, Set<Long> requestOutPoolIds,
+                                            BigDecimal fundScore, boolean requireFundRate) {
         List<String> failures = new ArrayList<>();
         if (!AdjustMode.IN.getCode().equals(adjustMode) && !AdjustMode.OUT.getCode().equals(adjustMode)) {
             failures.add("调整方向不合法");
@@ -1664,7 +1991,7 @@ public class FundPoolAdjustService {
         if (pool.getMarketCodes() == null || !pool.getMarketCodes().contains(marketToken)) {
             failures.add("基金市场不在投资池允许范围内");
         }
-        // 2. 对照当前池状态判断调入或调出方向是否仍然有效
+        // 2. 对照当前池状态判断调入或调出方向是否仍然有效，并拦截全局禁止池调入
         boolean currentlyIn = currentPoolIds.contains(pool.getId());
         if (AdjustMode.IN.getCode().equals(adjustMode) && currentlyIn) {
             failures.add("基金已在目标投资池中");
@@ -1672,20 +1999,36 @@ public class FundPoolAdjustService {
         if (AdjustMode.OUT.getCode().equals(adjustMode) && !currentlyIn) {
             failures.add("基金当前不在目标投资池中");
         }
-        // 3. 调入前检查目标池是否仍有剩余容量
+        // 调入非禁止池时校验基金是否位于全局禁止池
+        if (AdjustMode.IN.getCode().equals(adjustMode)
+                && !PoolType.FORBIDDEN.getCode().equals(pool.getPoolType())
+                && isInForbiddenPool(currentPoolIds, poolMap)) {
+            failures.add("基金当前在禁止池中");
+        }
+        // 3. 调入前检查目标池剩余容量与基金评分准入限制
         if (AdjustMode.IN.getCode().equals(adjustMode) && pool.getMaxCapacity() != null
+                && pool.getMaxCapacity() > 0
                 && (excel == null ? fundPoolAdjustMapper.queryPoolCurrentCount(pool.getId())
                         : excel.currentCounts.computeIfAbsent(pool.getId(), fundPoolAdjustMapper::queryPoolCurrentCount))
                    >= pool.getMaxCapacity()) {
             failures.add("目标投资池容量已满");
         }
-        // 4. 阻止同一基金在目标池存在未完成调库流程时再次申请
-        if (excel == null ? fundPoolAdjustMapper.queryFundHasPendingProcess(fund.getFundCode(), pool.getId(), excludedBatchNo)
-                : excel.hasPending(fund.getFundCode(), pool.getId())) {
+        if (AdjustMode.IN.getCode().equals(adjustMode)
+                && pool.getFundRateLimit() != null && !pool.getFundRateLimit().trim().isEmpty()
+                && (fundScore != null || requireFundRate)) {
+            // 按目标池配置的基金评分表达式核验当前评分
+            String rateFailure = validateFundRateLimit(pool, fundScore);
+            if (rateFailure != null) {
+                failures.add(rateFailure);
+            }
+        }
+        // 4. 按顶级根池组阻止同一基金在同池组存在未完成调库流程时再次申请
+        if (hasPendingProcessInPoolGroup(fund.getFundCode(), pool.getId(), poolMap, excludedBatchNo, excel)) {
             failures.add("该基金在目标投资池存在待处理流程");
         }
-        // 5. 校验目标池配置的来源池及调入调出限制池
-        validateRelationRestrictions(failures, pool.getId(), adjustMode, currentPoolIds, relations);
+        // 5. 校验目标池配置的来源池、限制池、调出互斥池及同批互斥冲突
+        validateRelationRestrictions(failures, pool.getId(), adjustMode, currentPoolIds, sourcePoolIds,
+                poolMap, relations, requestInPoolIds, requestOutPoolIds);
         // 6. 配置开放日限制的投资池仅在开放区间内允许调整
         if (Integer.valueOf(1).equals(pool.getOpenDayAdjust())) {
             String today = new SimpleDateFormat("yyyy-MM-dd").format(new Date());
@@ -1700,7 +2043,9 @@ public class FundPoolAdjustService {
                 && pool.getFrozenPeriodIn() > 0) {
             Date entryTime = excel == null ? fundPoolAdjustMapper.queryFundPoolEntryTime(fund.getFundCode(), pool.getId())
                     : excel.entryTime(fund.getFundCode(), pool.getId());
-            if (entryTime != null) {
+            if (entryTime == null) {
+                failures.add("基金入池生效时间缺失，无法复核冻结期");
+            } else {
                 LocalDate entryDate = entryTime.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
                 long days = ChronoUnit.DAYS.between(entryDate, LocalDate.now());
                 if (days < pool.getFrozenPeriodIn()) {
@@ -1719,39 +2064,204 @@ public class FundPoolAdjustService {
     }
 
     /**
-     * 校验来源池、限制池关系
+     * 判断基金当前是否处于任意全局禁止池中
      *
      * 执行顺序：
-     * 1. 只检查目标池配置的关系
-     * 2. 调入时检查是否缺少来源池或命中调入限制池，调出时检查是否命中调出限制池，将失败原因加入列表
+     * 1. 遍历基金当前在池 ID，检查对应池配置是否为 forbidden 类型
+     *
+     * @param currentPoolIds 基金当前所在的投资池 ID
+     * @param poolMap 投资池配置映射
+     * @return true=当前在全局禁止池中，false=不在全局禁止池中
+     */
+    private boolean isInForbiddenPool(Set<Long> currentPoolIds, Map<Long, InvestmentPoolBo> poolMap) {
+        if (currentPoolIds == null || currentPoolIds.isEmpty() || poolMap == null) {
+            return false;
+        }
+        for (Long poolId : currentPoolIds) {
+            InvestmentPoolBo pool = poolMap.get(poolId);
+            if (pool != null && PoolType.FORBIDDEN.getCode().equals(pool.getPoolType())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 按顶级根池组判断基金是否存在未完结的调库流程
+     *
+     * 执行顺序：
+     * 1. 存在批次缓存时直接复用缓存的根池组在途判定
+     * 2. 无缓存时查询全部在途目标池并归并至顶级根池比对，同时兼容单池查询兜底
+     *
+     * @param fundCode 基金代码
+     * @param targetPoolId 目标投资池 ID
+     * @param poolMap 当前投资池映射
+     * @param excludedBatchNo 需排除的当前审批批次号
+     * @param excel 批次缓存，可为空
+     * @return true=同顶级池组存在待处理流程，false=不存在
+     */
+    private boolean hasPendingProcessInPoolGroup(String fundCode, Long targetPoolId,
+                                                 Map<Long, InvestmentPoolBo> poolMap,
+                                                 String excludedBatchNo, AssetExcelCheckData excel) {
+        if (excel != null) {
+            return excel.hasPending(fundCode, targetPoolId);
+        }
+        List<Long> pendingPools = fundPoolAdjustMapper.queryFundPendingPoolIdList(fundCode, excludedBatchNo);
+        if (pendingPools != null && !pendingPools.isEmpty()) {
+            Long targetRoot = AssetExcelCheckData.resolveRootPoolId(targetPoolId, poolMap);
+            for (Long pendingPoolId : pendingPools) {
+                if (Objects.equals(targetPoolId, pendingPoolId)
+                        || (targetRoot != null && targetRoot.equals(AssetExcelCheckData.resolveRootPoolId(pendingPoolId, poolMap)))) {
+                    return true;
+                }
+            }
+        }
+        return fundPoolAdjustMapper.queryFundHasPendingProcess(fundCode, targetPoolId, excludedBatchNo);
+    }
+
+    /**
+     * 按投资池配置的基金评分表达式（如 60<=#rate<=100）校验基金评分
+     *
+     * 执行顺序：
+     * 1. 目标池未配置评分限制时直接通过
+     * 2. 评分缺失时返回池评分要求提示
+     * 3. 依次校验下限（<=#rate、<#rate）与上限（#rate<=、#rate<）
+     *
+     * @param pool 目标投资池
+     * @param fundScore 基金评分
+     * @return 校验失败提示，通过时返回 null
+     */
+    private String validateFundRateLimit(InvestmentPoolBo pool, BigDecimal fundScore) {
+        if (pool == null || pool.getFundRateLimit() == null || pool.getFundRateLimit().trim().isEmpty()) {
+            return null;
+        }
+        String rate = pool.getFundRateLimit().replaceAll("\\s+", "");
+        if (fundScore == null) {
+            return pool.getPoolName() + "的评分，必须在" + rate.replace("#rate", "基金评分");
+        }
+        double value = fundScore.doubleValue();
+        boolean ok = true;
+        if (rate.indexOf("<=#rate") > 0) {
+            // 解析闭区间下限边界并比对当前评分
+            Double lower = parseRateBound(rate.substring(0, rate.indexOf("<=#rate")));
+            if (lower == null || !(lower <= value)) {
+                ok = false;
+            }
+        } else if (rate.indexOf("<#rate") > 0) {
+            // 解析开区间下限边界并比对当前评分
+            Double lower = parseRateBound(rate.substring(0, rate.indexOf("<#rate")));
+            if (lower == null || !(lower < value)) {
+                ok = false;
+            }
+        }
+        int leIdx = rate.indexOf("#rate<=");
+        int ltIdx = rate.indexOf("#rate<");
+        if (leIdx >= 0) {
+            // 解析闭区间上限边界并比对当前评分
+            Double upper = parseRateBound(rate.substring(leIdx + "#rate<=".length()));
+            if (upper == null || !(value <= upper)) {
+                ok = false;
+            }
+        } else if (ltIdx >= 0) {
+            // 解析开区间上限边界并比对当前评分
+            Double upper = parseRateBound(rate.substring(ltIdx + "#rate<".length()));
+            if (upper == null || !(value < upper)) {
+                ok = false;
+            }
+        }
+        return ok ? null : pool.getPoolName() + "的评分，必须在" + rate.replace("#rate", "基金评分");
+    }
+
+    /**
+     * 严格解析评分表达式边界值，非法数值返回 null
+     *
+     * 执行顺序：
+     * 1. 去除首尾空白并校验非空后转为 Double，解析失败返回 null
+     *
+     * @param text 边界值文本
+     * @return 数值边界，非法或为空时返回 null
+     */
+    private Double parseRateBound(String text) {
+        if (text == null || text.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return Double.valueOf(text.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 校验来源池（OR 语义）、限制池、调出互斥池及同批互斥冲突关系
+     *
+     * 执行顺序：
+     * 1. 收集来源池配置并按 OR 语义对照当前在池与同批调入池判断
+     * 2. 校验调入/调出限制池及调出互斥池（命中时阻断并展示具体池路径）
+     * 3. 校验同次请求同时勾选互斥池的冲突
      *
      * @param failures 待追加阻断原因的结果列表
      * @param poolId 目标投资池 ID
      * @param adjustMode 调入或调出方向
      * @param currentPoolIds 基金当前所在的投资池 ID
+     * @param sourcePoolIds 参与来源校验的池 ID（含同批调入池）
+     * @param poolMap 投资池配置映射
      * @param relations 当前投资池关系配置
+     * @param requestInPoolIds 本次请求同时调入的目标池 ID
+     * @param requestOutPoolIds 本次请求同时调出的目标池 ID
      */
     private void validateRelationRestrictions(List<String> failures, Long poolId, String adjustMode,
-                                              Set<Long> currentPoolIds, List<PoolRelationBo> relations) {
+                                              Set<Long> currentPoolIds, Set<Long> sourcePoolIds,
+                                              Map<Long, InvestmentPoolBo> poolMap, List<PoolRelationBo> relations,
+                                              Set<Long> requestInPoolIds, Set<Long> requestOutPoolIds) {
+        boolean hasSource = false;
+        boolean matchesSource = false;
+        List<String> sourceNames = new ArrayList<>();
         for (PoolRelationBo relation : relations) {
             if (!poolId.equals(relation.getPoolId())) {
                 continue;
             }
-            if (RelationType.SOURCE.getCode().equals(relation.getRelationType())
-                    && AdjustMode.IN.getCode().equals(adjustMode)
-                    && !currentPoolIds.contains(relation.getRelationPoolId())) {
-                failures.add("基金不在配置的来源池中");
+            Long relPoolId = relation.getRelationPoolId();
+            // 拼装关联投资池完整路径供阻断提示展示
+            String relPoolName = buildPoolPath(relPoolId, poolMap);
+            String nameSuffix = relPoolName.isEmpty() ? "" : "：" + relPoolName;
+            if (RelationType.SOURCE.getCode().equals(relation.getRelationType())) {
+                hasSource = true;
+                if (sourcePoolIds != null && sourcePoolIds.contains(relPoolId)) {
+                    matchesSource = true;
+                }
+                if (!relPoolName.isEmpty()) {
+                    sourceNames.add(relPoolName);
+                }
             }
             if (RelationType.IN_RESTRICT.getCode().equals(relation.getRelationType())
                     && AdjustMode.IN.getCode().equals(adjustMode)
-                    && currentPoolIds.contains(relation.getRelationPoolId())) {
-                failures.add("基金命中调入限制池");
+                    && currentPoolIds.contains(relPoolId)) {
+                failures.add("基金命中调入限制池" + nameSuffix);
             }
             if (RelationType.OUT_RESTRICT.getCode().equals(relation.getRelationType())
                     && AdjustMode.OUT.getCode().equals(adjustMode)
-                    && currentPoolIds.contains(relation.getRelationPoolId())) {
-                failures.add("基金命中调出限制池");
+                    && currentPoolIds.contains(relPoolId)) {
+                failures.add("基金命中调出限制池" + nameSuffix);
             }
+            if (RelationType.OUT_MUTEX.getCode().equals(relation.getRelationType())
+                    && AdjustMode.OUT.getCode().equals(adjustMode)
+                    && currentPoolIds.contains(relPoolId)) {
+                failures.add("基金命中调出互斥池" + nameSuffix);
+            }
+            if (RelationType.IN_MUTEX.getCode().equals(relation.getRelationType())
+                    && AdjustMode.IN.getCode().equals(adjustMode)
+                    && requestInPoolIds != null && requestInPoolIds.contains(relPoolId)) {
+                failures.add("与以下互斥池不可同时调入" + nameSuffix);
+            }
+            if (RelationType.OUT_MUTEX.getCode().equals(relation.getRelationType())
+                    && AdjustMode.OUT.getCode().equals(adjustMode)
+                    && requestOutPoolIds != null && requestOutPoolIds.contains(relPoolId)) {
+                failures.add("与以下互斥池不可同时调出" + nameSuffix);
+            }
+        }
+        if (AdjustMode.IN.getCode().equals(adjustMode) && hasSource && !matchesSource) {
+            failures.add("基金不在任一配置的来源池中" + (sourceNames.isEmpty() ? "" : "：" + String.join("、", sourceNames)));
         }
     }
 
@@ -1760,7 +2270,7 @@ public class FundPoolAdjustService {
      *
      * 执行顺序：
      * 1. 按调入或调出方向选择弹性限制关系类型
-     * 2. 遍历匹配本目标池的关系，命中当前所在池时加入警告
+     * 2. 遍历匹配本目标池的关系，命中当前所在池时加入警告（展示全路径池名）
      *
      * @param poolId 目标投资池 ID
      * @param adjustMode 调入或调出方向
@@ -1778,9 +2288,10 @@ public class FundPoolAdjustService {
         for (PoolRelationBo relation : relations) {
             if (poolId.equals(relation.getPoolId()) && expected.equals(relation.getRelationType())
                     && currentPoolIds.contains(relation.getRelationPoolId())) {
-                InvestmentPoolBo relationPool = poolMap.get(relation.getRelationPoolId());
+                // 拼装命中弹性限制池的完整路径用于生成提示文案
+                String poolPath = buildPoolPath(relation.getRelationPoolId(), poolMap);
                 warnings.add("基金命中弹性限制池"
-                        + (relationPool == null ? "" : "：" + relationPool.getPoolName()));
+                        + (poolPath.isEmpty() ? "" : "：" + poolPath));
             }
         }
         return warnings;
@@ -1916,8 +2427,8 @@ public class FundPoolAdjustService {
      * @param submissionFiles 已上传的附件文件上下文，可为空
      * @param uploaderId 附件上传人 ID
      */
-    private void bindAttachments(Long logId, FundPoolAdjustSubmitReq.AdjustItem item,
-                                 SysAttachmentService.SubmissionFiles submissionFiles, String uploaderId) {
+    void bindAttachments(Long logId, FundPoolAdjustSubmitReq.AdjustItem item,
+                         SysAttachmentService.SubmissionFiles submissionFiles, String uploaderId) {
         // 1. 将本次上传的报告和材料按基金附件分类绑定
         if (submissionFiles != null) {
             sysAttachmentService.bindAttachments(FUND_ADJUST_LOG_TABLE, logId, item.getReportFileIndexes(),
@@ -1968,31 +2479,78 @@ public class FundPoolAdjustService {
         if (flowId == null) {
             return null;
         }
-        // 1. 读取处于启用状态的流程定义及其已发布版本
-        FlowDefinitionBo definition = flowMapper.queryFlowById(flowId);
+        // 1. 读取处于启用状态的流程定义及其已发布版本（存在缓存时复用，消除批量与 Excel 重复查询）
+        FlowDefinitionBo definition;
+        if (excel != null) {
+            if (excel.cachedFlowIds.add(flowId)) {
+                FlowDefinitionBo loaded = flowMapper.queryFlowById(flowId);
+                if (loaded != null) {
+                    excel.flowDefinitions.put(flowId, loaded);
+                }
+            }
+            definition = excel.flowDefinitions.get(flowId);
+        } else {
+            definition = flowMapper.queryFlowById(flowId);
+        }
         if (definition == null || !FlowStatus.ACTIVE.getCode().equals(definition.getStatus())) {
             return null;
         }
         FlowVersionBo activeVersion = null;
-        for (FlowVersionBo version : flowMapper.queryFlowVersionByFlowIdList(flowId, null)) {
-            if (FlowStatus.ACTIVE.getCode().equals(version.getStatus())) {
-                activeVersion = version;
-                break;
+        if (excel != null) {
+            if (excel.cachedFlowVersionIds.add(flowId)) {
+                for (FlowVersionBo version : flowMapper.queryFlowVersionByFlowIdList(flowId, null)) {
+                    if (FlowStatus.ACTIVE.getCode().equals(version.getStatus())) {
+                        excel.activeFlowVersions.put(flowId, version);
+                        break;
+                    }
+                }
+            }
+            activeVersion = excel.activeFlowVersions.get(flowId);
+        } else {
+            for (FlowVersionBo version : flowMapper.queryFlowVersionByFlowIdList(flowId, null)) {
+                if (FlowStatus.ACTIVE.getCode().equals(version.getStatus())) {
+                    activeVersion = version;
+                    break;
+                }
             }
         }
         if (activeVersion == null) {
             return null;
         }
         // 2. 固定当前发布版本的节点、连线、审批配置和处理人
-        List<FlowNodeBo> nodes = flowMapper.queryFlowNodeListByVersionId(activeVersion.getId());
-        List<FlowEdgeBo> edges = flowMapper.queryFlowEdgeListByVersionId(activeVersion.getId());
-        Map<Long, NodeApprovalConfigBo> configMap = new HashMap<>();
-        for (NodeApprovalConfigBo config : flowMapper.queryApprovalConfigListByVersionId(activeVersion.getId())) {
-            configMap.put(config.getNodeId(), config);
-        }
-        Map<Long, List<NodeApprovalHandlerBo>> handlerMap = new HashMap<>();
-        for (NodeApprovalHandlerBo handler : flowMapper.queryApprovalHandlerListByVersionId(activeVersion.getId())) {
-            handlerMap.computeIfAbsent(handler.getApprovalConfigId(), key -> new ArrayList<>()).add(handler);
+        Long versionId = activeVersion.getId();
+        List<FlowNodeBo> nodes;
+        List<FlowEdgeBo> edges;
+        Map<Long, NodeApprovalConfigBo> configMap;
+        Map<Long, List<NodeApprovalHandlerBo>> handlerMap;
+        if (excel != null) {
+            nodes = excel.flowNodes.computeIfAbsent(versionId, flowMapper::queryFlowNodeListByVersionId);
+            edges = excel.flowEdges.computeIfAbsent(versionId, flowMapper::queryFlowEdgeListByVersionId);
+            configMap = excel.flowApprovalConfigs.computeIfAbsent(versionId, id -> {
+                Map<Long, NodeApprovalConfigBo> map = new HashMap<>();
+                for (NodeApprovalConfigBo config : flowMapper.queryApprovalConfigListByVersionId(id)) {
+                    map.put(config.getNodeId(), config);
+                }
+                return map;
+            });
+            handlerMap = excel.flowApprovalHandlers.computeIfAbsent(versionId, id -> {
+                Map<Long, List<NodeApprovalHandlerBo>> map = new HashMap<>();
+                for (NodeApprovalHandlerBo handler : flowMapper.queryApprovalHandlerListByVersionId(id)) {
+                    map.computeIfAbsent(handler.getApprovalConfigId(), key -> new ArrayList<>()).add(handler);
+                }
+                return map;
+            });
+        } else {
+            nodes = flowMapper.queryFlowNodeListByVersionId(versionId);
+            edges = flowMapper.queryFlowEdgeListByVersionId(versionId);
+            configMap = new HashMap<>();
+            for (NodeApprovalConfigBo config : flowMapper.queryApprovalConfigListByVersionId(versionId)) {
+                configMap.put(config.getNodeId(), config);
+            }
+            handlerMap = new HashMap<>();
+            for (NodeApprovalHandlerBo handler : flowMapper.queryApprovalHandlerListByVersionId(versionId)) {
+                handlerMap.computeIfAbsent(handler.getApprovalConfigId(), key -> new ArrayList<>()).add(handler);
+            }
         }
         FlowSnapshot snapshot = new FlowSnapshot(definition, nodes, edges, configMap, handlerMap);
         // 3. 关闭临时代码自动审批时，按有效临时登记决定 O32 是否转人工
@@ -2060,10 +2618,12 @@ public class FundPoolAdjustService {
      * @param adjusterId 发起人 ID
      * @param adjusterName 发起人姓名
      * @param saveStep 保存当前步骤，Excel 提交时先收集再统一写入
+     * @param cache 本轮批量或 Excel 提交预加载的共享缓存，普通单笔入口为空
      * @return true=初始路由已经结束，false=流程尚未结束
      */
     private boolean createInitialSteps(Long logId, String batchNo, FlowSnapshot snapshot,
-                                    String adjusterId, String adjusterName, Consumer<FundAdjustStepBo> saveStep) {
+                                    String adjusterId, String adjusterName, Consumer<FundAdjustStepBo> saveStep,
+                                    AssetExcelCheckData cache) {
         // 1. 定位流程开始节点以创建起始步骤
         FlowNodeBo current = findNode(snapshot.nodes, NodeType.START.getCode());
         if (current == null) {
@@ -2104,15 +2664,22 @@ public class FundPoolAdjustService {
                         adjusterId, adjusterName, ProcessAction.SUBMIT.getCode(), new Date(), saveStep);
                 continue;
             }
-            // 根据审批配置解析首个人工节点的处理人
-            List<HandlerTarget> handlers = resolveHandlers(config, snapshot);
-            if (handlers.isEmpty()) {
-                // 未配置处理人时仍创建待办步骤供后续处理
+            // 根据审批配置解析首个人工节点的处理人，并排除发起人（管理员例外）
+            List<HandlerTarget> configuredHandlers = resolveHandlers(config, snapshot, cache);
+            if (configuredHandlers.isEmpty()) {
+                // 未配置处理人时仍创建公共待办步骤供后续处理
                 insertStep(logId, batchNo, current, config, StepStatus.PENDING.getCode(),
                         null, null, null, null, saveStep);
             } else {
+                List<HandlerTarget> handlers = configuredHandlers.stream()
+                        .filter(handler -> AdminUserIdUtil.isAdminUser(handler.id)
+                                || adjusterId == null || !adjusterId.equals(handler.id))
+                        .collect(Collectors.toList());
+                if (handlers.isEmpty()) {
+                    throw new BizException("审批节点无可用处理人（已排除本流程已参与人员）：" + current.getLabel());
+                }
                 for (HandlerTarget handler : handlers) {
-                    // 为每位配置的处理人创建待审批步骤
+                    // 为每位可用处理人创建待审批步骤
                     insertStep(logId, batchNo, current, config, StepStatus.PENDING.getCode(),
                             handler.id, handler.name, null, null, saveStep);
                 }
@@ -2123,7 +2690,7 @@ public class FundPoolAdjustService {
     }
 
     /**
-     * 解析审批节点处理人
+     * 解析审批节点处理人，支持在批量或 Excel 场景复用角色与用户缓存
      *
      * 执行顺序：
      * 1. 审批配置或配置 ID 缺失时返回空列表
@@ -2132,15 +2699,17 @@ public class FundPoolAdjustService {
      *
      * @param config 当前节点的审批配置
      * @param snapshot 包含处理人配置的流程快照
+     * @param cache 本轮缓存，可为空
      * @return 去重后的审批候选人，没有有效配置或候选人时返回空列表
      */
-    private List<HandlerTarget> resolveHandlers(NodeApprovalConfigBo config, FlowSnapshot snapshot) {
+    private List<HandlerTarget> resolveHandlers(NodeApprovalConfigBo config, FlowSnapshot snapshot,
+                                                AssetExcelCheckData cache) {
         // 1. 审批配置或配置 ID 缺失时返回空列表
         if (config == null || config.getId() == null) {
             return Collections.emptyList();
         }
         LinkedHashMap<String, HandlerTarget> targets = new LinkedHashMap<>();
-        List<RoleBo> allRoles = null;
+        List<RoleBo> allRoles = cache != null ? cache.allRoles : null;
         // 2. 读取节点配置的人员，按角色配置展开该角色及其子角色中的用户
         for (NodeApprovalHandlerBo handler : snapshot.handlerMap.getOrDefault(config.getId(), Collections.emptyList())) {
             if (handler == null || handler.getHandlerId() == null) {
@@ -2152,11 +2721,20 @@ public class FundPoolAdjustService {
             } else if (HandlerType.ROLE.getCode().equals(handler.getHandlerType())) {
                 if (allRoles == null) {
                     allRoles = flowMapper.queryRoleList();
+                    if (cache != null) {
+                        cache.allRoles = allRoles;
+                    }
                 }
                 List<Long> roleIds = new ArrayList<>();
                 // 收集指定角色及其子角色以展开审批用户
                 collectDescendantRoleIds(handler.getHandlerId(), roleIds, allRoles, new HashSet<Long>());
-                List<UserBo> users = flowMapper.queryUserList(roleIds, null);
+                List<UserBo> users;
+                if (cache != null) {
+                    String roleKey = roleIds.stream().sorted().map(String::valueOf).collect(Collectors.joining(","));
+                    users = cache.roleUsersCache.computeIfAbsent(roleKey, key -> flowMapper.queryUserList(roleIds, null));
+                } else {
+                    users = flowMapper.queryUserList(roleIds, null);
+                }
                 if (users != null) {
                     for (UserBo user : users) {
                         if (user != null && user.getId() != null) {
@@ -2339,11 +2917,41 @@ public class FundPoolAdjustService {
      * @return 用户可调整的池 ID 集合
      */
     private Set<Long> queryAdjustablePoolIds(Long userId) {
-        // 汇总用户所属角色及池级可调整人员配置
+        // 按调整权限类型查询用户及角色对应的投资池集合
+        return queryPoolIdsByPermission(userId, PermissionType.ADJUSTABLE);
+    }
+
+    /**
+     * 查询用户直接或通过角色拥有 Excel 导入权限的池
+     *
+     * 执行顺序：
+     * 1. 汇总用户所属角色及池级 Excel 导入权限配置
+     *
+     * @param userId 当前用户 ID
+     * @return 用户拥有 Excel 导入权限的池 ID 集合
+     */
+    private Set<Long> queryExcelImportablePoolIds(Long userId) {
+        // 按 Excel 导入权限类型查询用户及角色对应的投资池集合
+        return queryPoolIdsByPermission(userId, PermissionType.EXCEL_IMPORTABLE);
+    }
+
+    /**
+     * 按权限类型查询用户本人及所属角色对应的投资池 ID
+     *
+     * 执行顺序：
+     * 1. 读取用户所属角色 ID 集合
+     * 2. 筛选匹配该用户或其所属角色的池权限记录
+     *
+     * @param userId 当前用户 ID
+     * @param type 权限类型
+     * @return 符合条件的投资池 ID 集合
+     */
+    private Set<Long> queryPoolIdsByPermission(Long userId, PermissionType type) {
+        // 1. 读取用户所属角色 ID 集合
         Set<Long> roleIds = new HashSet<>(investmentPoolMapper.queryUserRoleIdList(userId));
         Set<Long> poolIds = new HashSet<>();
-        for (PoolPermissionBo permission : investmentPoolMapper.queryPermissionListByType(
-                PermissionType.ADJUSTABLE.getCode())) {
+        // 2. 筛选匹配该用户或其所属角色的池权限记录
+        for (PoolPermissionBo permission : investmentPoolMapper.queryPermissionListByType(type.getCode())) {
             if (permission.getPoolId() == null || permission.getHandlerId() == null) {
                 continue;
             }
@@ -2434,10 +3042,52 @@ public class FundPoolAdjustService {
         if (fund == null) {
             throw new BizException("基金不存在或已删除");
         }
-        if ("D".equals(fund.getSecurityStatus()) && (requireActive || "temporary".equals(fund.getSourceSystem()))) {
+        // 临时基金占位记录即使在非强活跃校验下也不允许退市状态继续发起调库
+        if ("D".equals(fund.getSecurityStatus()) && (requireActive || isTemporaryFundMaster(fund))) {
             throw new BizException("已终止或退市基金不能发起调库");
         }
         return fund;
+    }
+
+    /**
+     * 判断基金主档是否为临时代码占位记录（优先识别 security_source，兼容旧口径 source_system）
+     *
+     * 执行顺序：
+     * 1. 检查基金主档不为空，且 securitySource 或 sourceSystem 为 temporary
+     *
+     * @param fund 基金主档
+     * @return true=临时代码占位基金，false=非临时占位基金
+     */
+    private boolean isTemporaryFundMaster(FundInfoBo fund) {
+        return fund != null && ("temporary".equals(fund.getSecuritySource())
+                || "temporary".equals(fund.getSourceSystem()));
+    }
+
+    /**
+     * 根据本次单笔调库锁定的基金主档构建基金信息快照
+     *
+     * 执行顺序：
+     * 1. 复制基金主档字段至快照实体
+     * 2. 回填调库日志 ID、提交人、提交时间与有效删除标记
+     *
+     * @param fund 本次锁定的基金主档
+     * @param adjustLogId 关联基金调库日志 ID
+     * @param submitterId 提交人 ID
+     * @param submitTime 提交时间
+     * @return 待落库的基金信息快照
+     */
+    static AdjustFundSnapshotBo buildAdjustFundSnapshot(FundInfoBo fund, Long adjustLogId,
+                                                        String submitterId, Date submitTime) {
+        AdjustFundSnapshotBo snapshot = new AdjustFundSnapshotBo();
+        if (fund != null) {
+            BeanUtils.copyProperties(fund, snapshot);
+        }
+        snapshot.setId(null);
+        snapshot.setAdjustLogId(adjustLogId);
+        snapshot.setSubmitterId(submitterId);
+        snapshot.setSubmitTime(submitTime);
+        snapshot.setIsDeleted(0);
+        return snapshot;
     }
 
     /**
@@ -2575,6 +3225,7 @@ public class FundPoolAdjustService {
      * 在写入前保留当前基金主档和投资池配置，以及各来源组手工主项所用的流程快照
      */
     private static class PreparedSubmit {
+
         /** 来源分组的申请字段与明细 */
         private final FundPoolAdjustSubmitReq req;
 
@@ -2619,6 +3270,7 @@ public class FundPoolAdjustService {
      * 将流程定义、审批图和处理人配置一起保存，并记录当前基金的 O32 人工审批要求
      */
     private static class FlowSnapshot {
+
         /** 流程定义 */
         private final FlowDefinitionBo definition;
 
@@ -2666,6 +3318,7 @@ public class FundPoolAdjustService {
      * 按用户 ID 与姓名记录从节点配置解析出的人员，供创建初始审批步骤使用
      */
     private static class HandlerTarget {
+
         /** 人员 ID */
         private final String id;
 

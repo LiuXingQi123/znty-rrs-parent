@@ -47,4 +47,7 @@ public class StockPoolAdjustReq extends PageRequest {
 
     /** 指定投资池 ID */
     private Long targetPoolId;
+
+    /** 是否为新发起调库，true 时强制读取最新主档不回显历史快照 */
+    private boolean newAdjustment;
 }

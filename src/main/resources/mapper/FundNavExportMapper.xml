@@ -55,7 +55,7 @@
     </select>
 
     <!-- 查询所选基金在指定交易日期范围内的有效单位净值 -->
-    <select id="queryFundNavRecords" resultType="com.znty.rrs.entity.fundnavexport.FundNavRecordDto">
+    <select id="queryFundNavRecordList" resultType="com.znty.rrs.entity.fundnavexport.FundNavRecordDto">
         SELECT nav.fund_code
                , nav.trade_date
                , nav.unit_nav

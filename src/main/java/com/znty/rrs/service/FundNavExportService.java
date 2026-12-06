@@ -41,6 +41,7 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class FundNavExportService {
+
     /** 基金净值导出数据访问组件 */
     @Resource
     private FundNavExportMapper fundNavExportMapper;
@@ -82,7 +83,7 @@ public class FundNavExportService {
         if (funds.size() != req.getFundCodes().size()) {
             throw new BizException("部分所选基金已失效或基金代码对应的基础信息不唯一，请重新查询");
         }
-        List<FundNavRecordDto> navRecords = fundNavExportMapper.queryFundNavRecords(req);
+        List<FundNavRecordDto> navRecords = fundNavExportMapper.queryFundNavRecordList(req);
         Map<String, List<FundNavRecordDto>> navByFundCode = new HashMap<>();
         for (FundNavRecordDto record : navRecords) {
             List<FundNavRecordDto> fundRecords = navByFundCode.get(record.getFundCode());

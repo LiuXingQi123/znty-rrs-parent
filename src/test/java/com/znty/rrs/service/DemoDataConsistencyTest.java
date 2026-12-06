@@ -17,6 +17,7 @@ import org.apache.ibatis.session.SqlSessionFactoryBuilder;
 import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
 import org.junit.Assume;
 import org.junit.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -494,6 +495,113 @@ public class DemoDataConsistencyTest {
             }
         }
         assertThat(multiMarketGroups).isEqualTo(3);
+    }
+
+    /** 在独立 H2 库重复执行基金、股票及配套池/报告/自选 Demo 脚本，验证零语法错误且所有基金/股票完整性规则均为 0 异常 */
+    @Test
+    public void fundAndStockDemoScriptsShouldExecuteRepeatedlyAndPassIntegrityChecks() throws Exception {
+        String version = System.getProperty("java.specification.version");
+        int major = Integer.parseInt(version.startsWith("1.") ? version.substring(2) : version);
+        Assume.assumeTrue("H2 2.3.232 需要 Java 11 以上运行时", major >= 11);
+        String url = "jdbc:h2:mem:fund_stock_demo_" + UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_UPPER=false";
+        List<String> schemaFiles = Arrays.asList(
+                "rrs_dict_schema.sql",
+                "rrs_pool_init_schema.sql",
+                "rrs_sys_attachment_schema.sql",
+                "rrs_my_security_pool_schema.sql",
+                "rrs_external_import_schema.sql",
+                "fund/rrs_fundinfo_schema.sql",
+                "fund/rrs_temp_fund_code_schema.sql",
+                "fund/rrs_fund_nav_schema.sql",
+                "fund/rrs_fund_pool_adjust_schema.sql",
+                "stock/rrs_stockinfo_schema.sql",
+                "stock/rrs_stock_pool_adjust_schema.sql"
+        );
+        List<String> demoFiles = Arrays.asList(
+                "rrs_dict_demo_data.sql",
+                "rrs_pool_init_demo_data.sql",
+                "rrs_sys_attachment_demo_data.sql",
+                "rrs_my_security_pool_demo_data.sql",
+                "rrs_external_import_demo_data.sql",
+                "fund/rrs_fundinfo_demo_data.sql",
+                "fund/rrs_temp_fund_code_demo_data.sql",
+                "fund/rrs_fund_nav_demo_data.sql",
+                "fund/rrs_fund_pool_adjust_demo_data.sql",
+                "stock/rrs_stockinfo_demo_data.sql",
+                "stock/rrs_stock_pool_adjust_demo_data.sql"
+        );
+        try (Connection conn = DriverManager.getConnection(url); Statement stmt = conn.createStatement()) {
+            stmt.execute("CREATE SCHEMA znty_rrs");
+            conn.setSchema("znty_rrs");
+            for (String file : schemaFiles) {
+                String sql = new String(Files.readAllBytes(Paths.get("sql", file)), StandardCharsets.UTF_8);
+                Matcher matcher = Pattern.compile("(?is)CREATE TABLE.*?;").matcher(sql);
+                while (matcher.find()) {
+                    String ddl = matcher.group()
+                            .replaceAll("(?is)\\)\\s*ENGINE\\s*=.*", ")")
+                            .replaceAll("(?i)\\bJSON\\b", "VARCHAR(4000)");
+                    stmt.execute(ddl);
+                }
+            }
+            // 重复执行两轮 Demo 初始化，校验幂等性与外键/表列对齐
+            for (int run = 0; run < 2; run++) {
+                for (String file : demoFiles) {
+                    String raw = new String(Files.readAllBytes(Paths.get("sql", file)), StandardCharsets.UTF_8)
+                            .replaceAll("(?m)^\\s*--[^\\r\\n]*", "");
+                    for (String part : raw.split(";")) {
+                        String trimmed = part.trim();
+                        if (trimmed.isEmpty() || trimmed.toUpperCase().startsWith("CREATE DATABASE")
+                                || trimmed.toUpperCase().startsWith("USE ")
+                                || trimmed.toUpperCase().startsWith("SET NAMES")) {
+                            continue;
+                        }
+                        // 将 MySQL DATE_SUB(NOW(), INTERVAL N DAY) 兼容转为 H2 可执行的 DATEADD
+                        String h2Sql = trimmed.replaceAll("(?i)DATE_SUB\\(\\s*NOW\\(\\)\\s*,\\s*INTERVAL\\s+(\\d+)\\s+DAY\\s*\\)",
+                                "DATEADD('DAY', -$1, CURRENT_TIMESTAMP)");
+                        stmt.execute(h2Sql);
+                    }
+                }
+            }
+            // 核验核心测试样本均已成功灌入
+            assertQueryCountAtLeast(stmt, "SELECT COUNT(*) FROM znty_rrs.rrs_fundinfo", 18);
+            assertQueryCountAtLeast(stmt, "SELECT COUNT(*) FROM znty_rrs.rrs_fund_nav", 24);
+            assertQueryCountAtLeast(stmt, "SELECT COUNT(*) FROM znty_rrs.rrs_temp_fund_code", 5);
+            assertQueryCountAtLeast(stmt, "SELECT COUNT(*) FROM znty_rrs.ip_adjust_log_fund", 18);
+            assertQueryCountAtLeast(stmt, "SELECT COUNT(*) FROM znty_rrs.ip_adjust_fund_snapshot", 10);
+            assertQueryCountAtLeast(stmt, "SELECT COUNT(*) FROM znty_rrs.rrs_stockinfo", 22);
+            assertQueryCountAtLeast(stmt, "SELECT COUNT(*) FROM znty_rrs.rrs_stock_rating", 35);
+            assertQueryCountAtLeast(stmt, "SELECT COUNT(*) FROM znty_rrs.ip_adjust_log_stock", 35);
+            assertQueryCountAtLeast(stmt, "SELECT COUNT(*) FROM znty_rrs.ip_adjust_stock_snapshot", 25);
+            assertQueryCountAtLeast(stmt, "SELECT COUNT(*) FROM znty_rrs.rrs_report_in WHERE security_type = 'fund'", 6);
+            assertQueryCountAtLeast(stmt, "SELECT COUNT(*) FROM znty_rrs.rrs_report_in WHERE security_type = 'stock'", 6);
+
+            // 实跑 ScriptToolService 的全部基金、股票及 my-security 完整性规则，确认 0 异常
+            ScriptToolService scriptToolService = new ScriptToolService();
+            @SuppressWarnings("unchecked")
+            List<?> rules = (List<?>) ReflectionTestUtils.invokeMethod(
+                    scriptToolService, "queryIntegrityRules");
+            int checkedRules = 0;
+            for (Object rule : rules) {
+                String code = (String) ReflectionTestUtils.getField(rule, "code");
+                if (code.startsWith("fund-") || code.startsWith("stock-") || "my-security".equals(code)) {
+                    String sql = (String) ReflectionTestUtils.getField(rule, "sql");
+                    try (ResultSet rs = stmt.executeQuery(sql)) {
+                        assertThat(rs.next()).isTrue();
+                        assertThat(rs.getLong(1)).as("健康检查规则 %s 必须为 0 异常", code).isZero();
+                    }
+                    checkedRules++;
+                }
+            }
+            assertThat(checkedRules).isEqualTo(15);
+        }
+    }
+
+    /** 校验查询行数不少于期望下限 */
+    private void assertQueryCountAtLeast(Statement stmt, String sql, long minCount) throws Exception {
+        try (ResultSet rs = stmt.executeQuery(sql)) {
+            assertThat(rs.next()).isTrue();
+            assertThat(rs.getLong(1)).as("SQL行数校验: %s", sql).isGreaterThanOrEqualTo(minCount);
+        }
     }
 
     /**

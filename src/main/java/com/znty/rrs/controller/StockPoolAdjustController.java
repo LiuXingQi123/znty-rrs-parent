@@ -2,21 +2,21 @@ package com.znty.rrs.controller;
 
 import com.znty.rrs.common.ApiResponse;
 import com.znty.rrs.common.PageResult;
+import com.znty.rrs.entity.bo.StockAdjustStepBo;
 import com.znty.rrs.entity.common.SecurityTypeOptionDto;
-import com.znty.rrs.entity.stockpooladjust.StockAdjustLogDto;
 import com.znty.rrs.entity.stockpooladjust.StockAdjustCheckDto;
 import com.znty.rrs.entity.stockpooladjust.StockAdjustCheckReq;
+import com.znty.rrs.entity.stockpooladjust.StockAdjustLogDto;
 import com.znty.rrs.entity.stockpooladjust.StockAdjustSubmitDto;
 import com.znty.rrs.entity.stockpooladjust.StockInfoDto;
-import com.znty.rrs.entity.stockpooladjusthistory.StockIndustryOptionDto;
 import com.znty.rrs.entity.stockpooladjust.StockPoolAdjustReq;
 import com.znty.rrs.entity.stockpooladjust.StockPoolAdjustSubmitReq;
 import com.znty.rrs.entity.stockpooladjust.StockPoolDto;
 import com.znty.rrs.entity.stockpooladjust.StockPoolStatusDto;
-import com.znty.rrs.entity.bo.StockAdjustStepBo;
+import com.znty.rrs.entity.stockpooladjusthistory.StockIndustryOptionDto;
 import com.znty.rrs.service.StockPoolAdjustService;
-import java.util.Arrays;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import javax.annotation.Resource;
 import org.springframework.http.MediaType;
@@ -165,5 +165,4 @@ public class StockPoolAdjustController {
                 req, files == null ? null : Arrays.asList(files),
                 originalFileNameListJson == null ? null : new String(originalFileNameListJson, StandardCharsets.UTF_8)));
     }
-
 }

@@ -539,26 +539,21 @@ public class StockPoolIntegrationTest {
         for (BatchStockAdjustReq.AdjustItem row : request.getItems()) {
             row.setReportFileIndexes(Collections.singletonList(0));
         }
-        // 委托真实 Mapper，仅在第二只股票写入时模拟持久化错误。
+        // 委托真实 Mapper，日志与共享附件写入后在批量写步骤阶段模拟持久化错误，验证整批数据库与物理文件回滚
         StockPoolAdjustMapper observed = observeAdjustments();
-        boolean[] firstStockWasStored = {false};
+        boolean[] logsAndFileWereStored = {false};
         doAnswer(call -> {
-            StockAdjustLogBo log = call.getArgument(0);
-            if ("600002.SH".equals(log.getStockCode())) {
-                assertThat(count("ip_adjust_log_stock")).isEqualTo(1);
-                assertThat(count("ip_adjust_step_stock")).isGreaterThan(0);
-                assertThat(count("sys_attachment")).isEqualTo(1);
-                // 在故障发生前确认共享文件已经真实保存。
-                assertThat(storedFiles()).hasSize(1);
-                firstStockWasStored[0] = true;
-                throw new BizException("第二只股票写入失败");
-            }
-            return adjustments.addAdjustLog(log);
-        }).when(observed).addAdjustLog(any(StockAdjustLogBo.class));
+            assertThat(count("ip_adjust_log_stock")).isEqualTo(2);
+            assertThat(count("sys_attachment")).isEqualTo(2);
+            // 在故障发生前确认共享文件已经真实保存
+            assertThat(storedFiles()).hasSize(1);
+            logsAndFileWereStored[0] = true;
+            throw new BizException("第二只股票写入失败");
+        }).when(observed).addExcelAdjustStepList(anyList());
         MockMultipartFile file = new MockMultipartFile("files", "report.pdf", "application/pdf", new byte[]{1});
         assertThatThrownBy(() -> batches.addAdjustLog(request, Collections.singletonList(file), "[\"共享股票报告.pdf\"]"))
                 .isInstanceOf(BizException.class).hasMessageContaining("第二只股票写入失败");
-        assertThat(firstStockWasStored[0]).isTrue();
+        assertThat(logsAndFileWereStored[0]).isTrue();
         assertThat(count("ip_adjust_log_stock")).isZero();
         assertThat(count("ip_adjust_step_stock")).isZero();
         assertThat(count("sys_attachment")).isZero();
@@ -763,11 +758,69 @@ public class StockPoolIntegrationTest {
         StockPoolAdjustHistoryReq historyReq=new StockPoolAdjustHistoryReq(); historyReq.setAuditStatus("00"); historyReq.setIndustryCode("A02");
         historyReq.setPageSize(1);
         try(XSSFWorkbook workbook=workbook(history.exportStockPoolAdjustHistoryExcel(historyReq))) {
-            assertThat(workbook.getSheetAt(0).getRow(0).getLastCellNum()).isEqualTo((short)9);
-            assertThat(workbook.getSheetAt(0).getRow(1).getCell(8).getStringCellValue()).isEqualTo("流程中");
+            assertThat(workbook.getSheetAt(0).getRow(0).getLastCellNum()).isEqualTo((short)10);
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(7).getStringCellValue()).isEqualTo("调整原因");
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(9).getStringCellValue()).isEqualTo("流程中");
         }
         assertThat(history.queryIndustryList()).extracting("industryCode").containsExactly("A02");
         assertThat(submitted.getAdjustBatchNos().get(0)).startsWith("STOCK");
+    }
+
+    /** 单笔股票调库保存冻结快照；详情/审核读快照、新发起读主档；批量调库不写快照并回退主档 */
+    @Test public void singleAdjustShouldPersistFrozenSnapshotAndBatchShouldSkipSnapshot() {
+        sql("UPDATE rrs_stockinfo SET stock_name='快照前名称',stock_short_name='快照前简称',industry_name='旧行业'"
+                        + ",previous_close_price=12.3400,total_market_value=5678.9000 WHERE stock_code='600001.SH'",
+                "INSERT INTO rrs_stock_rating(stock_code,rating_code,rating_date,is_deleted) VALUES('600001.SH','hold','2026-09-01',0)",
+                "INSERT INTO rrs_stock_rating(stock_code,rating_code,rating_date,is_deleted) VALUES('600001.SH','buy','2026-10-01',0)");
+        // 单笔发起写入股票调库信息快照
+        StockAdjustSubmitDto single = apply.addAdjustLog(request("600001.SH", false, 1L));
+        Long singleLogId = single.getAdjustLogIds().get(0);
+        String singleBatchNo = single.getAdjustBatchNos().get(0);
+        assertThat(count("ip_adjust_stock_snapshot")).isEqualTo(1);
+
+        // 发起后变更主档行情与评级，验证历史快照不受主档变动影响
+        sql("UPDATE rrs_stockinfo SET stock_name='实时最新名称',stock_short_name='实时最新简称',industry_name='实时新行业'"
+                        + ",previous_close_price=99.8800,total_market_value=9999.0000 WHERE stock_code='600001.SH'",
+                "INSERT INTO rrs_stock_rating(stock_code,rating_code,rating_date,is_deleted) VALUES('600001.SH','sell','2026-10-15',0)");
+
+        StockPoolAdjustReq byLogId = new StockPoolAdjustReq();
+        byLogId.setStockCode("600001.SH");
+        byLogId.setAdjustLogId(singleLogId);
+        StockInfoDto snapshotByLogId = apply.queryStockDetail(byLogId);
+        assertThat(snapshotByLogId.getStockName()).isEqualTo("快照前名称");
+        assertThat(snapshotByLogId.getIndustryName()).isEqualTo("旧行业");
+        assertThat(snapshotByLogId.getPreviousClosePrice()).isEqualByComparingTo("12.3400");
+        assertThat(snapshotByLogId.getTotalMarketValue()).isEqualByComparingTo("5678.9000");
+        assertThat(snapshotByLogId.getLatestRating()).isEqualTo("buy");
+        assertThat(snapshotByLogId.getPreviousRating()).isEqualTo("hold");
+
+        StockPoolAdjustReq byBatchNo = new StockPoolAdjustReq();
+        byBatchNo.setStockCode("600001.SH");
+        byBatchNo.setAdjustBatchNo(singleBatchNo);
+        StockInfoDto snapshotByBatch = apply.queryStockDetail(byBatchNo);
+        assertThat(snapshotByBatch.getStockName()).isEqualTo("快照前名称");
+        assertThat(snapshotByBatch.getPreviousClosePrice()).isEqualByComparingTo("12.3400");
+
+        // 新发起显式传 newAdjustment=true 始终读取实时主档
+        StockPoolAdjustReq newAdjustReq = new StockPoolAdjustReq();
+        newAdjustReq.setStockCode("600001.SH");
+        newAdjustReq.setNewAdjustment(Boolean.TRUE);
+        StockInfoDto liveMaster = apply.queryStockDetail(newAdjustReq);
+        assertThat(liveMaster.getStockName()).isEqualTo("实时最新名称");
+        assertThat(liveMaster.getIndustryName()).isEqualTo("实时新行业");
+        assertThat(liveMaster.getPreviousClosePrice()).isEqualByComparingTo("99.8800");
+        assertThat(liveMaster.getLatestRating()).isEqualTo("sell");
+        assertThat(liveMaster.getPreviousRating()).isEqualTo("buy");
+
+        // 批量调库不新增快照，无快照日志查询自动回退主档
+        BatchStockAdjustDto batchSubmitted = batches.addAdjustLog(batchRequest("600002.SH"));
+        assertThat(batchSubmitted.getSubmitCount()).isEqualTo(1);
+        assertThat(count("ip_adjust_stock_snapshot")).isEqualTo(1);
+        Long batchLogId = batchGroup("600002.SH").getAdjustLogIds().get(0);
+        StockPoolAdjustReq batchDetailReq = new StockPoolAdjustReq();
+        batchDetailReq.setStockCode("600002.SH");
+        batchDetailReq.setAdjustLogId(batchLogId);
+        assertThat(apply.queryStockDetail(batchDetailReq).getStockName()).isEqualTo("股票600002.SH");
     }
 
     /** 设置发布的一般/快速流程和对应节点、连线、用户。 */

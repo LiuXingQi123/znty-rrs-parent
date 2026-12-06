@@ -171,6 +171,9 @@ public class TempFundCodeServiceTest {
     public void shouldUseFormalMasterAndOnlyReplacePendingReferences() {
         FundAdjustLogBo pending = new FundAdjustLogBo();
         pending.setId(10L);
+        pending.setAdjustBatchNo("FUND-PENDING-001");
+        pending.setAdjustMode("调入");
+        pending.setTargetPoolId(5L);
         when(mapper.queryPendingAdjustLogList("TMP001")).thenReturn(Collections.singletonList(pending));
         when(mapper.editPendingFundReference(any(TempFundCodeBo.class), anyList())).thenReturn(1);
         // 使用正式基金代码发起转正，验证保存的信息来自主档
@@ -183,10 +186,10 @@ public class TempFundCodeServiceTest {
         assertThat(capture.getValue().getSecurityType()).isEqualTo("etf_fund");
         verify(fundMapper, never()).addAdjustLog(any(FundAdjustLogBo.class));
         verify(mapper).editTempFundInfoToDisabled(eq("TMP001"), any(Date.class));
-        verify(mapper).addTempFundCodeUpdateLog(any(TempFundCodeUpdateLogBo.class));
+        verify(mapper, times(2)).addTempFundCodeUpdateLog(any(TempFundCodeUpdateLogBo.class));
     }
 
-    /** 已在池正式调入继承参数和原因意见，附件指向新入池日志 */
+    /** 已在池正式调入继承参数和原因意见并统一系统转换日志口径，附件指向新入池日志 */
     @Test
     public void shouldKeepPoolParametersAndCopyOriginalAttachments() {
         // 1. 准备完整在池引用
@@ -196,15 +199,21 @@ public class TempFundCodeServiceTest {
         service.editTempFundCodeToUpdated(operation("FORMAL001"));
         ArgumentCaptor<FundAdjustLogBo> capture = ArgumentCaptor.forClass(FundAdjustLogBo.class);
         verify(fundMapper, times(2)).addAdjustLog(capture.capture());
+        FundAdjustLogBo out = capture.getAllValues().get(0);
         FundAdjustLogBo in = capture.getAllValues().get(1);
         assertThat(in.getFundCode()).isEqualTo("FORMAL001");
         assertThat(in.getFundScore()).isEqualByComparingTo("72.125");
         assertThat(in.getFundInvestmentType()).isEqualTo("stock");
         assertThat(in.getNeedRiskLeaderApproval()).isEqualTo(0);
-        assertThat(in.getAdjustReason()).isEqualTo("原原因");
+        assertThat(in.getAdjustReason()).isEqualTo("原原因（临时代码：TMP001；正式代码：FORMAL001）");
         assertThat(in.getAdjustAdvice()).isEqualTo("原意见");
         assertThat(in.getAuditStatus()).isEqualTo("20");
-        assertThat(in.getAdjustBatchNo()).startsWith("FUND");
+        assertThat(in.getAdjusterId()).isEqualTo("0");
+        assertThat(in.getAdjusterName()).isEqualTo("系统");
+        assertThat(in.getFlowId()).isNull();
+        assertThat(in.getFlowKey()).isNull();
+        assertThat(in.getFlowType()).isNull();
+        assertThat(in.getAdjustBatchNo()).startsWith("FUND").isEqualTo(out.getAdjustBatchNo());
         verify(attachments).copyFundAdjustAttachments(90L, 102L, "1");
     }
 
@@ -264,19 +273,21 @@ public class TempFundCodeServiceTest {
         verify(fundMapper, never()).addAdjustLog(any(FundAdjustLogBo.class));
     }
 
-    /** 有核心引用拒绝删除，无引用只软删登记且保留主档 */
+    /** 有核心引用拒绝删除，无引用时先记 DELETE 审计再物理删除登记和临时占位主档 */
     @Test
     public void shouldDeleteOnlyUnreferencedRegistrationAndKeepMaster() {
         when(mapper.queryCoreReferenceCount("TMP001")).thenReturn(1);
         // 1. 核心引用为任何未删除日志或池状态
         assertThatThrownBy(() -> service.deleteTempFundCode(operation(null))).hasMessageContaining("无法删除");
         when(mapper.queryCoreReferenceCount("TMP001")).thenReturn(0);
-        // 2. 无引用时仅软删除临时代码登记
+        when(mapper.deleteTempFundCodeById(1L)).thenReturn(1);
+        when(mapper.deleteTemporaryFundInfo("TMP001")).thenReturn(1);
+        // 2. 无引用时先写审计再物理删除登记及临时占位主档
         service.deleteTempFundCode(operation(null));
-        assertThat(record.getStatus()).isEqualTo("deleted");
-        assertThat(record.getIsDeleted()).isEqualTo(1);
-        verify(mapper, never()).editTempFundInfoToDisabled(anyString(), any(Date.class));
         verify(mapper).addTempFundCodeEvent(eq(1L), eq("1"), eq("DELETE"), any(Date.class));
+        verify(mapper).deleteTempFundCodeById(1L);
+        verify(mapper).deleteTemporaryFundInfo("TMP001");
+        verify(mapper, never()).editTempFundInfoToDisabled(anyString(), any(Date.class));
     }
 
     /** 条件写入失败时禁止继续改业务引用和占位主档 */

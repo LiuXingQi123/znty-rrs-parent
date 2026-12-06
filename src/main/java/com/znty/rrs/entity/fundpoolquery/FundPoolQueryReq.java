@@ -32,4 +32,10 @@ public class FundPoolQueryReq extends PageRequest {
 
     /** 调整人（模糊搜索） */
     private String adjusterName;
+
+    /** 仅查询我的自选基金 */
+    private Boolean myFunds;
+
+    /** 当前用户 ID（用于回填自选状态与筛选我的自选基金） */
+    private String currentUserId;
 }

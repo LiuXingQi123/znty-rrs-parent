@@ -1,5 +1,6 @@
 package com.znty.rrs.entity.fundpooladjust;
 
+import java.util.List;
 import lombok.Data;
 
 /**
@@ -38,4 +39,32 @@ public class FundPoolAdjustAuditReq {
 
     /** 当前处理人名称 */
     private String handlerName;
+
+    /** 驳回待修改阶段提交的附件变更明细 */
+    private List<AttachmentChange> attachmentChanges;
+
+    /**
+     * 单条基金调库记录在修改阶段的附件变更
+     */
+    @Data
+    public static class AttachmentChange {
+
+        /** 调库记录 ID */
+        private Long adjustLogId;
+
+        /** 待删除的附件 ID 列表 */
+        private List<Long> deleteAttachmentIds;
+
+        /** 新增手工基金报告文件下标列表 */
+        private List<Integer> reportFileIndexes;
+
+        /** 新增手工其他材料文件下标列表 */
+        private List<Integer> materialFileIndexes;
+
+        /** 新增引用的报告库附件 ID 列表 */
+        private List<Long> reportSourceAttachmentIds;
+
+        /** 新增引用的材料报告库附件 ID 列表 */
+        private List<Long> materialSourceAttachmentIds;
+    }
 }

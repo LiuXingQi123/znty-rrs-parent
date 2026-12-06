@@ -20,8 +20,8 @@ DROP TABLE IF EXISTS `my_security_pool`;
 -- ----------------------------------------------------------------------------
 CREATE TABLE `my_security_pool`
 (
-    `id`            BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键 ID',
-    `security_code` VARCHAR(32)  DEFAULT NULL COMMENT '证券代码',
+    `id`            BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键 ID',
+    `security_code` VARCHAR(100)  DEFAULT NULL COMMENT '证券代码（兼容债券/基金/股票等最长100位代码）',
     `security_type` VARCHAR(32)  DEFAULT NULL COMMENT '证券类型：股票/证券/基金/公司...',
     `market`        VARCHAR(32)  DEFAULT NULL COMMENT '证券市场：上交所/深交所/银行间/北交所...',
     `user_id`       VARCHAR(32)  DEFAULT NULL COMMENT '用户 ID',

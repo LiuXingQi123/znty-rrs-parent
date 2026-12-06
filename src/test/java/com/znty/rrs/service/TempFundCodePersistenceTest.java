@@ -16,6 +16,8 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.sql.Date;
+import java.text.SimpleDateFormat;
 import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -85,6 +87,8 @@ public class TempFundCodePersistenceTest {
         createSchema("sql/rrs_sys_attachment_schema.sql");
         jdbc.execute("CREATE TABLE dict_security_type (id BIGINT PRIMARY KEY,security_type VARCHAR(64)"
                 + ",security_type_name VARCHAR(100),category_type VARCHAR(32),sort_order INT,is_deleted INT)");
+        jdbc.execute("CREATE TABLE ip_pool_relation (id BIGINT AUTO_INCREMENT PRIMARY KEY,pool_id BIGINT"
+                + ",relation_type VARCHAR(32),relation_pool_id BIGINT,is_deleted INT DEFAULT 0)");
         jdbc.update("INSERT INTO dict_security_type VALUES (1,'etf_fund','ETF基金','fund',1,0)"
                 + ",(2,'open_fund','开放式基金','fund',2,0),(3,'mtn','中期票据','bond',3,0)");
         jdbc.update("INSERT INTO rrs_fundinfo(fund_code,fund_name,fund_short_name,security_type,market_code"
@@ -126,24 +130,38 @@ public class TempFundCodePersistenceTest {
         }
     }
 
-    /** 新增实际占位和审计，名称、类型和来源均来自明确输入。 */
+    /** 新增实际占位和审计，名称、类型、来源和预计发行日期均来自明确输入 */
     @Test
     public void shouldCreatePlaceholderAndAuditWithoutInventedMasterFields() {
-        // 使用生产服务新增四项信息
-        TempFundCodeDto row = addTemporary("TMP001");
+        // 使用生产服务新增含可选预计发行日期的临时代码
+        TempFundCodeReq req = new TempFundCodeReq();
+        req.setTempFundCode("TMP001");
+        req.setTempFundShortName("临时基金TMP001");
+        req.setTempMarketCode("OTC");
+        req.setTempSecurityType("open_fund");
+        req.setTempIssueDate(Date.valueOf("2026-12-31"));
+        req.setOperatorId("1");
+        TempFundCodeDto row = service.addTempFundCode(req);
         assertThat(row.getStatus()).isEqualTo("temporary");
         assertThat(row.getUpdateTime()).isNull();
-        assertThat(jdbc.queryForMap("SELECT fund_name,fund_short_name,security_status,source_system"
-                + ",market_code,security_type FROM rrs_fundinfo WHERE fund_code='TMP001'"))
+        assertThat(row.getTempIssueDate()).isNotNull();
+        assertThat(new SimpleDateFormat("yyyy-MM-dd").format(row.getTempIssueDate())).isEqualTo("2026-12-31");
+        assertThat(jdbc.queryForMap("SELECT fund_name,fund_short_name,security_status,security_source,source_system"
+                + ",market_code,security_type,CAST(establishment_date AS VARCHAR) AS establishment_date"
+                + " FROM rrs_fundinfo WHERE fund_code='TMP001'"))
                 .containsEntry("fund_name", "临时基金TMP001")
                 .containsEntry("fund_short_name", "临时基金TMP001")
                 .containsEntry("security_status", "L")
-                .containsEntry("source_system", "temporary")
+                .containsEntry("security_source", "temporary")
+                .containsEntry("source_system", "MANUAL")
                 .containsEntry("market_code", "OTC")
-                .containsEntry("security_type", "open_fund");
-        assertThat(jdbc.queryForMap("SELECT oprt_type,opter_id,temp_fund_code FROM rrs_temp_fund_code_evt"))
+                .containsEntry("security_type", "open_fund")
+                .containsEntry("establishment_date", "2026-12-31");
+        assertThat(jdbc.queryForMap("SELECT oprt_type,opter_id,temp_fund_code"
+                + ",CAST(temp_issue_date AS VARCHAR) AS temp_issue_date FROM rrs_temp_fund_code_evt"))
                 .containsEntry("oprt_type", "INSERT").containsEntry("opter_id", "1")
-                .containsEntry("temp_fund_code", "TMP001");
+                .containsEntry("temp_fund_code", "TMP001")
+                .containsEntry("temp_issue_date", "2026-12-31");
         assertThat(mapper.queryTemporaryCodeCountByFundCode("TMP001")).isEqualTo(1);
         assertThat(mapper.queryFundTypeList()).hasSize(2);
     }
@@ -159,7 +177,7 @@ public class TempFundCodePersistenceTest {
         service.editTempFundCodeToUpdated(operation(row.getId(), "FORMAL001"));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rrs_temp_fund_code", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rrs_temp_fund_code_evt", Integer.class)).isEqualTo(2);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rrs_temp_fund_code_update_log", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rrs_temp_fund_code_update_log", Integer.class)).isEqualTo(2);
 
         // 再次按生产脚本顺序删表并建表，验证三张管理表完整重建
         createSchema("sql/fund/rrs_temp_fund_code_schema.sql");
@@ -171,18 +189,19 @@ public class TempFundCodePersistenceTest {
         assertThat(jdbc.queryForObject("SELECT fund_code FROM ip_adjust_log_fund", String.class)).isEqualTo("FORMAL001");
     }
 
-    /** 真实分页包含删除状态，正式选项排除临时和终止主档并限制五十条。 */
+    /** 物理删除后登记不再出现在分页列表并保留审计记录，正式选项排除临时和终止主档并限制五十条 */
     @Test
     public void shouldFilterPageAndFormalCandidatesUsingProductionSql() {
-        // 准备删除登记和主档保留口径
+        // 准备删除登记
         TempFundCodeDto row = addTemporary("TMP001");
-        // 只删除登记，不删除主档
+        // 物理删除登记及临时占位主档，保留 DELETE 操作审计
         service.deleteTempFundCode(operation(row.getId(), null));
         TempFundCodeReq query = new TempFundCodeReq();
-        query.setStatusList(Arrays.asList("deleted"));
         query.setOprtSourceList(Arrays.asList("manual"));
         query.setPageSize(10);
-        assertThat(service.queryTempFundCodePage(query).getTotal()).isEqualTo(1);
+        assertThat(service.queryTempFundCodePage(query).getTotal()).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rrs_temp_fund_code_evt WHERE oprt_type='DELETE'",
+                Integer.class)).isEqualTo(1);
         assertThat(service.queryFormalFundOptionList(null)).extracting("fundCode").containsExactly("FORMAL001");
         jdbc.update("UPDATE rrs_fundinfo SET security_status='D' WHERE fund_code='FORMAL001'");
         assertThat(service.queryFormalFundOptionList(null)).isEmpty();
@@ -206,19 +225,33 @@ public class TempFundCodePersistenceTest {
         // 准备驳回待修改日志
         FundAdjustLogBo modify = log("TMP001", "11", 11L);
         // 保留审批通过历史
-        log("TMP001", "20", 12L);
+        FundAdjustLogBo approved = log("TMP001", "20", 12L);
         // 保留驳回历史
         log("TMP001", "21", 13L);
         // 保留撤回历史
         log("TMP001", "99", 14L);
         jdbc.update("INSERT INTO ip_adjust_step_fund(adjust_log_id,adjust_batch_no,node_code,step_status)"
                 + " VALUES (?,?, 'O32', 'pending')", first.getId(), first.getAdjustBatchNo());
-        // 从服务入口转正，既有在途和后续审批继续使用原日志 ID
+        jdbc.update("INSERT INTO ip_adjust_fund_snapshot(adjust_log_id,fund_code,fund_name"
+                + ",fund_short_name,market_code,security_type,is_deleted)"
+                + " VALUES (?,'TMP001','临时基金TMP001','临时基金TMP001','OTC','open_fund',0)"
+                + ",(?,'TMP001','临时基金TMP001','临时基金TMP001','OTC','open_fund',0)",
+                first.getId(), approved.getId());
+        // 从服务入口转正，既有在途和后续审批继续使用原日志 ID，且在途快照同步更新为正式代码
         service.editTempFundCodeToUpdated(operation(row.getId(), "FORMAL001"));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ip_adjust_log_fund WHERE fund_code='FORMAL001'", Integer.class))
                 .isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ip_adjust_log_fund WHERE fund_code='TMP001'", Integer.class))
                 .isEqualTo(3);
+        assertThat(jdbc.queryForMap("SELECT fund_code,fund_name,fund_short_name,market_code,security_type"
+                + " FROM ip_adjust_fund_snapshot WHERE adjust_log_id=?", first.getId()))
+                .containsEntry("fund_code", "FORMAL001")
+                .containsEntry("fund_name", "正式基金全称")
+                .containsEntry("fund_short_name", "正式基金")
+                .containsEntry("market_code", "SSE")
+                .containsEntry("security_type", "etf_fund");
+        assertThat(jdbc.queryForObject("SELECT fund_code FROM ip_adjust_fund_snapshot WHERE adjust_log_id=?",
+                String.class, approved.getId())).isEqualTo("TMP001");
         assertThat(jdbc.queryForMap("SELECT fund_name,fund_short_name,security_type,fund_score"
                 + ",fund_investment_type,need_risk_leader_approval,adjust_batch_no FROM ip_adjust_log_fund WHERE id=?",
                 first.getId())).containsEntry("fund_name", "正式基金全称")
@@ -228,7 +261,7 @@ public class TempFundCodePersistenceTest {
                 .containsEntry("need_risk_leader_approval", 1)
                 .containsEntry("adjust_batch_no", first.getAdjustBatchNo());
         assertThat(jdbc.queryForObject("SELECT adjust_log_id FROM ip_adjust_step_fund", Long.class)).isEqualTo(first.getId());
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rrs_temp_fund_code_update_log", Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rrs_temp_fund_code_update_log", Integer.class)).isEqualTo(3);
         assertThat(jdbc.queryForObject("SELECT audit_status FROM ip_adjust_log_fund WHERE id=?", String.class, modify.getId()))
                 .isEqualTo("11");
         assertThat(mapper.queryTempFundCodeDetail(row.getId()).getFundCode()).isEqualTo("FORMAL001");
@@ -255,7 +288,8 @@ public class TempFundCodePersistenceTest {
                 .containsEntry("fund_score", new BigDecimal("61.2500"))
                 .containsEntry("fund_investment_type", "bond_hybrid")
                 .containsEntry("need_risk_leader_approval", 1)
-                .containsEntry("adjust_reason", "原调整原因").containsEntry("adjust_advice", "原调整意见");
+                .containsEntry("adjust_reason", "原调整原因（临时代码：TMP001；正式代码：FORMAL001）")
+                .containsEntry("adjust_advice", "原调整意见");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ip_adjust_log_fund", Integer.class)).isEqualTo(3);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ip_adjust_log_fund WHERE audit_status='20' AND audit_time IS NOT NULL",
                 Integer.class)).isEqualTo(3);
@@ -267,33 +301,21 @@ public class TempFundCodePersistenceTest {
                 .containsEntry("original_file_name", "基金报告.pdf");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM sys_attachment", Integer.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ip_adjust_step_fund", Integer.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rrs_temp_fund_code_update_log", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rrs_temp_fund_code_update_log", Integer.class)).isEqualTo(3);
     }
 
-    /** 正式已在同池时只调出临时成员，保留正式已有参数及状态。 */
+    /** 正式基金已有调库操作记录时拒绝用于临时代码转正（对齐债券） */
     @Test
     public void shouldKeepExistingFormalPoolStateAndStillConvertConflictingPending() {
         // 准备临时登记及正式已有成员
         TempFundCodeDto row = addTemporary("TMP001");
-        // 准备正式基金既有池状态
-        FundAdjustLogBo formal = activePool("FORMAL001", 10L);
-        jdbc.update("UPDATE ip_pool_status_fund SET fund_score=80,need_risk_leader_approval=0 WHERE adjust_log_id=?", formal.getId());
-        // 准备同池临时成员
+        // 准备正式基金既有池状态与历史记录
+        activePool("FORMAL001", 10L);
         activePool("TMP001", 10L);
-        // 正式码同池的在途申请不提前阻止转正
-        log("FORMAL001", "00", 10L);
-        // 另一个来源的临时代码在途申请
-        log("TMP001", "00", 10L);
-        // 同池正式基金已有在途申请仍允许转正，冲突由后续审批校验
-        service.editTempFundCodeToUpdated(operation(row.getId(), "FORMAL001"));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ip_adjust_log_fund WHERE audit_status='00'"
-                + " AND fund_code='FORMAL001'", Integer.class)).isEqualTo(2);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ip_adjust_log_fund WHERE fund_code='FORMAL001' AND audit_status='20'",
-                Integer.class)).isEqualTo(1);
-        assertThat(jdbc.queryForMap("SELECT fund_score,need_risk_leader_approval,adjust_log_id"
-                + " FROM ip_pool_status_fund WHERE is_deleted=0"))
-                .containsEntry("fund_score", new BigDecimal("80.0000"))
-                .containsEntry("need_risk_leader_approval", 0).containsEntry("adjust_log_id", formal.getId());
+        // 正式基金已有调库操作记录时必须拒绝转正
+        assertThatThrownBy(() -> service.editTempFundCodeToUpdated(operation(row.getId(), "FORMAL001")))
+                .isInstanceOf(BizException.class).hasMessageContaining("正式基金已有调库操作记录，不能用于临时代码转正");
+        assertThat(mapper.queryTempFundCodeDetail(row.getId()).getStatus()).isEqualTo("temporary");
     }
 
     /** 已在池和在途仍允许取消，登记和主档变更不推进原业务。 */
@@ -317,7 +339,7 @@ public class TempFundCodePersistenceTest {
         assertThat(mapper.queryTemporaryCodeCountByFundCode("TMP001")).isZero();
     }
 
-    /** 终态日志也阻止删除；无引用时删除登记保留占位主档并禁止代码复用。 */
+    /** 终态日志也阻止删除；无引用时物理删除登记与占位主档并释放代码可重新登记 */
     @Test
     public void shouldGuardDeletionAndKeepPlaceholderAfterSuccessfulDeletion() {
         // 准备有终态引用的临时代码
@@ -329,14 +351,17 @@ public class TempFundCodePersistenceTest {
                 .isInstanceOf(BizException.class).hasMessageContaining("被调库业务使用");
         // 准备无引用的临时代码
         TempFundCodeDto free = addTemporary("FREE");
-        // 仅软删除登记
+        // 物理删除登记与占位主档，保留 DELETE 审计事件
         service.deleteTempFundCode(operation(free.getId(), null));
-        assertThat(jdbc.queryForMap("SELECT status,is_deleted FROM rrs_temp_fund_code WHERE id=?", free.getId()))
-                .containsEntry("status", "deleted").containsEntry("is_deleted", 1);
-        assertThat(jdbc.queryForMap("SELECT security_status,is_deleted FROM rrs_fundinfo WHERE fund_code='FREE'"))
-                .containsEntry("security_status", "L").containsEntry("is_deleted", 0);
-        // 主档仍占用代码，新登记不可覆盖
-        assertThatThrownBy(() -> addTemporary("FREE")).isInstanceOf(BizException.class).hasMessageContaining("已存在于基金主档");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rrs_temp_fund_code WHERE id=?",
+                Integer.class, free.getId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rrs_fundinfo WHERE fund_code='FREE'",
+                Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rrs_temp_fund_code_evt WHERE temp_fund_code='FREE' AND oprt_type='DELETE'",
+                Integer.class)).isEqualTo(1);
+        // 代码已释放，允许重新登记同名临时代码
+        TempFundCodeDto readded = addTemporary("FREE");
+        assertThat(readded.getTempFundCode()).isEqualTo("FREE");
     }
 
     /** 转换中附件错误回滚已写日志、池状态、登记、替换日志和审计。 */
@@ -360,7 +385,7 @@ public class TempFundCodePersistenceTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rrs_temp_fund_code_evt", Integer.class)).isEqualTo(1);
     }
 
-    /** 两个临时基金并发转入同一正式基金和同一池时，当前读只保留一个正式成员。 */
+    /** 两个临时基金并发转入同一正式基金时，通过主档锁串行化，仅允许一条成功转正 */
     @Test
     public void shouldSerializeConcurrentConversionsToSameFormalFund() throws Exception {
         // 准备两个临时代码
@@ -374,22 +399,30 @@ public class TempFundCodePersistenceTest {
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch start = new CountDownLatch(1);
         try {
-            Future<TempFundCodeDto> one = executor.submit(() -> {
+            Future<Boolean> one = executor.submit(() -> {
                 start.await();
-                // 共用正式主档锁，原在池状态按当前读处理
-                return service.editTempFundCodeToUpdated(operation(first.getId(), "FORMAL001"));
+                try {
+                    service.editTempFundCodeToUpdated(operation(first.getId(), "FORMAL001"));
+                    return true;
+                } catch (BizException ex) {
+                    return false;
+                }
             });
-            Future<TempFundCodeDto> two = executor.submit(() -> {
+            Future<Boolean> two = executor.submit(() -> {
                 start.await();
-                // 第二个事务等待主档锁后检查同池正式记录
-                return service.editTempFundCodeToUpdated(operation(second.getId(), "FORMAL001"));
+                try {
+                    service.editTempFundCodeToUpdated(operation(second.getId(), "FORMAL001"));
+                    return true;
+                } catch (BizException ex) {
+                    return false;
+                }
             });
             start.countDown();
-            assertThat(one.get(15, TimeUnit.SECONDS).getStatus()).isEqualTo("updated");
-            assertThat(two.get(15, TimeUnit.SECONDS).getStatus()).isEqualTo("updated");
+            assertThat(Arrays.asList(one.get(15, TimeUnit.SECONDS), two.get(15, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(true, false);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ip_pool_status_fund WHERE fund_code='FORMAL001' AND is_deleted=0",
                     Integer.class)).isEqualTo(1);
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ip_adjust_log_fund", Integer.class)).isEqualTo(5);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ip_adjust_log_fund", Integer.class)).isEqualTo(4);
         } finally {
             start.countDown();
             executor.shutdownNow();

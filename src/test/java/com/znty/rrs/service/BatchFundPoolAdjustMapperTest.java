@@ -139,12 +139,11 @@ public class BatchFundPoolAdjustMapperTest {
         assertThat(mapper.queryFundPage(req)).isEmpty();
     }
 
-    /** 叶子池列表不含停用池或债券池，当前数量按基金独立成员去重。 */
+    /** 叶子池列表不含停用池或债券池，当前数量交由服务层按批次汇总回填 */
     @Test
     public void poolPageShouldReturnEnabledFundLeavesAndDistinctFundCount() {
         BatchFundPoolAdjustReq req = new BatchFundPoolAdjustReq();
         assertThat(mapper.queryPoolPage(req)).extracting(BatchFundPoolDto::getId).containsExactly(10L, 40L);
-        assertThat(mapper.queryPoolPage(req)).extracting(BatchFundPoolDto::getCurrentCount).containsExactly(1, 0);
         req.setPoolIds(Collections.singletonList(40L));
         assertThat(mapper.queryPoolPage(req)).extracting(BatchFundPoolDto::getId).containsExactly(40L);
         assertThat(mapper.queryEnabledFundLeafPoolCount(10L)).isEqualTo(1);

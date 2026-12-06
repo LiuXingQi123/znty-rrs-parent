@@ -8,8 +8,12 @@ import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 import com.znty.rrs.common.PageResult;
 import com.znty.rrs.common.enums.AdjustMode;
+import com.znty.rrs.common.enums.HandlerType;
+import com.znty.rrs.common.enums.PermissionType;
+import com.znty.rrs.common.util.AdminUserIdUtil;
 import com.znty.rrs.common.util.AssetExcelAdjustRules;
 import com.znty.rrs.common.util.ExcelImportHelper;
+import com.znty.rrs.entity.bo.PoolPermissionBo;
 import com.znty.rrs.entity.excelimport.AssetExcelCheckData;
 import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMatch;
 import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMember;
@@ -60,6 +64,7 @@ import org.springframework.web.multipart.MultipartFile;
  */
 @Service
 public class StockPoolExcelImportService {
+
     /** 股票导入业务类型 */
     private static final String BIZ_TYPE = "stock_pool_excel";
 
@@ -338,7 +343,8 @@ public class StockPoolExcelImportService {
                 matchedPools.computeIfAbsent(names, key -> new ArrayList<>()).add(match);
             }
         }
-        Map<Long, Boolean> excelPermissions = new HashMap<>();
+        // 预加载当前用户的 Excel 导入池权限集合
+        Set<Long> excelAllowedPools = queryExcelImportablePoolIds(userId);
         // 6. 逐行校验已匹配的数据，按需补充清空出库项和跨组冲突
         List<StockPoolExcelImportCheckItemDto> checks = new ArrayList<>();
         Map<Long, Set<String>> reserveCodes = new LinkedHashMap<>();
@@ -350,12 +356,12 @@ public class StockPoolExcelImportService {
         for (SysImpTmpDetlBo row : rows) {
             // 池代码先解析，失败行也纳入清空保留集合
             checks.addAll(checkRow(row, batch, userId, allowRelations, reserveCodes, poolNames,
-                    matchedPools, masters, excel, excelPermissions, duplicateRows.get(row.getRowNo())));
+                    matchedPools, masters, excel, excelAllowedPools, duplicateRows.get(row.getRowNo())));
         }
         if ("in".equals(batch.getFld001()) && options.path("clearTarget").asBoolean()) {
             // 按目标池差集生成清空出库来源组
             List<StockPoolExcelImportCheckItemDto> clears = checkClearItems(reserveCodes, userId, allowRelations,
-                    masters, excel, excelPermissions);
+                    masters, excel, excelAllowedPools);
             clears.addAll(checks);
             checks = clears;
         }
@@ -391,14 +397,14 @@ public class StockPoolExcelImportService {
                 row.setChkDscr(primary == null ? "校验无主项" : String.join("；", primary.getFailReasons()));
             }
             row.setUpdtTime(new Date());
-            if (!req.isPagedCheckResults()) {
+            if (!req.isPagedCheckResults() && excelImportCheckSnapshotService == null) {
                 stockPoolExcelImportMapper.editItemCheckResult(row);
             }
             if (ok) {
                 pass++;
             }
         }
-        if (req.isPagedCheckResults()) {
+        if (req.isPagedCheckResults() || excelImportCheckSnapshotService != null) {
             // 批量保存校验后的原始行状态
             excelImportCheckSnapshotService.saveSourceChecks(batch.getImpId(), rows, false);
         }
@@ -466,6 +472,7 @@ public class StockPoolExcelImportService {
         if (summary != null || req.getCheckVersion() != null) {
             excelImportCheckSnapshotService.requireVersion(summary, req.getCheckVersion());
         }
+        // 加载本批次已持久化的校验结果列表，兼容旧快照与分页快照两种格式
         List<StockPoolExcelImportCheckItemDto> checks = summary == null ? readChecks(batch.getResultJson())
                 : excelImportCheckSnapshotService.queryStockSnapshot(batch, summary);
         // 根据客户端选择核对服务器候选，忽略其业务字段
@@ -506,6 +513,7 @@ public class StockPoolExcelImportService {
                 ? stockPoolExcelImportMapper.queryBatchItemList(batch.getImpId()).stream()
                         .collect(Collectors.toMap(SysImpTmpDetlBo::getId, row -> row))
                 : excelImportCheckSnapshotService.queryAssetSourceItems(batch.getImpId(), sourceIds);
+        // 按勾选结果与持久化来源行构建股票提交请求列表
         List<StockPoolAdjustSubmitReq> requests = buildSubmitRequests(checks, flowSources, sources, batch, req);
         if (requests.isEmpty()) {
             throw new BizException("没有可提交的校验结果");
@@ -532,7 +540,7 @@ public class StockPoolExcelImportService {
                 sourceRefs.put(sourceId, results.get(index).getAdjustLogIds().get(0));
             }
         }
-        if (summary != null) {
+        if (summary != null || excelImportCheckSnapshotService != null) {
             // 优先按实际提交的来源主键批量回写状态和日志引用
             excelImportCheckSnapshotService.saveAssetSubmittedSources(batch.getImpId(), sourceRefs);
         } else {
@@ -623,14 +631,14 @@ public class StockPoolExcelImportService {
      * @param matchedPools 按原始父子池名称保留的匹配结果
      * @param masters 本轮按代码读取的股票主档
      * @param excel 本轮共用的池配置和审批状态
-     * @param excelPermissions 本轮已复核通过的目标池导入权限
+     * @param excelAllowedPools 本轮已预加载的目标池 Excel 导入权限集合
      * @param duplicateOf 重复行对应的首行，非重复时为空
      * @return 股票池 Excel 导入校验明细
      */
     private List<StockPoolExcelImportCheckItemDto> checkRow(SysImpTmpDetlBo row, SysImpTmpBo batch,
             String userId, boolean allowRelations, Map<Long, Set<String>> reserveCodes,
             Map<Long, String> poolNames, Map<List<String>, List<PoolMatch>> matchedPools,
-            Map<String, StockInfoDto> masters, AssetExcelCheckData excel, Map<Long, Boolean> excelPermissions,
+            Map<String, StockInfoDto> masters, AssetExcelCheckData excel, Set<Long> excelAllowedPools,
             Integer duplicateOf) {
         List<String> failures = new ArrayList<>();
         if (duplicateOf != null) {
@@ -687,8 +695,8 @@ public class StockPoolExcelImportService {
         if (!failures.isEmpty()) {
             return new ArrayList<>(Collections.singletonList(primary));
         }
-        // 所有通过基础解析的行均走股票权限、报告及准入校验
-        return checkSourceGroup(primary, userId, allowRelations, masters, excel, excelPermissions);
+        // 所有通过基础解析的行均走股票权限及准入校验
+        return checkSourceGroup(primary, userId, allowRelations, masters, excel, excelAllowedPools);
     }
 
     /**
@@ -704,12 +712,12 @@ public class StockPoolExcelImportService {
      * @param allowRelations 是否保留清空项产生的联动和互斥项
      * @param masters 本轮按代码读取的股票主档
      * @param excel 本轮共用的池配置和审批状态
-     * @param excelPermissions 本轮已复核通过的目标池导入权限
+     * @param excelAllowedPools 当前用户具有 Excel 导入权限的投资池集合
      * @return 股票池 Excel 导入校验明细
      */
     private List<StockPoolExcelImportCheckItemDto> checkClearItems(Map<Long, Set<String>> reserveCodes,
             String userId, boolean allowRelations, Map<String, StockInfoDto> masters, AssetExcelCheckData excel,
-            Map<Long, Boolean> excelPermissions) {
+            Set<Long> excelAllowedPools) {
         List<StockPoolExcelImportCheckItemDto> checks = new ArrayList<>();
         if (reserveCodes.isEmpty()) {
             return checks;
@@ -741,31 +749,31 @@ public class StockPoolExcelImportService {
             source.setAdjustType("Excel清空");
             source.setAdjustGroupKey("clear:" + member.getObjectCode() + ":" + member.getPoolId());
             source.setAdjustmentNote("首先清空目标池");
-            // 清空主项先按 manual 校验一般调出报告要求，再映射 clear 标签
-            checks.addAll(checkSourceGroup(source, userId, allowRelations, masters, excel, excelPermissions));
+            // 清空主项先按 manual 校验一般调出规则，再映射 clear 标签
+            checks.addAll(checkSourceGroup(source, userId, allowRelations, masters, excel, excelAllowedPools));
         }
         return checks;
     }
 
     /**
-     * 复用股票准入、调整权限和无附件报告限制，并映射来源组
+     * 复用股票准入和导入权限校验，并映射来源组
      *
      * 执行顺序：
      * 1. 转换导入方向并用整批已读取的数据执行股票调库校验
-     * 2. 根据联动与互斥开关保留对应结果，补充实际目标池的导入权限和默认流程
+     * 2. 根据联动与互斥开关保留对应结果，仅对手工或清空目标池核对 Excel 导入权限并设置默认流程
      * 3. 来源校验抛出业务错误时，保留该来源的失败说明
      *
      * @param source 手工或清空主项，携带来源标识
-     * @param userId 用于导入和调整权限复核的操作人 ID
+     * @param userId 用于导入权限复核的操作人 ID
      * @param allowRelations 是否保留该来源组的联动和互斥项
      * @param masters 本轮按代码读取的股票主档
      * @param excel 本轮共用的池配置和审批状态
-     * @param excelPermissions 本轮已复核通过的目标池导入权限
+     * @param excelAllowedPools 当前用户具有 Excel 导入权限的投资池集合
      * @return 股票池 Excel 导入校验明细
      */
     private List<StockPoolExcelImportCheckItemDto> checkSourceGroup(StockPoolExcelImportCheckItemDto source,
             String userId, boolean allowRelations, Map<String, StockInfoDto> masters,
-            AssetExcelCheckData excel, Map<Long, Boolean> excelPermissions) {
+            AssetExcelCheckData excel, Set<Long> excelAllowedPools) {
         StockAdjustCheckReq req = new StockAdjustCheckReq();
         req.setStockCode(source.getStockCode());
         StockAdjustCheckReq.CheckItem manual = new StockAdjustCheckReq.CheckItem();
@@ -806,16 +814,13 @@ public class StockPoolExcelImportService {
                 dto.setAdjustmentNote(source.getAdjustmentNote() == null
                         ? dto.getAdjustType() + ("in".equals(dto.getAdjustDirection()) ? "调入" : "调出")
                         : source.getAdjustmentNote());
-                try {
-                    // 每个实际目标池均须具有 Excel 导入权限
-                    if (!excelPermissions.containsKey(item.getTargetPoolId())) {
-                        // 首次遇到这个目标池时核对操作人的导入权限
-                        validateExcelPermission(userId, item.getTargetPoolId());
-                        excelPermissions.put(item.getTargetPoolId(), true);
-                    }
-                } catch (BizException ex) {
+                // 对齐债券 Excel 导入：仅手工或清空目标池核对 Excel 导入权限，联动和互斥目标池不阻断
+                if ("manual".equals(item.getItemTag()) && !hasExcelPermission(userId, item.getTargetPoolId(), excelAllowedPools)) {
                     dto.setCanAdjust(false);
-                    dto.getFailReasons().add(ex.getMessage());
+                    String permMsg = "当前用户无权对投资池[" + item.getTargetPoolId() + "]进行 Excel 导入";
+                    if (dto.getFailReasons().stream().noneMatch(msg -> msg.contains("Excel 导入"))) {
+                        dto.getFailReasons().add(permMsg);
+                    }
                 }
                 if (dto.isCanAdjust()) {
                     for (StockAdjustCheckDto.FlowOption option : item.getFlowOptions()) {
@@ -1001,7 +1006,6 @@ public class StockPoolExcelImportService {
                 .map(SysImpTmpDetlBo::getFld001).collect(Collectors.toList());
         Map<String, StockInfoDto> masters = AssetExcelCheckData.queryMasters(sourceCodes,
                 stockPoolAdjustMapper::queryExcelMasterList, StockInfoDto::getStockCode);
-        Set<Long> permittedPools = new HashSet<>();
         // 2. 按来源分组，保持清空组和导入组在快照中的顺序
         Map<String, List<StockPoolExcelImportCheckItemDto>> groups = new LinkedHashMap<>();
         for (StockPoolExcelImportCheckItemDto item : checks) {
@@ -1009,8 +1013,10 @@ public class StockPoolExcelImportService {
                 groups.computeIfAbsent(item.getAdjustGroupKey(), key -> new ArrayList<>()).add(item);
             }
         }
-        // 提交身份用于再次复核导入权限
+        // 提交身份用于一次性预加载 Excel 导入权限集合
         String userId = currentUserId(req, batch);
+        // 预加载当前用户的 Excel 导入池权限集合
+        Set<Long> excelAllowedPools = queryExcelImportablePoolIds(userId);
         List<StockPoolAdjustSubmitReq> requests = new ArrayList<>();
         // 3. 核对来源身份，并确定本组使用的审批流程
         for (List<StockPoolExcelImportCheckItemDto> group : groups.values()) {
@@ -1020,6 +1026,10 @@ public class StockPoolExcelImportService {
                     ? flowSources.get(group.get(0).getAdjustGroupKey()) : selectedPrimary;
             if (primary == null || primary.getSelectedFlowId() == null) {
                 throw new BizException("来源主项缺少可用流程，请重新校验");
+            }
+            // 复核来源主项目标池的 Excel 导入权限
+            if (!hasExcelPermission(userId, primary.getTargetPoolId(), excelAllowedPools)) {
+                throw new BizException("当前用户无权对投资池[" + primary.getTargetPoolId() + "]进行 Excel 导入");
             }
             StockPoolAdjustSubmitReq submit = new StockPoolAdjustSubmitReq();
             if (selectedPrimary == null) {
@@ -1052,9 +1062,10 @@ public class StockPoolExcelImportService {
             submit.setAdjustAdvice(req.getAdjustAdvice() == null ? batch.getFld012() : req.getAdjustAdvice());
             List<StockPoolAdjustSubmitReq.AdjustItem> items = new ArrayList<>();
             for (StockPoolExcelImportCheckItemDto checked : group) {
-                if (permittedPools.add(checked.getTargetPoolId())) {
-                    // 4. 每个实际目标池只需复核一次导入权限
-                    validateExcelPermission(userId, checked.getTargetPoolId());
+                // 主项与清空项需逐项复核目标池 Excel 导入权限
+                if (("manual".equals(checked.getItemTag()) || "clear".equals(checked.getItemTag()))
+                        && !hasExcelPermission(userId, checked.getTargetPoolId(), excelAllowedPools)) {
+                    throw new BizException("当前用户无权对投资池[" + checked.getTargetPoolId() + "]进行 Excel 导入");
                 }
                 StockPoolAdjustSubmitReq.AdjustItem item = new StockPoolAdjustSubmitReq.AdjustItem();
                 item.setTargetPoolId(checked.getTargetPoolId());
@@ -1077,17 +1088,50 @@ public class StockPoolExcelImportService {
     }
 
     /**
-     * 校验当前用户目标池 Excel 权限，沿用证券管理员 ID=1 口径
+     * 一次性查询当前用户具有 Excel 导入权限的投资池集合
      *
      * 执行顺序：
-     * 1. 校验和提交共用股票服务的 Excel 权限口径
+     * 1. 管理员直接返回空集合并由判断方法放行
+     * 2. 解析当前用户 ID，查询用户角色和 Excel 导入权限配置并归集池 ID
      *
      * @param userId 当前操作人 ID
-     * @param poolId 需要 Excel 导入权限的实际目标池 ID
+     * @return 具有 Excel 导入权限的投资池 ID 集合
      */
-    private void validateExcelPermission(String userId, Long poolId) {
-        // 校验和提交共用股票服务的 Excel 权限口径
-        stockPoolAdjustService.validateExcelImportPermission(userId, poolId);
+    private Set<Long> queryExcelImportablePoolIds(String userId) {
+        if (AdminUserIdUtil.isAdminUser(userId)) {
+            return Collections.emptySet();
+        }
+        Long id;
+        try {
+            id = Long.valueOf(userId);
+        } catch (NumberFormatException ex) {
+            throw new BizException("当前用户 ID 不合法");
+        }
+        Set<Long> roles = new HashSet<>(investmentPoolMapper.queryUserRoleIdList(id));
+        Set<Long> allowed = new HashSet<>();
+        for (PoolPermissionBo permission : investmentPoolMapper.queryPermissionListByType(PermissionType.EXCEL_IMPORTABLE.getCode())) {
+            if (permission.getPoolId() != null && permission.getHandlerId() != null
+                    && ((HandlerType.USER.getCode().equals(permission.getHandlerType()) && id.equals(permission.getHandlerId()))
+                    || (HandlerType.ROLE.getCode().equals(permission.getHandlerType()) && roles.contains(permission.getHandlerId())))) {
+                allowed.add(permission.getPoolId());
+            }
+        }
+        return allowed;
+    }
+
+    /**
+     * 判断当前用户是否具备指定目标池的 Excel 导入权限
+     *
+     * 执行顺序：
+     * 1. 管理员直接放行，非管理员检查预加载的导入权限集合
+     *
+     * @param userId 当前操作人 ID
+     * @param poolId 目标投资池 ID
+     * @param excelAllowedPools 预加载的导入权限池集合
+     * @return true=具备目标池 Excel 导入权限，false=不具备目标池 Excel 导入权限
+     */
+    private boolean hasExcelPermission(String userId, Long poolId, Set<Long> excelAllowedPools) {
+        return AdminUserIdUtil.isAdminUser(userId) || (poolId != null && excelAllowedPools.contains(poolId));
     }
 
     /**
@@ -1230,6 +1274,7 @@ public class StockPoolExcelImportService {
         // 2. 分页格式回填版本和统计，旧格式回填完整校验结果
         SnapshotSummary summary = ExcelImportCheckSnapshotService.readSummary(objectMapper, batch);
         if (summary == null) {
+            // 解析旧格式批次 JSON 中保存的校验结果明细
             List<StockPoolExcelImportCheckItemDto> checks = readChecks(batch.getResultJson());
             dto.setCheckItems(checks);
             int passed = (int) checks.stream().filter(StockPoolExcelImportCheckItemDto::isCanAdjust).count();

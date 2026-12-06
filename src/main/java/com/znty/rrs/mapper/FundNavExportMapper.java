@@ -7,10 +7,11 @@ import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 
 /**
- * 基金净值导出数据访问层
+ * 基金净值导出数据访问接口
  */
 @Mapper
 public interface FundNavExportMapper {
+
     /**
      * 分页查询未删除的基金基础信息
      *
@@ -33,5 +34,5 @@ public interface FundNavExportMapper {
      * @param req 基金代码和净值日期范围
      * @return 基金单位净值记录列表
      */
-    List<FundNavRecordDto> queryFundNavRecords(FundNavExportReq req);
+    List<FundNavRecordDto> queryFundNavRecordList(FundNavExportReq req);
 }

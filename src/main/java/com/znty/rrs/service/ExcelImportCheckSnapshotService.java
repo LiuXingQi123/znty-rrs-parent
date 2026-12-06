@@ -532,6 +532,9 @@ public class ExcelImportCheckSnapshotService {
                             && option.path("flowKey").equals(primary.path("selectedFlowKey"))
                             && option.path("flowType").equals(primary.path("selectedFlowType"))) {
                         row.put("sourceDefaultFlowName", option.path("flowName").asText());
+                        if (option.hasNonNull("flowId")) {
+                            row.put("sourceDefaultFlowId", option.path("flowId").asLong());
+                        }
                         break;
                     }
                 }

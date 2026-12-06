@@ -432,7 +432,7 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         verify(mapper, never()).addAdjustLog(any());
     }
 
-    /** any 与 internal 报告限制均在 Excel 主项校验阶段明确阻断。 */
+    /** 对齐债券口径：Excel 导入不因目标池报告限制（any/internal）阻断校验 */
     @Test
     public void excelCheckShouldRejectAnyAndInternalReports() {
         firstPool.setBatchInFlowId(100L);
@@ -443,14 +443,13 @@ public class FundPoolAdjustExcelSubmitServiceTest {
 
             FundAdjustCheckDto.CheckResultItem item = service.checkExcelImportAdjust(req, "1").getItems().get(0);
 
-            assertThat(item.isCanAdjust()).isFalse();
-            assertThat(item.getFailReasons()).anyMatch(reason -> reason.contains("要求提交基金报告")
-                    && reason.contains("Excel 导入暂不支持报告附件") && reason.contains("单笔调库"));
-            assertThat(item.getFlowOptions().get(0).isSelectable()).isFalse();
+            assertThat(item.isCanAdjust()).isTrue();
+            assertThat(item.getFailReasons()).isEmpty();
+            assertThat(item.getFlowOptions().get(0).isSelectable()).isTrue();
         }
     }
 
-    /** 调出报告限制与调入保持一致，清空主项也不能绕过报告要求。 */
+    /** 对齐债券口径：Excel 调出与清空主项也不因目标池报告限制阻断校验 */
     @Test
     public void excelCheckShouldApplyOutboundReportRestriction() {
         firstPool.setOutReportRestriction("internal");
@@ -460,11 +459,11 @@ public class FundPoolAdjustExcelSubmitServiceTest {
 
         FundAdjustCheckDto.CheckResultItem item = service.checkExcelImportAdjust(req, "1").getItems().get(0);
 
-        assertThat(item.isCanAdjust()).isFalse();
-        assertThat(item.getFailReasons()).anyMatch(reason -> reason.contains("Excel 导入暂不支持报告附件"));
+        assertThat(item.isCanAdjust()).isTrue();
+        assertThat(item.getFailReasons()).isEmpty();
     }
 
-    /** 关系项的报告口径与单笔申请一致，仍独立检查关系池调整权限。 */
+    /** 对齐债券口径：Excel 导入仅校验主项目标池的 excel_importable 权限，不校验关系池及 adjustable 权限 */
     @Test
     public void excelCheckShouldKeepRelationReportRuleAndCheckEveryPoolPermission() {
         secondPool.setInReportRestriction("internal");
@@ -477,8 +476,8 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         permission.setPoolId(10L);
         permission.setHandlerId(2L);
         permission.setHandlerType("user");
-        when(poolMapper.queryPermissionListByType("adjustable")).thenReturn(Collections.singletonList(permission));
-        // 构造主池可调整而关系池无权限的校验请求
+        when(poolMapper.queryPermissionListByType("excel_importable")).thenReturn(Collections.singletonList(permission));
+        // 构造主池具备 excel_importable、关系池无权限的校验请求
         FundAdjustCheckReq req = buildCheckRequest(10L, AdjustMode.IN.getCode());
 
         List<FundAdjustCheckDto.CheckResultItem> items = service.checkExcelImportAdjust(req, "2").getItems();
@@ -486,8 +485,8 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         assertThat(items).hasSize(2);
         assertThat(items.get(0).isCanAdjust()).isTrue();
         assertThat(items.get(1).getItemTag()).isEqualTo("linkage");
-        assertThat(items.get(1).isCanAdjust()).isFalse();
-        assertThat(items.get(1).getFailReasons()).containsExactly("当前用户没有投资池调整权限：第二基金池");
+        assertThat(items.get(1).isCanAdjust()).isTrue();
+        assertThat(items.get(1).getFailReasons()).isEmpty();
     }
 
     /** 同一基金在不同池的来源组分别保留评分、投资类型和领导审批字段。 */
@@ -636,20 +635,20 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         assertThat(savedExcelLogs).extracting(FundAdjustLogBo::getFlowType).containsExactly("normalInbound");
     }
 
-    /** 后续来源组的报告校验失败时，前面的合格分组也没有写入。 */
+    /** 后续来源组校验失败时，前面的合格分组也没有写入 */
     @Test
     public void excelSubmitShouldWriteNothingWhenLaterSourceFails() {
-        secondPool.setInReportRestriction("any");
-        // 构造后续组缺少必填报告的整批申请
+        secondPool.setInFlowId(null);
+        // 构造后续组流程不可用的整批申请
         FundPoolAdjustSubmitReq first = buildSubmitRequest(10L, "excel-row-2");
-        // 构造目标池需要报告但没有附件的后续来源组
+        // 构造目标池流程不可用的后续来源组
         FundPoolAdjustSubmitReq second = buildSubmitRequest(20L, "excel-row-3");
 
         assertThatThrownBy(() -> service.addExcelImportAdjustLogList(Arrays.asList(first, second)))
-                .isInstanceOf(BizException.class).hasMessageContaining("要求提交基金报告");
+                .isInstanceOf(BizException.class).hasMessageContaining("审批流程");
 
-        verify(mapper, never()).addAdjustLog(any());
-        verify(mapper, never()).addAdjustStep(any());
+        verify(mapper, never()).addExcelAdjustLogList(anyList());
+        verify(mapper, never()).addExcelAdjustStepList(anyList());
     }
 
     /** 跨来源组的同基金同池，无论方向，均给出可定位冲突。 */
@@ -687,16 +686,16 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         verify(mapper, never()).addAdjustLog(any());
     }
 
-    /** 提交时再次检查调整权限，不信任之前可调整的校验结果。 */
+    /** 提交时再次检查 Excel 导入权限，不信任之前可调整的校验结果 */
     @Test
     public void excelSubmitShouldRecheckAdjustmentPermission() {
-        // 构造无调整权限用户的提交请求
+        // 构造无 Excel 导入权限用户的提交请求
         FundPoolAdjustSubmitReq req = buildSubmitRequest(10L, "excel-row-2");
         req.setAdjusterId("2");
 
         assertThatThrownBy(() -> service.addExcelImportAdjustLogList(Collections.singletonList(req)))
-                .isInstanceOf(BizException.class).hasMessageContaining("没有投资池调整权限");
-        verify(mapper, never()).addAdjustLog(any());
+                .isInstanceOf(BizException.class).hasMessageContaining("Excel 导入权限");
+        verify(mapper, never()).addExcelAdjustLogList(anyList());
     }
 
     /** 锁查询返回已停用的临时占位主档时，阻断使用旧代码的请求 */
@@ -1228,6 +1227,101 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         when(flowMapper.queryFlowVersionByFlowIdList(eq(100L), any())).thenReturn(Collections.singletonList(version));
         when(flowMapper.queryFlowNodeListByVersionId(1000L)).thenReturn(Arrays.asList(start, approval, end));
         when(flowMapper.queryFlowEdgeListByVersionId(1000L)).thenReturn(Arrays.asList(edge, finish));
+    }
+
+    /** 基金单笔调入校验目标池配置的评分范围表达式 fund_rate_limit */
+    @Test
+    public void singleCheckShouldEnforceFundRateLimit() {
+        firstPool.setFundRateLimit("60<=#rate<=100");
+        FundAdjustCheckReq lowReq = buildCheckRequest(10L, AdjustMode.IN.getCode());
+        lowReq.setCurrentUserId("1");
+        lowReq.setFundScore(new BigDecimal("59.5"));
+        FundAdjustCheckDto.CheckResultItem lowItem = service.checkAdjust(lowReq).getItems().get(0);
+        assertThat(lowItem.isCanAdjust()).isFalse();
+        assertThat(lowItem.getFailReasons()).anyMatch(r -> r.contains("评分"));
+
+        FundAdjustCheckReq okReq = buildCheckRequest(10L, AdjustMode.IN.getCode());
+        okReq.setCurrentUserId("1");
+        okReq.setFundScore(new BigDecimal("85"));
+        FundAdjustCheckDto.CheckResultItem okItem = service.checkAdjust(okReq).getItems().get(0);
+        assertThat(okItem.isCanAdjust()).isTrue();
+
+        // 验证单侧上限表达式（#rate<=100、#rate<80）生效
+        firstPool.setFundRateLimit("#rate<=100");
+        FundAdjustCheckReq overUpperReq = buildCheckRequest(10L, AdjustMode.IN.getCode());
+        overUpperReq.setCurrentUserId("1");
+        overUpperReq.setFundScore(new BigDecimal("100.5"));
+        assertThat(service.checkAdjust(overUpperReq).getItems().get(0).isCanAdjust()).isFalse();
+
+        firstPool.setFundRateLimit("#rate<80");
+        FundAdjustCheckReq eqUpperReq = buildCheckRequest(10L, AdjustMode.IN.getCode());
+        eqUpperReq.setCurrentUserId("1");
+        eqUpperReq.setFundScore(new BigDecimal("80"));
+        assertThat(service.checkAdjust(eqUpperReq).getItems().get(0).isCanAdjust()).isFalse();
+    }
+
+    /** Excel 提交仅校验主项目标池 excel_importable 权限，联动池无需额外 Excel 权限 */
+    @Test
+    public void excelSubmitShouldOnlyCheckExcelImportPermissionOnPrimaryPool() {
+        PoolPermissionBo primaryPerm = new PoolPermissionBo();
+        primaryPerm.setPoolId(10L);
+        primaryPerm.setHandlerId(2L);
+        primaryPerm.setHandlerType("user");
+        when(poolMapper.queryPermissionListByType("excel_importable"))
+                .thenReturn(Collections.singletonList(primaryPerm));
+
+        FundPoolAdjustSubmitReq req = buildSubmitRequest(10L, "excel-row-2");
+        req.setAdjusterId("2");
+        FundPoolAdjustSubmitReq.AdjustItem linkage = new FundPoolAdjustSubmitReq.AdjustItem();
+        linkage.setTargetPoolId(20L);
+        linkage.setTargetPoolName("第二基金池");
+        linkage.setItemTag("linkage");
+        linkage.setAdjustMode(AdjustMode.IN.getCode());
+        linkage.setAdjustGroupKey("excel-row-2");
+        req.setItems(Arrays.asList(req.getItems().get(0), linkage));
+
+        List<FundAdjustSubmitDto> submitted = service.addExcelImportAdjustLogList(Collections.singletonList(req));
+        assertThat(submitted).hasSize(1);
+        assertThat(savedExcelLogs).hasSize(2);
+    }
+
+    /** 对齐债券口径：out_mutex 仅阻断调出，不再自动展开为相反方向的调入项 */
+    @Test
+    public void singleCheckShouldBlockOutboundOnOutMutexWithoutExpandingToInbound() {
+        PoolRelationBo outMutex = new PoolRelationBo();
+        outMutex.setPoolId(10L);
+        outMutex.setRelationPoolId(20L);
+        outMutex.setRelationType("out_mutex");
+        when(mapper.queryAllPoolRelationList()).thenReturn(Collections.singletonList(outMutex));
+        when(mapper.queryFundCurrentPoolIdList("FUND001.SH")).thenReturn(Arrays.asList(10L, 20L));
+
+        FundAdjustCheckReq req = buildCheckRequest(10L, AdjustMode.OUT.getCode());
+        req.setCurrentUserId("1");
+        List<FundAdjustCheckDto.CheckResultItem> items = service.checkAdjust(req).getItems();
+
+        assertThat(items).hasSize(1);
+        assertThat(items.get(0).isCanAdjust()).isFalse();
+        assertThat(items.get(0).getFailReasons()).anyMatch(r -> r.contains("调出互斥") || r.contains("第二基金池"));
+    }
+
+    /** 对齐债券口径：同顶级池组内任意子池存在待审批流程时阻断新调库 */
+    @Test
+    public void singleCheckShouldBlockPendingProcessInSameRootPoolGroup() {
+        InvestmentPoolBo root = new InvestmentPoolBo();
+        root.setId(1L);
+        root.setPoolName("基金大库");
+        root.setStatus("enabled");
+        firstPool.setParentId(1L);
+        secondPool.setParentId(1L);
+        when(poolMapper.queryPoolList()).thenReturn(Arrays.asList(root, firstPool, secondPool));
+        when(mapper.queryFundPendingPoolIdList("FUND001.SH", null)).thenReturn(Collections.singletonList(20L));
+
+        FundAdjustCheckReq req = buildCheckRequest(10L, AdjustMode.IN.getCode());
+        req.setCurrentUserId("1");
+        FundAdjustCheckDto.CheckResultItem item = service.checkAdjust(req).getItems().get(0);
+
+        assertThat(item.isCanAdjust()).isFalse();
+        assertThat(item.getFailReasons()).anyMatch(r -> r.contains("待处理流程"));
     }
 
     /**

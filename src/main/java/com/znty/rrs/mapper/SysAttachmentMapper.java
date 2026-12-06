@@ -100,6 +100,14 @@ public interface SysAttachmentMapper {
                                          @Param("ids") List<Long> ids);
 
     /**
+     * 按调库日志 ID 查询未删除的基金手工报告附件，按附件 ID 升序返回
+     *
+     * @param adjustLogId 调库日志 ID
+     * @return 匹配的手工基金报告附件列表
+     */
+    List<SysAttachmentBo> queryHandFundReportAttachments(@Param("adjustLogId") Long adjustLogId);
+
+    /**
      * 按调库日志 ID 查询未删除的股票手工研究报告附件，按附件 ID 升序返回
      *
      * @param adjustLogId 调库日志 ID

@@ -42,4 +42,10 @@ public class FundPoolAdjustHistoryReq extends PageRequest {
 
     /** 审核状态码 */
     private String auditStatus;
+
+    /** 仅查询我的调整 */
+    private Boolean myFunds;
+
+    /** 当前用户 ID */
+    private String currentUserId;
 }

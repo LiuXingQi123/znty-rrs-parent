@@ -8,10 +8,11 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 /**
- * 当前股票池和个人自选数据访问
+ * 股票池查询与个人自选数据访问接口
  */
 @Mapper
 public interface StockPoolQueryMapper {
+
     /**
      * 查询符合全部条件的生效状态，分页由 PageHelper 控制
      *
@@ -19,6 +20,7 @@ public interface StockPoolQueryMapper {
      * @return 符合条件的股票在池记录列表
      */
     List<StockPoolQueryDto> queryStockPoolPage(StockPoolQueryReq req);
+
     /**
      * 锁定股票基础主行，使同一股票的并发收藏串行核验
      *
@@ -26,13 +28,15 @@ public interface StockPoolQueryMapper {
      * @return 个人自选记录，未找到时为 null
      */
     MySecurityPoolBo queryStockForFavorite(@Param("stockCode") String stockCode);
+
     /**
-     * 查询当前用户真正的股票自选代码，排除其他品种
+     * 查询当前用户已收藏的有效股票代码，排除其他品种
      *
      * @param userId 用户 ID
-     * @return 用户在候选范围内已收藏的代码列表
+     * @return 当前用户已收藏的有效股票代码列表
      */
     List<String> queryFavoritedCodeList(@Param("userId") String userId);
+
     /**
      * 删除当前用户的股票收藏，完整限定股票品种与市场
      *

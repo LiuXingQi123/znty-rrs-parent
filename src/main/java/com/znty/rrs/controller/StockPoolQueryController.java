@@ -4,14 +4,21 @@ import com.znty.rrs.common.ApiResponse;
 import com.znty.rrs.common.PageResult;
 import com.znty.rrs.entity.bo.MySecurityPoolBo;
 import com.znty.rrs.entity.commonfile.CommonFileDto;
-import com.znty.rrs.entity.stockpoolquery.*;
+import com.znty.rrs.entity.stockpoolquery.MyStockPoolReq;
+import com.znty.rrs.entity.stockpoolquery.StockPoolQueryDto;
+import com.znty.rrs.entity.stockpoolquery.StockPoolQueryReq;
 import com.znty.rrs.service.StockPoolQueryService;
 import java.util.List;
 import javax.annotation.Resource;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 股票池查询、导出及本人股票自选接口
+ * 股票池查询控制器
+ *
+ * 负责股票池当前状态查询、结果导出及本人股票自选管理
  */
 @RestController
 @RequestMapping("/api/v1/stockPoolQuery")

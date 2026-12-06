@@ -41,8 +41,11 @@ public final class AssetExcelAdjustRules {
      * @return true=已有在途流程或重复调入，false=其他原因
      */
     public static boolean isBlockingStateFailure(String asset, String reason) {
+        if (reason == null) {
+            return false;
+        }
         return (asset + "已在目标投资池中").equals(reason)
-                || ("该" + asset + "在目标投资池存在待处理流程").equals(reason);
+                || reason.startsWith("该" + asset + "在目标投资池存在待处理流程");
     }
 
     /**

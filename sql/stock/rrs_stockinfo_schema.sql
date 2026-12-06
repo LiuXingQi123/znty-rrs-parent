@@ -29,13 +29,13 @@ DROP TABLE IF EXISTS `rrs_stockinfo`;
 CREATE TABLE `rrs_stockinfo`
 (
     `id`                      BIGINT          NOT NULL AUTO_INCREMENT      COMMENT '主键 ID',
-    `stock_code`              VARCHAR(32)     DEFAULT NULL                 COMMENT '股票代码，包含市场后缀',
+    `stock_code`              VARCHAR(100)    DEFAULT NULL                 COMMENT '股票代码，包含市场后缀',
     `stock_name`              VARCHAR(300)    DEFAULT NULL                 COMMENT '股票名称',
     `stock_short_name`        VARCHAR(100)    DEFAULT NULL                 COMMENT '股票简称',
     `industry_code`           VARCHAR(100)    DEFAULT NULL                 COMMENT '所属行业编码，允许 NULL 或空字符串',
     `industry_name`           VARCHAR(100)    DEFAULT NULL                 COMMENT '所属行业名称',
     `security_type`           VARCHAR(64)     DEFAULT NULL                 COMMENT '证券类型：a_share=A股 / hk_share=港股，关联 dict_security_type.security_type',
-    `security_status`         VARCHAR(1)      DEFAULT NULL                 COMMENT '证券状态：L=上市 / D=退市 / N=未上市',
+    `security_status`         VARCHAR(1)      DEFAULT NULL                 COMMENT '证券状态：L=上市 / N=未上市 / D=退市 / U=未知',
     `market_code`             VARCHAR(32)     DEFAULT NULL                 COMMENT '市场：SSE=沪市 / SZSE=深市 / HKEX=港股',
     `currency_code`           VARCHAR(10)     DEFAULT NULL                 COMMENT '报价币种：CNY=人民币 / HKD=港币',
     `list_date`               DATE            DEFAULT NULL                 COMMENT '上市日期',
@@ -69,7 +69,7 @@ CREATE TABLE `rrs_stockinfo`
 CREATE TABLE `rrs_stock_rating`
 (
     `id`                      BIGINT          NOT NULL AUTO_INCREMENT      COMMENT '主键 ID',
-    `stock_code`              VARCHAR(32)     DEFAULT NULL                 COMMENT '股票代码，关联 rrs_stockinfo.stock_code',
+    `stock_code`              VARCHAR(100)    DEFAULT NULL                 COMMENT '股票代码，关联 rrs_stockinfo.stock_code',
     `rating_code`             VARCHAR(32)     DEFAULT NULL                 COMMENT '研究评级：buy=买入 / overweight=增持 / neutral=中性 / underweight=减持 / sell=卖出',
     `rating_date`             DATETIME        DEFAULT NULL                 COMMENT '评级生效时间，同一时间按 id 降序确定先后',
     `researcher_id`           VARCHAR(32)     DEFAULT NULL                 COMMENT '评级研究员 ID',
@@ -89,7 +89,7 @@ CREATE TABLE `rrs_stock_rating`
 CREATE TABLE `rrs_stock_manager`
 (
     `id`                      BIGINT          NOT NULL AUTO_INCREMENT      COMMENT '主键 ID',
-    `stock_code`              VARCHAR(32)     DEFAULT NULL                 COMMENT '股票代码，关联 rrs_stockinfo.stock_code',
+    `stock_code`              VARCHAR(100)    DEFAULT NULL                 COMMENT '股票代码，关联 rrs_stockinfo.stock_code',
     `user_id`                 VARCHAR(32)     DEFAULT NULL                 COMMENT '分管人员 ID，同一股票可有多名有效分管人员',
     `is_deleted`              TINYINT(1)      DEFAULT NULL                 COMMENT '逻辑删除标志：0=正常 / 1=已删除',
     `crte_time`               DATETIME        DEFAULT NULL                 COMMENT '创建时间',

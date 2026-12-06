@@ -14,14 +14,17 @@ import com.znty.rrs.entity.batchstockpooladjust.BatchStockAdjustReq;
 import com.znty.rrs.entity.batchstockpooladjust.BatchStockPoolAdjustReq;
 import com.znty.rrs.entity.batchstockpooladjust.BatchStockPoolDto;
 import com.znty.rrs.entity.bo.PoolPermissionBo;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData;
 import com.znty.rrs.entity.stockpooladjust.StockAdjustCheckDto;
 import com.znty.rrs.entity.stockpooladjust.StockAdjustCheckReq;
 import com.znty.rrs.entity.stockpooladjust.StockAdjustSubmitDto;
 import com.znty.rrs.entity.stockpooladjust.StockInfoDto;
 import com.znty.rrs.entity.stockpooladjust.StockPoolAdjustSubmitReq;
+import com.znty.rrs.entity.stockpooladjust.StockPoolDto;
 import com.znty.rrs.exception.BizException;
 import com.znty.rrs.mapper.BatchStockPoolAdjustMapper;
 import com.znty.rrs.mapper.InvestmentPoolMapper;
+import com.znty.rrs.mapper.StockPoolAdjustMapper;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -46,12 +49,17 @@ import org.springframework.web.multipart.MultipartFile;
  */
 @Service
 public class BatchStockPoolAdjustService {
+
     /** 手工调整标签 */
     private static final String MANUAL = "manual";
 
     /** 股票批量只读查询组件 */
     @Resource
     private BatchStockPoolAdjustMapper batchStockPoolAdjustMapper;
+
+    /** 股票单笔主档及池计数查询组件 */
+    @Resource
+    private StockPoolAdjustMapper stockPoolAdjustMapper;
 
     /** 投资池权限查询组件 */
     @Resource
@@ -75,7 +83,8 @@ public class BatchStockPoolAdjustService {
      * 执行顺序：
      * 1. 先取得可调整池集合，避免空权限被当作不筛选
      * 2. 按请求的页码和每页条数开启分页，并用筛选条件查询记录
-     * 3. 将本页记录和查询总条数一起返回
+     * 3. 批量回填各股票池当前有效在池数量和全路径名称
+     * 4. 将本页记录和查询总条数一起返回
      *
      * @param req 批次股票投资池调库
      * @return 批次股票投资池及分页信息
@@ -94,8 +103,15 @@ public class BatchStockPoolAdjustService {
         }
         Page<BatchStockPoolDto> page = PageHelper.startPage(req.getPageIndex(), req.getPageSize());
         List<BatchStockPoolDto> records = batchStockPoolAdjustMapper.queryPoolPage(req);
+        Map<Long, Integer> countMap = stockPoolAdjustMapper == null || records.isEmpty()
+                ? Collections.emptyMap()
+                : stockPoolAdjustMapper.queryPoolCurrentCountList().stream()
+                        .collect(Collectors.toMap(StockPoolDto::getId, StockPoolDto::getCurrentCount, (left, right) -> left));
         Map<Long, String> fullNames = investmentPoolService.queryPoolFullNameMap();
         for (BatchStockPoolDto pool : records) {
+            if (stockPoolAdjustMapper != null) {
+                pool.setCurrentCount(countMap.getOrDefault(pool.getId(), 0));
+            }
             pool.setPoolFullName(fullNames.get(pool.getId()));
         }
         return new PageResult<>(records, page.getTotal(), req.getPageIndex(), req.getPageSize());
@@ -121,40 +137,57 @@ public class BatchStockPoolAdjustService {
     }
 
     /**
-     * 逐股票复用单笔校验，失败股票整组隔离，仅提供一般流程
+     * 批量预加载主档与状态后复用单笔校验，失败股票整组隔离，仅提供一般流程
      *
      * 执行顺序：
-     * 1. 复核批量主目标池及当前用户权限
-     * 2. 未选择任何股票时终止处理
-     * 3. 逐项构造单股票的一条手工目标池校验请求
-     * 4. 将单笔基础状态失败转换为可定位股票的失败主项
+     * 1. 复核批量主目标池及当前用户权限，校验所选股票非空且无重复
+     * 2. 一次性批量预加载股票主档、投资池配置、关系、权限及在池在途状态
+     * 3. 逐股票复用批量预加载缓存执行校验，基础状态失败时保留可定位失败主项
+     * 4. 过滤仅保留一般审批流程并按同股票分组隔离失败项
      *
      * @param req 批次股票调库
      * @return 股票批量调库结果
      */
     public BatchStockAdjustDto checkAdjust(BatchStockAdjustReq req) {
-        // 复核批量主目标池及当前用户权限
+        // 1. 复核批量主目标池及当前用户权限
         validatePoolContext(req.getCurrentUserId(), req.getPoolId(), req.getDirection());
         if (req.getStocks() == null || req.getStocks().isEmpty()) {
             throw new BizException("至少选择一只股票");
         }
         Set<String> codes = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        BatchStockAdjustDto dto = new BatchStockAdjustDto();
+        List<String> orderedCodes = new ArrayList<>();
         for (BatchStockAdjustReq.StockItem stock : req.getStocks()) {
             // 拒绝空代码及重复选择，防止重复生成手工主项
             String code = requireStockCode(stock == null ? null : stock.getStockCode());
             if (!codes.add(code)) {
                 throw new BizException("重复选择股票：" + code);
             }
-            // 转换为当前股票的一条手工目标池校验请求
+            orderedCodes.add(code);
+        }
+        // 2. 批量预加载主档、池配置和状态，避免逐只股票重复查询数据库
+        Map<Long, String> fullNameMap = investmentPoolService.queryPoolFullNameMap();
+        Map<String, StockInfoDto> masters = null;
+        AssetExcelCheckData batchData = null;
+        if (stockPoolAdjustMapper != null) {
+            masters = AssetExcelCheckData.queryMasters(orderedCodes,
+                    stockPoolAdjustMapper::queryExcelMasterList, StockInfoDto::getStockCode);
+            batchData = stockPoolAdjustService.loadExcelCheckData(req.getCurrentUserId());
+            stockPoolAdjustService.loadExcelStates(batchData, masters.keySet(), null, null);
+        }
+        BatchStockAdjustDto dto = new BatchStockAdjustDto();
+        for (String code : orderedCodes) {
+            // 3. 转换为当前股票的一条手工目标池校验请求
             StockAdjustCheckReq checkReq = buildSingleCheckReq(req, code);
             List<StockAdjustCheckDto.CheckResultItem> rows;
             try {
-                rows = stockPoolAdjustService.checkAdjust(checkReq).getItems();
+                rows = batchData != null
+                        ? stockPoolAdjustService.checkBatchAdjustItem(checkReq, masters, batchData).getItems()
+                        : stockPoolAdjustService.checkAdjust(checkReq).getItems();
             } catch (BizException exception) {
                 // 保留具体失败股票，其他股票仍可继续完成校验
-                rows = Collections.singletonList(buildFailureRow(req, code, exception.getMessage()));
+                rows = Collections.singletonList(buildFailureRow(req, code, exception.getMessage(), fullNameMap));
             }
+            // 4. 仅保留一般流程并按股票分组同步失败状态
             boolean groupValid = true;
             for (StockAdjustCheckDto.CheckResultItem row : rows) {
                 row.setAdjustGroupKey(code + "_" + row.getAdjustGroupKey());
@@ -191,14 +224,17 @@ public class BatchStockPoolAdjustService {
      * 原子提交不含本地文件的股票批量申请
      *
      * 执行顺序：
-     * 1. 按股票聚合完整主项及关系项，并委托股票多单原子提交入口
+     * 1. 先校验整批提交身份与主项目标池
+     * 2. 按股票聚合完整主项及关系项，并委托股票多单原子提交入口
      *
      * @param req 批次股票调库
      * @return 股票批量调库结果
      */
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public BatchStockAdjustDto addAdjustLog(BatchStockAdjustReq req) {
-        // 无本地文件时仍沿用相同整批复核和写入路径
+        // 1. 校验整批字段、操作人身份及目标池上下文
+        validateSubmitRequest(req);
+        // 2. 无本地文件时仍沿用相同整批复核和写入路径
         return submitBatch(req, null);
     }
 
@@ -230,9 +266,9 @@ public class BatchStockPoolAdjustService {
      * 按股票聚合完整主项及关系项，并委托股票多单原子提交入口
      *
      * 执行顺序：
-     * 1. 复核整批提交身份与主项目标池
+     * 1. 按股票代码聚合全部方向的主项和关系项
      * 2. 逐项构造股票独立申请，拒绝错误分组、多主项及伪造目标和快速流程
-     * 3. 原子提交基金批量申请，支持整批共用附件及完整关系项复核
+     * 3. 原子提交股票批量申请，支持整批共用附件及完整关系项复核
      *
      * @param req 批次股票调库
      * @param submissionFiles 已校验的上传文件上下文，可为空
@@ -240,8 +276,6 @@ public class BatchStockPoolAdjustService {
      */
     private BatchStockAdjustDto submitBatch(BatchStockAdjustReq req,
                                             SysAttachmentService.SubmissionFiles submissionFiles) {
-        // 复核整批提交身份与主项目标池
-        validateSubmitRequest(req);
         Map<String, List<BatchStockAdjustReq.AdjustItem>> byStock = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (BatchStockAdjustReq.AdjustItem item : req.getItems()) {
             // 按股票代码保留全部方向的手工、联动和互斥项
@@ -414,11 +448,12 @@ public class BatchStockPoolAdjustService {
      * @param reason 本次校验产生的原因或提示
      * @return 单个调库项的校验结果
      */
-    private StockAdjustCheckDto.CheckResultItem buildFailureRow(BatchStockAdjustReq batch, String code, String reason) {
+    private StockAdjustCheckDto.CheckResultItem buildFailureRow(BatchStockAdjustReq batch, String code,
+                                                                String reason, Map<Long, String> fullNameMap) {
         StockAdjustCheckDto.CheckResultItem row = new StockAdjustCheckDto.CheckResultItem();
         row.setStockCode(code);
         row.setTargetPoolId(batch.getPoolId());
-        row.setPoolName(investmentPoolService.queryPoolFullNameMap().get(batch.getPoolId()));
+        row.setPoolName(fullNameMap.get(batch.getPoolId()));
         // 保留失败主项的方向和同组标识
         row.setAdjustMode(resolveAdjustMode(batch.getDirection()));
         row.setItemTag(MANUAL);

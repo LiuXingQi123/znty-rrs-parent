@@ -1,5 +1,6 @@
 package com.znty.rrs.entity.bo;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.util.Date;
 import lombok.Data;
 
@@ -23,6 +24,10 @@ public class TempFundCodeBo {
 
     /** 临时基金市场 */
     private String tempMarketCode;
+
+    /** 临时预计发行/成立日期 */
+    @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
+    private Date tempIssueDate;
 
     /** 正式基金代码 */
     private String fundCode;

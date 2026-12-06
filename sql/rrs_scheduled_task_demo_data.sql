@@ -20,7 +20,7 @@ DELETE FROM `sys_scheduled_task_evt`;
 DELETE FROM `sys_scheduled_task`;
 
 -- ----------------------------------------------------------------------------
--- 定时任务配置样例（19 条）
+-- 定时任务配置样例（20 条）
 -- ----------------------------------------------------------------------------
 INSERT INTO `sys_scheduled_task` (
     `id`, `task_code`, `task_name`, `description`, `cron_expression`, `schedule_enabled`,
@@ -28,8 +28,9 @@ INSERT INTO `sys_scheduled_task` (
     `last_duration_ms`, `last_trigger_type`, `is_deleted`, `crte_time`, `updt_time`
 ) VALUES
 -- cron 执行顺序：临时代码多时点替换 → 22:00 同步债券类型 → 22:40 再替换 → 再清到期 → 先改主体（先出后入）→ 再同步旗下债（先入后出）
--- 临时代码 04:40/08:40/09:40/13:40/18:40/22:40 → 22:00 债券类型变更 → 23:00 到期债券出池 → 23:05 CRMW到期出 → 23:10 外评主体出 → 23:15 外评主体入 → 23:21 旗下债券补入 → 次日06:00观察名单及联动同步
+-- 临时代码 04:40/08:40/09:40/13:40/18:40/22:40（基金错后5分） → 22:00 债券类型变更 → 23:00 到期债券出池 → 23:05 CRMW到期出 → 23:10 外评主体出 → 23:15 外评主体入 → 23:21 旗下债券补入 → 次日06:00观察名单及联动同步
 (13, 'bond_temp_code_replace', '债券临时代码替换（仅债券）', '1. Demo 每天 04:40、08:40、09:40、13:40、18:40、22:40 执行，无需扩展参数，默认关闭调度。\n2. 扫描 rrs_temp_security_code 中 status=temporary 且已由外部数据补齐 security_code 的记录。\n3. 正式名称、市场、类型以 rrs_securityinfo 正式主数据为准。\n4. 普通池按同券市场代码整组转换；在途沿用原审批并补关联项，已在池临时退出后正式组统一进入。\n5. CRMW 保留凭证，标的按全部市场代码整组转换并逐码记账。\n6. 成功后登记状态改为 updated，操作来源记为 job，写入旧新码映射。失败时回滚本条转换，保留待处理登记。\n7. 本任务与 wind_code_sync 使用独立扫描入口，共用业务转换组件。', '0 40 4,8,9,13,18,22 * * ?', 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NOW(), NOW()),
+(21, 'fund_temp_code_replace', '基金临时代码替换（仅基金）', '1. Demo 每天 04:45、08:45、09:45、13:45、18:45、22:45 执行，无需扩展参数，默认关闭调度。\n2. 扫描 rrs_temp_fund_code 中 is_deleted=0、status=temporary 且已由外部数据补齐 fund_code 的记录。\n3. 正式全称、简称、市场、产品类型以 rrs_fundinfo 正式主数据为准，校验正式代码未被其他临时代码关联且无历史调库记录。\n4. 在途申请替换代码继续原审批并补齐调入互斥配套调出；已在池记录临时码系统调出后正式码统一入池，并继承原入池附件。\n5. 转换过程校验目标池存在、市场匹配、在途方向与池状态无冲突及来源/限制/互斥池关系，不重查容量、启停和冻结期。\n6. 成功后登记状态改为 updated，操作来源记为 job，写入旧新码映射。失败时回滚本条转换，保留 temporary 登记供重试。', '0 45 4,8,9,13,18,22 * * ?', 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NOW(), NOW()),
 (14, 'bond_security_type_change', '债券类型变更（仅债券）', '1. Demo 每天 22:00 执行，无需扩展参数，默认关闭调度。\n2. 以 rrs_securityinfo.security_type 为最新证券类型，在池状态仅同步新旧类型都属于有效债券大类的类型差异。\n3. 同步普通池证券、CRMW 标的证券及当前池状态关联的调库日志。\n4. 主档最新类型属于有效债券大类且与流水类型不同时，按证券代码补齐已审批通过且未删除的调入调出流水，池状态已一致或证券已出池时仍同步。\n5. CRMW 凭证自身类型及提交时的证券快照继续保留。\n6. 位于 18:40 临时代码替换之后、23:00 到期及主体调库任务之前，22:40 替换直接使用正式主数据类型。', '0 0 22 * * ?', 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NOW(), NOW()),
 (1, 'security_expired_auto_out', '到期证券自动出池', '1. Demo 每天 23:00 执行，默认关闭调度。\n2. 将 poolIds 指定的池与投资池配置绑定本任务的池合并，Demo 为 [15]（债券禁止库）。合并后无扫描池时本轮失败。\n3. 扫描 ip_pool_status 中已生效且未删除的债券（含 ABS、CRMW），按证券代码关联 rrs_securityinfo，主档状态为 D 时直接判为到期。其余证券的摘牌日 delist_date（yyyyMMdd）有值且早于数据库当前日期减去 maturityOffsetDays 天时进入候选。默认偏移 1 天，摘牌日早于昨天（T-2）进入候选。\n4. ip_pool_status_crmw 中的凭证与标的组合由 CRMW 到期任务扫描。\n5. 先按在池记录 ID 剔除 Excel 保护项，再跳过命中调出限制池、已出池或缺少证券编码的候选。\n6. 仅软删除成功才写业务调库记录并计入实际出池。', '0 0 23 * * ?', 0, '{"poolIds":[15],"maturityOffsetDays":1}', NULL, NULL, NULL, NULL, NULL, NULL, 0, NOW(), NOW()),
 (2, 'crmw_expired_auto_out', 'CRMW到期自动出池', '1. Demo 每天 23:05 执行，默认关闭调度。\n2. 将 poolIds 指定的池与投资池配置绑定本任务的池合并，Demo 为 [18]（CRMW库）。合并后无扫描池时本轮失败。\n3. 扫描 ip_pool_status_crmw 中已生效且未删除的凭证与标的组合，包含 ABS 债券作为标的的组合。ip_pool_status 中的 CRMW 券由到期证券自动出池任务扫描。\n4. 按凭证代码关联 rrs_securityinfo，凭证主档状态为 D 时直接判为到期。其余凭证的摘牌日 delist_date（yyyyMMdd）有值且早于数据库当前日期减去 maturityOffsetDays 天时进入候选。默认偏移 1 天，凭证摘牌日早于昨天（T-2）进入候选。\n5. 组合按凭证状态和摘牌日判断，标的债券单独到期不触发组合出池。\n6. 按标的证券代码、凭证代码和凭证类型匹配调出限制池，命中时跳过。仅软删除成功才写业务调库记录并计入实际出池。\n7. 跳过 Excel 导入及同批配套调入的组合，按选中状态 ID 软删除。', '0 5 23 * * ?', 0, '{"poolIds":[18],"maturityOffsetDays":1}', NULL, NULL, NULL, NULL, NULL, NULL, 0, NOW(), NOW()),

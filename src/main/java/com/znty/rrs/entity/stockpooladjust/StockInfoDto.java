@@ -39,7 +39,7 @@ public class StockInfoDto {
     /**
      * 股票状态
      *
-     * L=上市、D=退市、N=未上市
+     * L=上市、N=未上市、D=退市、U=未知
      */
     private String securityStatus;
 

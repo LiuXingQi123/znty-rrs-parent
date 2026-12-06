@@ -11,10 +11,11 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 /**
- * 股票 Excel 导入临时批次、明细及目标池查询
+ * 股票 Excel 导入临时批次、明细及目标池数据访问接口
  */
 @Mapper
 public interface StockPoolExcelImportMapper {
+
     /**
      * 新增股票导入批次
      *
@@ -24,6 +25,7 @@ public interface StockPoolExcelImportMapper {
      * @return 受影响的行数
      */
     int addBatch(SysImpTmpBo batch);
+
     /**
      * 查询有效股票导入批次
      *
@@ -31,6 +33,7 @@ public interface StockPoolExcelImportMapper {
      * @return 导入批次，未找到时为 null
      */
     SysImpTmpBo queryBatchByImpId(@Param("impId") String impId);
+
     /**
      * 锁定有效股票导入批次
      *
@@ -38,6 +41,7 @@ public interface StockPoolExcelImportMapper {
      * @return 被锁定的导入批次主键，无匹配记录时为 null
      */
     Long queryBatchIdForUpdate(@Param("impId") String impId);
+
     /**
      * 保存批次校验快照及计数
      *
@@ -45,6 +49,7 @@ public interface StockPoolExcelImportMapper {
      * @return 受影响的行数
      */
     int editBatchCheckResult(SysImpTmpBo batch);
+
     /**
      * 保存批次提交结果
      *
@@ -52,6 +57,7 @@ public interface StockPoolExcelImportMapper {
      * @return 受影响的行数
      */
     int editBatchSaveResult(SysImpTmpBo batch);
+
     /**
      * 取消未提交批次
      *
@@ -59,6 +65,7 @@ public interface StockPoolExcelImportMapper {
      * @return 受影响的行数
      */
     int deleteBatchSoft(@Param("impId") String impId);
+
     /**
      * 批量插入股票原始明细
      *
@@ -66,6 +73,7 @@ public interface StockPoolExcelImportMapper {
      * @return 受影响的行数
      */
     int addItemList(@Param("list") List<SysImpTmpDetlBo> items);
+
     /**
      * 分页查询明细，配合 PageHelper
      *
@@ -76,6 +84,7 @@ public interface StockPoolExcelImportMapper {
      */
     List<SysImpTmpDetlBo> queryItemPage(@Param("impId") String impId,
                                      @Param("chkRslt") String chkRslt, @Param("keyword") String keyword);
+
     /**
      * 查询当前批次全部有效明细
      *
@@ -83,6 +92,7 @@ public interface StockPoolExcelImportMapper {
      * @return 符合条件的导入明细列表
      */
     List<SysImpTmpDetlBo> queryBatchItemList(@Param("impId") String impId);
+
     /**
      * 回写明细校验、目标池及权威股票名称
      *
@@ -90,6 +100,7 @@ public interface StockPoolExcelImportMapper {
      * @return 受影响的行数
      */
     int editItemCheckResult(SysImpTmpDetlBo item);
+
     /**
      * 回写已提交来源行保存结果
      *
@@ -97,6 +108,7 @@ public interface StockPoolExcelImportMapper {
      * @return 受影响的行数
      */
     int editItemSaveResult(SysImpTmpDetlBo item);
+
     /**
      * 逻辑删除当前批次明细
      *
@@ -104,6 +116,7 @@ public interface StockPoolExcelImportMapper {
      * @return 受影响的行数
      */
     int deleteItemsByImpIdSoft(@Param("impId") String impId);
+
     /**
      * 按批匹配 Excel 中填写的父子池名称，保留匹配到多个投资池的结果
      *

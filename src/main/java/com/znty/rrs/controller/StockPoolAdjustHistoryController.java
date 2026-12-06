@@ -2,18 +2,17 @@ package com.znty.rrs.controller;
 
 import com.znty.rrs.common.ApiResponse;
 import com.znty.rrs.common.PageResult;
-import com.znty.rrs.entity.stockpooladjusthistory.StockIndustryOptionDto;
 import com.znty.rrs.entity.commonfile.CommonFileDto;
+import com.znty.rrs.entity.stockpooladjusthistory.StockIndustryOptionDto;
 import com.znty.rrs.entity.stockpooladjusthistory.StockPoolAdjustHistoryDto;
 import com.znty.rrs.entity.stockpooladjusthistory.StockPoolAdjustHistoryReq;
 import com.znty.rrs.service.StockPoolAdjustHistoryService;
+import java.util.List;
+import javax.annotation.Resource;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-
-import javax.annotation.Resource;
-import java.util.List;
 
 /**
  * 股票池调整历史控制器
@@ -67,5 +66,4 @@ public class StockPoolAdjustHistoryController {
             @RequestBody StockPoolAdjustHistoryReq req) {
         return ApiResponse.success(stockPoolAdjustHistoryService.queryIndustryList());
     }
-
 }

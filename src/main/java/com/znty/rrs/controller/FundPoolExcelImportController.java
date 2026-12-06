@@ -22,19 +22,19 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * 基金池 Excel 导入接口
+ * 基金池 Excel 导入控制器
  */
 @RestController
 @RequestMapping("/api/v1/fundPoolExcelImport")
 public class FundPoolExcelImportController {
 
-    /** 独立清空目标池业务组件 */
-    @Resource
-    private AssetExcelClearService assetExcelClearService;
-
-    /** 基金池 Excel 导入业务组件 */
+    /** 基金池 Excel 导入服务 */
     @Resource
     private FundPoolExcelImportService fundPoolExcelImportService;
+
+    /** 独立清空目标池服务 */
+    @Resource
+    private AssetExcelClearService assetExcelClearService;
 
     /**
      * 上传七列基金模板并创建导入批次
@@ -46,7 +46,8 @@ public class FundPoolExcelImportController {
      */
     @PostMapping(value = "/uploadExcel", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse<FundPoolExcelImportDto> uploadExcel(
-            @RequestPart("request") FundPoolExcelImportReq req, @RequestPart("file") MultipartFile file,
+            @RequestPart("request") FundPoolExcelImportReq req,
+            @RequestPart("file") MultipartFile file,
             @RequestParam(value = "originalFileNameListJson", required = false) String originalFileNameListJson) {
         return ApiResponse.success(fundPoolExcelImportService.uploadExcel(req, file, originalFileNameListJson));
     }

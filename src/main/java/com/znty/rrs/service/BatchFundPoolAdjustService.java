@@ -7,18 +7,23 @@ import com.znty.rrs.common.enums.AdjustMode;
 import com.znty.rrs.common.enums.FundInvestmentType;
 import com.znty.rrs.common.enums.HandlerType;
 import com.znty.rrs.common.enums.PermissionType;
+import com.znty.rrs.common.util.AdminUserIdUtil;
 import com.znty.rrs.entity.batchfundpooladjust.BatchFundAdjustDto;
 import com.znty.rrs.entity.batchfundpooladjust.BatchFundAdjustReq;
 import com.znty.rrs.entity.batchfundpooladjust.BatchFundPoolAdjustReq;
 import com.znty.rrs.entity.batchfundpooladjust.BatchFundPoolDto;
+import com.znty.rrs.entity.bo.FundInfoBo;
 import com.znty.rrs.entity.bo.PoolPermissionBo;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData;
 import com.znty.rrs.entity.fundpooladjust.FundAdjustCheckDto;
 import com.znty.rrs.entity.fundpooladjust.FundAdjustCheckReq;
 import com.znty.rrs.entity.fundpooladjust.FundAdjustSubmitDto;
 import com.znty.rrs.entity.fundpooladjust.FundInfoDto;
 import com.znty.rrs.entity.fundpooladjust.FundPoolAdjustSubmitReq;
+import com.znty.rrs.entity.fundpooladjust.FundPoolDto;
 import com.znty.rrs.exception.BizException;
 import com.znty.rrs.mapper.BatchFundPoolAdjustMapper;
+import com.znty.rrs.mapper.FundPoolAdjustMapper;
 import com.znty.rrs.mapper.InvestmentPoolMapper;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -45,8 +50,6 @@ import org.springframework.web.multipart.MultipartFile;
  */
 @Service
 public class BatchFundPoolAdjustService {
-    /** 管理员用户 ID */
-    private static final String ADMIN_USER_ID = "1";
 
     /** 手工调整标签 */
     private static final String MANUAL = "manual";
@@ -54,6 +57,10 @@ public class BatchFundPoolAdjustService {
     /** 基金批量只读查询组件 */
     @Resource
     private BatchFundPoolAdjustMapper batchFundPoolAdjustMapper;
+
+    /** 基金单笔主档及池计数查询组件 */
+    @Resource
+    private FundPoolAdjustMapper fundPoolAdjustMapper;
 
     /** 投资池权限查询组件 */
     @Resource
@@ -77,7 +84,8 @@ public class BatchFundPoolAdjustService {
      * 执行顺序：
      * 1. 先取得用户可调整池集合，避免空权限被当作不筛选
      * 2. 按请求的页码和每页条数开启分页，并用筛选条件查询记录
-     * 3. 将本页记录和查询总条数一起返回
+     * 3. 批量回填各基金池当前有效在池数量和全路径名称
+     * 4. 将本页记录和查询总条数一起返回
      *
      * @param req 批次基金投资池调库
      * @return 批次基金投资池及分页信息
@@ -85,7 +93,7 @@ public class BatchFundPoolAdjustService {
     public PageResult<BatchFundPoolDto> queryPoolPage(BatchFundPoolAdjustReq req) {
         // 先取得用户可调整池集合，避免空权限被当作不筛选
         Set<Long> permitted = queryAdjustablePoolIds(req.getCurrentUserId());
-        if (!ADMIN_USER_ID.equals(req.getCurrentUserId())) {
+        if (!AdminUserIdUtil.isAdminUser(req.getCurrentUserId())) {
             List<Long> ids = req.getPoolIds() == null || req.getPoolIds().isEmpty()
                     ? new ArrayList<>(permitted) : req.getPoolIds().stream()
                     .filter(permitted::contains).collect(Collectors.toList());
@@ -96,8 +104,15 @@ public class BatchFundPoolAdjustService {
         }
         Page<BatchFundPoolDto> page = PageHelper.startPage(req.getPageIndex(), req.getPageSize());
         List<BatchFundPoolDto> records = batchFundPoolAdjustMapper.queryPoolPage(req);
+        Map<Long, Integer> countMap = fundPoolAdjustMapper == null || records.isEmpty()
+                ? Collections.emptyMap()
+                : fundPoolAdjustMapper.queryPoolCurrentCountList().stream()
+                        .collect(Collectors.toMap(FundPoolDto::getId, FundPoolDto::getCurrentCount, (left, right) -> left));
         Map<Long, String> fullNames = investmentPoolService.queryPoolFullNameMap();
         for (BatchFundPoolDto pool : records) {
+            if (fundPoolAdjustMapper != null) {
+                pool.setCurrentCount(countMap.getOrDefault(pool.getId(), 0));
+            }
             pool.setPoolFullName(fullNames.get(pool.getId()));
         }
         return new PageResult<>(records, page.getTotal(), req.getPageIndex(), req.getPageSize());
@@ -123,41 +138,57 @@ public class BatchFundPoolAdjustService {
     }
 
     /**
-     * 按基金调用单笔校验，关系项与主项形成完整提交组
+     * 批量预加载主档与状态后执行基金调库校验，关系项与主项形成完整提交组
      *
      * 执行顺序：
-     * 1. 复核当前手工目标池和用户权限
-     * 2. 未选择任何基金时终止处理
-     * 3. 逐项构造单只基金的一个手工目标池校验请求
-     * 4. 查询全部投资池 ID → 全路径名称映射
+     * 1. 复核当前手工目标池和用户权限，校验所选基金非空且无重复
+     * 2. 一次性批量预加载基金主档、投资池配置、关系、权限及在池在途状态
+     * 3. 逐只基金构造单笔校验请求并复用批量预加载缓存执行校验
+     * 4. 补全同组分组标识、用户调整权限与整组联动阻断，汇总返回
      *
      * @param req 批次基金调库
      * @return 基金批量调库结果
      */
     public BatchFundAdjustDto checkAdjust(BatchFundAdjustReq req) {
-        // 复核当前手工目标池和用户权限
+        // 1. 复核当前手工目标池和用户权限
         Set<Long> permitted = validatePoolContext(req.getCurrentUserId(), req.getPoolId(), req.getDirection());
         if (req.getFunds() == null || req.getFunds().isEmpty()) {
             throw new BizException("至少选择一只基金");
         }
         Set<String> fundCodes = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        BatchFundAdjustDto dto = new BatchFundAdjustDto();
+        List<String> orderedCodes = new ArrayList<>();
         for (BatchFundAdjustReq.FundItem fund : req.getFunds()) {
             // 明确拒绝空代码和重复选择，避免重复生成调库主项
             String code = requireFundCode(fund == null ? null : fund.getFundCode());
             if (!fundCodes.add(code)) {
                 throw new BizException("重复选择基金：" + code);
             }
-            // 将目标池及方向转换为基金单笔校验请求
-            FundAdjustCheckReq checkReq = buildSingleCheckReq(code, req.getPoolId(), req.getDirection());
+            orderedCodes.add(code);
+        }
+        // 2. 批量预加载主档、池配置和状态，避免逐只基金重复查询数据库
+        Map<Long, String> fullNameMap = investmentPoolService.queryPoolFullNameMap();
+        Map<String, FundInfoBo> masters = null;
+        AssetExcelCheckData batchData = null;
+        if (fundPoolAdjustMapper != null) {
+            masters = AssetExcelCheckData.queryMasters(orderedCodes,
+                    fundPoolAdjustMapper::queryExcelMasterList, FundInfoBo::getFundCode);
+            batchData = fundPoolAdjustService.loadExcelCheckData(req.getCurrentUserId());
+            fundPoolAdjustService.loadExcelStates(batchData, masters.keySet(), null, null);
+        }
+        BatchFundAdjustDto dto = new BatchFundAdjustDto();
+        for (String code : orderedCodes) {
+            // 3. 将目标池、方向、用户及基金评分转换为基金单笔校验请求
+            FundAdjustCheckReq checkReq = buildSingleCheckReq(code, req);
             List<FundAdjustCheckDto.CheckResultItem> rows;
             try {
-                rows = fundPoolAdjustService.checkAdjust(checkReq).getItems();
+                rows = batchData != null
+                        ? fundPoolAdjustService.checkBatchAdjustItem(checkReq, masters, batchData).getItems()
+                        : fundPoolAdjustService.checkAdjust(checkReq).getItems();
             } catch (BizException exception) {
                 FundAdjustCheckDto.CheckResultItem failure = new FundAdjustCheckDto.CheckResultItem();
                 failure.setFundCode(code);
                 failure.setTargetPoolId(req.getPoolId());
-                failure.setPoolName(investmentPoolService.queryPoolFullNameMap().get(req.getPoolId()));
+                failure.setPoolName(fullNameMap.get(req.getPoolId()));
                 // 保留失败主项的方向与分组，供前端展示具体错误
                 failure.setAdjustMode(resolveAdjustMode(req.getDirection()));
                 failure.setItemTag(MANUAL);
@@ -167,12 +198,16 @@ public class BatchFundPoolAdjustService {
                 failure.setFlowOptions(Collections.emptyList());
                 rows = Collections.singletonList(failure);
             }
+            // 4. 补全同组分组标识、用户调整权限与整组联动阻断
             boolean completeGroupValid = true;
             for (FundAdjustCheckDto.CheckResultItem row : rows) {
                 row.setAdjustGroupKey(row.getFundCode() + "_" + row.getAdjustGroupKey());
-                if (!ADMIN_USER_ID.equals(req.getCurrentUserId()) && !permitted.contains(row.getTargetPoolId())) {
+                if (!AdminUserIdUtil.isAdminUser(req.getCurrentUserId()) && !permitted.contains(row.getTargetPoolId())) {
                     List<String> failures = new ArrayList<>(row.getFailReasons());
-                    failures.add("当前用户没有投资池调整权限：" + row.getPoolName());
+                    String permMsg = "当前用户没有投资池调整权限：" + row.getPoolName();
+                    if (!failures.contains(permMsg) && failures.stream().noneMatch(msg -> msg.startsWith("当前用户没有投资池调整权限"))) {
+                        failures.add(permMsg);
+                    }
                     row.setFailReasons(failures);
                     row.setCanAdjust(false);
                 }
@@ -198,14 +233,17 @@ public class BatchFundPoolAdjustService {
      * 原子提交不含本地文件的基金批量申请
      *
      * 执行顺序：
-     * 1. 将每只基金的完整明细转换为单笔申请并原子写入
+     * 1. 先校验整批字段、用户身份和主项目标池
+     * 2. 将每只基金的完整明细转换为单笔申请并原子写入
      *
      * @param req 批次基金调库
      * @return 基金批量调库结果
      */
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public BatchFundAdjustDto addAdjustLog(BatchFundAdjustReq req) {
-        // 无本地文件时仍沿用相同整批复核与写入路径
+        // 1. 校验整批字段、操作人身份及目标池上下文
+        validateSubmitRequest(req);
+        // 2. 无本地文件时仍沿用相同整批复核与写入路径
         return submitBatch(req, null);
     }
 
@@ -237,7 +275,7 @@ public class BatchFundPoolAdjustService {
      * 将每只基金的完整明细转换为单笔申请并原子写入
      *
      * 执行顺序：
-     * 1. 复核整批字段、用户身份和主项目标池
+     * 1. 按基金代码聚合全部方向的主项和关系项
      * 2. 逐项构造基金独立申请，防止多主项、错误分组或主项方向伪造
      * 3. 原子提交基金批量申请，支持整批共用附件及完整关系项复核
      *
@@ -247,8 +285,6 @@ public class BatchFundPoolAdjustService {
      */
     private BatchFundAdjustDto submitBatch(BatchFundAdjustReq req,
                                            SysAttachmentService.SubmissionFiles submissionFiles) {
-        // 复核整批字段、用户身份和主项目标池
-        validateSubmitRequest(req);
         Map<String, List<BatchFundAdjustReq.AdjustItem>> byFund = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (BatchFundAdjustReq.AdjustItem item : req.getItems()) {
             // 按基金代码聚合全部方向的主项和关系项
@@ -358,7 +394,7 @@ public class BatchFundPoolAdjustService {
         }
         // 2. 查询用户直接或角色授予的调整权限
         Set<Long> permitted = queryAdjustablePoolIds(userId);
-        if (!ADMIN_USER_ID.equals(userId) && !permitted.contains(poolId)) {
+        if (!AdminUserIdUtil.isAdminUser(userId) && !permitted.contains(poolId)) {
             throw new BizException("当前用户无权调整目标投资池");
         }
         return permitted;
@@ -375,7 +411,7 @@ public class BatchFundPoolAdjustService {
      * @return 用户可调整的池 ID 集合，管理员无需查询权限并返回空集合
      */
     private Set<Long> queryAdjustablePoolIds(String userId) {
-        if (ADMIN_USER_ID.equals(userId)) {
+        if (AdminUserIdUtil.isAdminUser(userId)) {
             return Collections.emptySet();
         }
         Long numericUserId;
@@ -423,20 +459,21 @@ public class BatchFundPoolAdjustService {
      * 构造单只基金的一个手工目标池校验请求
      *
      * 执行顺序：
-     * 1. 基金单笔使用中文枚举方向
+     * 1. 透传操作人、基金评分与手工目标池方向，基金单笔使用中文枚举方向
      *
      * @param code 证券代码
-     * @param poolId 目标投资池 ID
-     * @param direction 请求中的调整方向编码
+     * @param batch 批量调库校验请求
      * @return 基金调库校验
      */
-    private FundAdjustCheckReq buildSingleCheckReq(String code, Long poolId, String direction) {
+    private FundAdjustCheckReq buildSingleCheckReq(String code, BatchFundAdjustReq batch) {
         FundAdjustCheckReq checkReq = new FundAdjustCheckReq();
         checkReq.setFundCode(code);
+        checkReq.setCurrentUserId(batch.getCurrentUserId());
+        checkReq.setFundScore(batch.getFundScore());
         FundAdjustCheckReq.CheckItem item = new FundAdjustCheckReq.CheckItem();
-        item.setTargetPoolId(poolId);
+        item.setTargetPoolId(batch.getPoolId());
         // 基金单笔使用中文枚举方向
-        item.setAdjustMode(resolveAdjustMode(direction));
+        item.setAdjustMode(resolveAdjustMode(batch.getDirection()));
         checkReq.setItems(Collections.singletonList(item));
         return checkReq;
     }

@@ -36,7 +36,7 @@ public class StockInfoBo {
     /**
      * 股票状态
      *
-     * L=上市、D=退市、N=未上市
+     * L=上市、N=未上市、D=退市、U=未知
      */
     private String securityStatus;
 
@@ -102,7 +102,11 @@ public class StockInfoBo {
     /** 备注 */
     private String memo;
 
-    /** 删除标记 */
+    /**
+     * 逻辑删除标志
+     *
+     * 0=正常、1=已删除
+     */
     private Integer isDeleted;
 
     /** 创建时间 */

@@ -15,6 +15,7 @@ import com.znty.rrs.entity.bo.InvestmentPoolBo;
 import com.znty.rrs.entity.bo.PoolPermissionBo;
 import com.znty.rrs.entity.bo.PoolRelationBo;
 import com.znty.rrs.entity.bo.SysAttachmentBo;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData;
 import com.znty.rrs.entity.fundpooladjust.FundAdjustCheckDto;
 import com.znty.rrs.exception.BizException;
 import com.znty.rrs.mapper.BatchFundPoolAdjustMapper;
@@ -143,11 +144,23 @@ public class BatchFundPoolAdjustServiceTest {
         });
         when(mapper.queryFundCurrentPoolIdList(anyString())).thenReturn(Collections.emptyList());
         when(mapper.queryAllPoolRelationList()).thenReturn(Collections.emptyList());
+        when(mapper.queryExcelStateList(anyList(), any(), any())).thenReturn(Collections.emptyList());
         AtomicLong sequence = new AtomicLong();
         when(mapper.addAdjustLog(any())).thenAnswer(invocation -> {
             FundAdjustLogBo log = invocation.getArgument(0);
             log.setId(sequence.incrementAndGet());
             return 1;
+        });
+        when(mapper.addExcelAdjustLogList(anyList())).thenAnswer(invocation -> {
+            List<FundAdjustLogBo> logs = invocation.getArgument(0);
+            for (FundAdjustLogBo log : logs) {
+                log.setId(sequence.incrementAndGet());
+            }
+            return logs.size();
+        });
+        when(mapper.addExcelAdjustStepList(anyList())).thenAnswer(invocation -> {
+            List<FundAdjustStepBo> steps = invocation.getArgument(0);
+            return steps.size();
         });
         FlowDefinitionBo definition = new FlowDefinitionBo();
         definition.setId(100L);
@@ -197,21 +210,23 @@ public class BatchFundPoolAdjustServiceTest {
         // 将单笔校验结果完整转换为批量提交请求
         BatchFundAdjustReq req = buildSubmitRequest("in", "FUND001.SH", "FUND002.SH");
         BatchFundAdjustDto result = batchService.addAdjustLog(req);
-        ArgumentCaptor<FundAdjustLogBo> logs = ArgumentCaptor.forClass(FundAdjustLogBo.class);
-        verify(mapper, times(4)).addAdjustLog(logs.capture());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<FundAdjustLogBo>> batchCaptor = ArgumentCaptor.forClass(List.class);
+        verify(mapper).addExcelAdjustLogList(batchCaptor.capture());
+        List<FundAdjustLogBo> logs = batchCaptor.getValue();
         assertThat(result.getFundCount()).isEqualTo(2);
         assertThat(result.getSubmitCount()).isEqualTo(4);
         assertThat(result.getAdjustBatchNos()).hasSize(2).doesNotHaveDuplicates();
-        assertThat(logs.getAllValues()).extracting(FundAdjustLogBo::getAuditStatus).containsOnly("00");
-        assertThat(logs.getAllValues()).extracting(FundAdjustLogBo::getFundScore).containsOnly(BigDecimal.ZERO);
-        assertThat(logs.getAllValues()).extracting(FundAdjustLogBo::getNeedRiskLeaderApproval).containsOnly(0);
-        assertThat(logs.getAllValues()).extracting(FundAdjustLogBo::getFundInvestmentType).containsOnly("stock");
-        assertThat(logs.getAllValues()).extracting(FundAdjustLogBo::getAdjustMode)
+        assertThat(logs).extracting(FundAdjustLogBo::getAuditStatus).containsOnly("00");
+        assertThat(logs).extracting(FundAdjustLogBo::getFundScore).containsOnly(BigDecimal.ZERO);
+        assertThat(logs).extracting(FundAdjustLogBo::getNeedRiskLeaderApproval).containsOnly(0);
+        assertThat(logs).extracting(FundAdjustLogBo::getFundInvestmentType).containsOnly("stock");
+        assertThat(logs).extracting(FundAdjustLogBo::getAdjustMode)
                 .containsExactly("调入", "调出", "调入", "调出");
-        assertThat(logs.getAllValues().get(0).getAdjustBatchNo())
-                .isEqualTo(logs.getAllValues().get(1).getAdjustBatchNo()).startsWith("FUND-");
-        assertThat(logs.getAllValues().get(0).getFundName()).isEqualTo("权威基金FUND001.SH");
-        assertThat(logs.getAllValues().get(0).getAdjustType()).isEqualTo("手动批量调整");
+        assertThat(logs.get(0).getAdjustBatchNo())
+                .isEqualTo(logs.get(1).getAdjustBatchNo()).startsWith("FUND-");
+        assertThat(logs.get(0).getFundName()).isEqualTo("权威基金FUND001.SH");
+        assertThat(logs.get(0).getAdjustType()).isEqualTo("手动批量调整");
         verify(mapper, never()).addFundPoolStatus(any());
     }
 
@@ -219,12 +234,15 @@ public class BatchFundPoolAdjustServiceTest {
     @Test
     public void shouldSubmitOutboundWithNormalFlow() {
         when(mapper.queryFundCurrentPoolIdList(anyString())).thenReturn(Collections.singletonList(10L));
+        when(mapper.queryExcelStateList(anyList(), any(), any())).thenAnswer(invocation ->
+                buildCurrentStates(invocation.getArgument(0), Collections.singletonList(10L)));
         // 保留调出方向并构造有效单基金申请
         BatchFundAdjustDto result = batchService.addAdjustLog(buildSubmitRequest("out", "FUND001.SH"));
         assertThat(result.getSubmitCount()).isEqualTo(1);
-        ArgumentCaptor<FundAdjustLogBo> logs = ArgumentCaptor.forClass(FundAdjustLogBo.class);
-        verify(mapper).addAdjustLog(logs.capture());
-        assertThat(logs.getValue().getFlowType()).isEqualTo("normalOutbound");
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<FundAdjustLogBo>> batchCaptor = ArgumentCaptor.forClass(List.class);
+        verify(mapper).addExcelAdjustLogList(batchCaptor.capture());
+        assertThat(batchCaptor.getValue().get(0).getFlowType()).isEqualTo("normalOutbound");
         verify(mapper, never()).deleteFundPoolStatus(anyString(), any());
     }
 
@@ -262,7 +280,7 @@ public class BatchFundPoolAdjustServiceTest {
         // 批量校验须传播同组失败状态
         BatchFundAdjustDto result = batchService.checkAdjust(buildCheckRequest("in", "FUND001.SH"));
         assertThat(result.getItems()).hasSize(2).allMatch(row -> !row.isCanAdjust());
-        assertThat(result.getItems().get(0).getFailReasons()).contains("同一基金调库分组存在未通过的调整项");
+        assertThat(result.getItems().get(0).getFailReasons()).anyMatch(reason -> reason.contains("基金池20"));
     }
 
     /** 主档失效按基金返回失败结果，允许其他正常基金继续校验。 */
@@ -448,17 +466,22 @@ public class BatchFundPoolAdjustServiceTest {
         order.verify(mapper).queryFundListForUpdate(Arrays.asList("FUND001.SH", "FUND002.SH"));
     }
 
-    /** 重复点击提交仍由基金单笔三十秒检测阻止。 */
+    /** 重复点击提交仍由基金批量三十秒检测阻止 */
     @Test
     public void submitShouldRejectRecentDuplicate() {
         // 对校验通过请求模拟近期已存在相同申请
         BatchFundAdjustReq req = buildSubmitRequest("in", "FUND001.SH");
-        when(mapper.queryRecentDuplicate("FUND001.SH", 10L, "调入", "1")).thenReturn(true);
+        AssetExcelCheckData.State recent = new AssetExcelCheckData.State();
+        recent.setObjectCode("FUND001.SH");
+        recent.setPoolId(10L);
+        recent.setStateType("recent");
+        recent.setAdjustMode("调入");
+        when(mapper.queryExcelStateList(anyList(), eq("1"), any())).thenReturn(Collections.singletonList(recent));
         assertThatThrownBy(() -> batchService.addAdjustLog(req)).hasMessageContaining("短时间内重复提交");
-        verify(mapper, never()).addAdjustLog(any());
+        verify(mapper, never()).addExcelAdjustLogList(anyList());
     }
 
-    /** 使用真实 H2 事务验证新增公开批量入口的后组写入失败全批回滚。 */
+    /** 使用真实 H2 事务验证新增公开批量入口的步骤写入失败全批回滚 */
     @Test
     public void batchEntryShouldRollbackAllLogsAndStepsWhenLaterPersistenceFails() {
         String javaVersion = System.getProperty("java.specification.version");
@@ -472,17 +495,23 @@ public class BatchFundPoolAdjustServiceTest {
             jdbc.execute("CREATE TABLE test_fund_step (log_id BIGINT)");
             AtomicLong sequence = new AtomicLong();
             doAnswer(invocation -> {
-                FundAdjustLogBo log = invocation.getArgument(0);
-                log.setId(sequence.incrementAndGet());
-                return jdbc.update("INSERT INTO test_fund_log (id) VALUES (?)", log.getId());
-            }).when(mapper).addAdjustLog(any());
-            doAnswer(invocation -> {
-                FundAdjustStepBo step = invocation.getArgument(0);
-                if (Long.valueOf(2L).equals(step.getAdjustLogId())) {
-                    throw new BizException("模拟第二只基金步骤持久化失败");
+                List<FundAdjustLogBo> logs = invocation.getArgument(0);
+                for (FundAdjustLogBo log : logs) {
+                    log.setId(sequence.incrementAndGet());
+                    jdbc.update("INSERT INTO test_fund_log (id) VALUES (?)", log.getId());
                 }
-                return jdbc.update("INSERT INTO test_fund_step (log_id) VALUES (?)", step.getAdjustLogId());
-            }).when(mapper).addAdjustStep(any());
+                return logs.size();
+            }).when(mapper).addExcelAdjustLogList(anyList());
+            doAnswer(invocation -> {
+                List<FundAdjustStepBo> steps = invocation.getArgument(0);
+                for (FundAdjustStepBo step : steps) {
+                    if (Long.valueOf(2L).equals(step.getAdjustLogId())) {
+                        throw new BizException("模拟第二只基金步骤持久化失败");
+                    }
+                    jdbc.update("INSERT INTO test_fund_step (log_id) VALUES (?)", step.getAdjustLogId());
+                }
+                return steps.size();
+            }).when(mapper).addExcelAdjustStepList(anyList());
             TransactionInterceptor interceptor = new TransactionInterceptor(
                     new DataSourceTransactionManager(database), new AnnotationTransactionAttributeSource());
             ProxyFactory factory = new ProxyFactory(fundService);
@@ -582,5 +611,25 @@ public class BatchFundPoolAdjustServiceTest {
         relation.setRelationType(type);
         when(mapper.queryAllPoolRelationList()).thenReturn(Collections.singletonList(relation));
         when(mapper.queryFundCurrentPoolIdList(anyString())).thenReturn(currentPools);
+        when(mapper.queryExcelStateList(anyList(), any(), any())).thenAnswer(invocation ->
+                buildCurrentStates(invocation.getArgument(0), currentPools));
+    }
+
+    /** 构造批量状态预加载返回的在池记录 */
+    private List<AssetExcelCheckData.State> buildCurrentStates(List<String> codes, List<Long> currentPools) {
+        List<AssetExcelCheckData.State> states = new ArrayList<>();
+        if (codes == null || currentPools == null) {
+            return states;
+        }
+        for (String code : codes) {
+            for (Long poolId : currentPools) {
+                AssetExcelCheckData.State state = new AssetExcelCheckData.State();
+                state.setObjectCode(code);
+                state.setPoolId(poolId);
+                state.setStateType("current");
+                states.add(state);
+            }
+        }
+        return states;
     }
 }

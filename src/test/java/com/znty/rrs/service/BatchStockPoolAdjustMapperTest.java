@@ -144,12 +144,11 @@ public class BatchStockPoolAdjustMapperTest {
         assertThat(mapper.queryStockPage(req)).isEmpty();
     }
 
-    /** 池分页只包含启用股票叶子池，数量按独立有效成员去重。 */
+    /** 池分页只包含启用股票叶子池，当前数量交由服务层按批次汇总回填 */
     @Test
     public void poolPageShouldReturnEnabledStockLeavesAndDistinctStockCount() {
         BatchStockPoolAdjustReq req = new BatchStockPoolAdjustReq();
         assertThat(mapper.queryPoolPage(req)).extracting(BatchStockPoolDto::getId).containsExactly(10L, 40L);
-        assertThat(mapper.queryPoolPage(req)).extracting(BatchStockPoolDto::getCurrentCount).containsExactly(1, 0);
         req.setPoolIds(Collections.singletonList(40L));
         assertThat(mapper.queryPoolPage(req)).extracting(BatchStockPoolDto::getId).containsExactly(40L);
         assertThat(mapper.queryEnabledStockLeafPoolCount(10L)).isEqualTo(1);

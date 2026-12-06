@@ -32,6 +32,22 @@
                , fi.latest_scale
                , fi.previous_close_price
                , fi.premium_discount_rate
+               <choose>
+                   <when test="currentUserId != null and currentUserId != ''">
+                       , (
+                           SELECT MIN(ms.id)
+                           FROM my_security_pool ms
+                           WHERE ms.security_code = ips.fund_code
+                             AND ms.user_id = #{currentUserId}
+                             AND ms.security_type = ips.security_type
+                             AND ms.market = fi.market_code
+                             AND ms.status = 'use'
+                         ) AS myFundPoolId
+                   </when>
+                   <otherwise>
+                       , NULL AS myFundPoolId
+                   </otherwise>
+               </choose>
         FROM ip_pool_status_fund ips
         LEFT JOIN ip_investment_pool p ON ips.target_pool_id = p.id
                                       AND p.is_deleted = 0
@@ -63,10 +79,22 @@
                 AND ips.entry_time >= #{entryTimeStart}
             </if>
             <if test="entryTimeEnd != null and entryTimeEnd != ''">
-                AND ips.entry_time &lt;= #{entryTimeEnd}
+                AND ips.entry_time &lt;= CASE WHEN CHAR_LENGTH(#{entryTimeEnd}) = 10
+                    THEN CONCAT(#{entryTimeEnd}, ' 23:59:59') ELSE #{entryTimeEnd} END
             </if>
             <if test="adjusterName != null and adjusterName != ''">
                 AND ips.adjuster_name LIKE CONCAT('%', #{adjusterName}, '%')
+            </if>
+            <if test="myFunds == true and currentUserId != null and currentUserId != ''">
+                AND EXISTS (
+                    SELECT 1
+                    FROM my_security_pool ms
+                    WHERE ms.security_code = ips.fund_code
+                      AND ms.user_id = #{currentUserId}
+                      AND ms.security_type = ips.security_type
+                      AND ms.market = fi.market_code
+                      AND ms.status = 'use'
+                )
             </if>
         </where>
         ORDER BY ips.entry_time DESC
@@ -86,4 +114,46 @@
         ORDER BY dst.sort_order ASC
                  , ips.security_type ASC
     </select>
+
+    <!-- 查询及锁定基金收藏主行，品种由基金字典核实 -->
+    <select id="queryFundForFavorite" resultType="com.znty.rrs.entity.bo.MySecurityPoolBo">
+        SELECT fi.fund_code AS security_code
+               , fi.security_type
+               , fi.market_code AS market
+        FROM rrs_fundinfo fi
+        INNER JOIN dict_security_type dst ON dst.security_type = fi.security_type
+                                         AND dst.category_type = 'fund'
+                                         AND dst.is_deleted = 0
+        WHERE fi.fund_code = #{fundCode}
+          AND fi.is_deleted = 0
+        FOR UPDATE
+    </select>
+
+    <!-- 查询本人有效基金自选代码，按基金品种和市场隔离 -->
+    <select id="queryFavoritedCodeList" resultType="java.lang.String">
+        SELECT DISTINCT ms.security_code
+        FROM my_security_pool ms
+        INNER JOIN rrs_fundinfo fi ON fi.fund_code = ms.security_code
+                                  AND fi.is_deleted = 0
+                                  AND fi.security_type = ms.security_type
+                                  AND fi.market_code = ms.market
+        INNER JOIN dict_security_type dst ON dst.security_type = fi.security_type
+                                         AND dst.category_type = 'fund'
+                                         AND dst.is_deleted = 0
+        WHERE ms.user_id = #{userId}
+          AND ms.status = 'use'
+        ORDER BY ms.security_code
+    </select>
+
+    <!-- 按用户、基金品种和市场停用本人有效自选记录，保留历史数据 -->
+    <update id="deleteFundFromMyPool">
+        UPDATE my_security_pool
+        SET status = 'del'
+            , update_time = NOW()
+        WHERE user_id = #{userId}
+          AND security_code = #{fundCode}
+          AND security_type = #{securityType}
+          AND market = #{market}
+          AND status = 'use'
+    </update>
 </mapper>

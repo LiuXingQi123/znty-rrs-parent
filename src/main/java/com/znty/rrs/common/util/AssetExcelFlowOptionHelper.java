@@ -4,6 +4,7 @@ import com.znty.rrs.common.enums.FlowStatus;
 import com.znty.rrs.common.enums.FlowType;
 import com.znty.rrs.entity.bo.FlowDefinitionBo;
 import com.znty.rrs.entity.bo.InvestmentPoolBo;
+import com.znty.rrs.entity.excelimport.AssetExcelCheckData;
 import com.znty.rrs.entity.securitypooladjust.AdjustCheckDto.FlowOption;
 import com.znty.rrs.mapper.FlowMapper;
 import java.util.Collections;
@@ -37,6 +38,20 @@ public final class AssetExcelFlowOptionHelper {
      * @return 配置与启用定义一致的候选，未配置、未启用或 ID 与 Key 不一致时返回 null
      */
     public static FlowOption resolveConfiguredBatchFlow(InvestmentPoolBo pool, String adjustMode, FlowMapper flowMapper) {
+        return resolveConfiguredBatchFlow(pool, adjustMode, flowMapper, null);
+    }
+
+    /**
+     * 按方向读取批量流程配置并复用本轮流程定义缓存
+     *
+     * @param pool 当前目标池
+     * @param adjustMode 调入或调出编码
+     * @param flowMapper 流程定义查询组件
+     * @param cache 本轮校验缓存，可为空
+     * @return 配置与启用定义一致的候选，未配置、未启用或 ID 与 Key 不一致时返回 null
+     */
+    public static FlowOption resolveConfiguredBatchFlow(InvestmentPoolBo pool, String adjustMode,
+                                                        FlowMapper flowMapper, AssetExcelCheckData cache) {
         // 沿用证券池按方向取批量配置和设置候选名称的规则
         List<FlowOption> options = BatchAdjustFlowOptionHelper.appendConfiguredBatchFlow(
                 Collections.emptyList(), pool, adjustMode);
@@ -45,8 +60,34 @@ public final class AssetExcelFlowOptionHelper {
         }
         FlowOption option = options.get(0);
         String configuredKey = option.getFlowKey() == null ? "" : option.getFlowKey().trim();
-        FlowDefinitionBo flow = option.getFlowId() == null
-                ? flowMapper.queryActiveFlowByKey(configuredKey) : flowMapper.queryFlowById(option.getFlowId());
+        FlowDefinitionBo flow;
+        if (option.getFlowId() == null) {
+            if (cache != null) {
+                if (cache.cachedFlowKeys.add(configuredKey)) {
+                    FlowDefinitionBo loaded = flowMapper.queryActiveFlowByKey(configuredKey);
+                    if (loaded != null) {
+                        cache.flowByKey.put(configuredKey, loaded);
+                        if (loaded.getId() != null) {
+                            cache.cachedFlowIds.add(loaded.getId());
+                            cache.flowDefinitions.put(loaded.getId(), loaded);
+                        }
+                    }
+                }
+                flow = cache.flowByKey.get(configuredKey);
+            } else {
+                flow = flowMapper.queryActiveFlowByKey(configuredKey);
+            }
+        } else if (cache != null) {
+            if (cache.cachedFlowIds.add(option.getFlowId())) {
+                FlowDefinitionBo loaded = flowMapper.queryFlowById(option.getFlowId());
+                if (loaded != null) {
+                    cache.flowDefinitions.put(option.getFlowId(), loaded);
+                }
+            }
+            flow = cache.flowDefinitions.get(option.getFlowId());
+        } else {
+            flow = flowMapper.queryFlowById(option.getFlowId());
+        }
         if (flow == null || !FlowStatus.ACTIVE.getCode().equals(flow.getStatus())
                 || (!configuredKey.isEmpty() && !configuredKey.equals(flow.getFlowKey()))) {
             return null;

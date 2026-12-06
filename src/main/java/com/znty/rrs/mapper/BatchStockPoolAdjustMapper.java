@@ -8,10 +8,11 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 /**
- * 股票池批量调整只读数据访问组件，写入复用股票单笔服务
+ * 股票池批量调整只读数据访问接口，业务写入复用股票单笔服务
  */
 @Mapper
 public interface BatchStockPoolAdjustMapper {
+
     /**
      * 分页查询已启用、支持股票且无启用子池的目标池，并统计各池当前股票数量
      *

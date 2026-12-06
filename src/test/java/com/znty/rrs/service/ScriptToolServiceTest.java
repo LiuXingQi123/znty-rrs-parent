@@ -8,9 +8,11 @@ import org.junit.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.File;
-import java.sql.Statement;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import javax.sql.DataSource;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -198,6 +200,12 @@ public class ScriptToolServiceTest {
         assertTrue(tables.containsKey("znty_rrs.ip_adjust_log"));
         assertTrue(tables.containsKey("znty_rrs.ip_adjust_security_snapshot"));
         assertTrue(tables.containsKey("znty_rrs.ip_adjust_security_snapshot_crmw"));
+        assertTrue(tables.containsKey("znty_rrs.ip_adjust_fund_snapshot"));
+        assertTrue(tables.containsKey("znty_rrs.ip_adjust_stock_snapshot"));
+        // 验证共用自选表 security_code 已扩宽至 VARCHAR(100) 兼容基金/股票/债券长代码
+        Object mySecurityTable = tables.get("znty_rrs.my_security_pool");
+        Map<?, ?> mySecurityColumns = (Map<?, ?>) ReflectionTestUtils.getField(mySecurityTable, "columns");
+        assertEquals("varchar(100)|YES|", mySecurityColumns.get("security_code"));
         assertEquals(tables.keySet(), healthTables.keySet());
     }
 
@@ -414,14 +422,15 @@ public class ScriptToolServiceTest {
         // 表数/文件数随脚本增减变化，只断言与清单动态一致，避免硬编码漂移
         assertTrue(schemaTableCount != null && schemaTableCount > 0);
         assertEquals(Integer.valueOf(1), externalImportTableCount);
-        assertEquals(Integer.valueOf(8), fundSchemaTableCount);
-        assertEquals(Integer.valueOf(8), fundDemoTableCount);
+        assertEquals(Integer.valueOf(9), fundSchemaTableCount);
+        assertEquals(Integer.valueOf(10), fundDemoTableCount);
         assertEquals(Integer.valueOf(clearItems.size()), clearTableCount);
         assertTrue(clearItems.contains("ip_adjust_security_snapshot"));
         assertTrue(clearItems.contains("ip_adjust_security_snapshot_crmw"));
         assertTrue(!clearItems.contains("ip_adjust_log_fund"));
         assertTrue(!clearItems.contains("ip_adjust_step_fund"));
         assertTrue(!clearItems.contains("ip_pool_status_fund"));
+        assertTrue(!clearItems.contains("ip_adjust_fund_snapshot"));
         assertTrue(clearItems.contains("rrs_temp_fund_code_update_log"));
         assertFalse(clearItems.contains("rrs_temp_fund_code"));
         assertFalse(clearItems.contains("rrs_temp_fund_code_evt"));
@@ -528,6 +537,102 @@ public class ScriptToolServiceTest {
         verify(statement, never()).execute("INSERT INTO `rrs_securityinfo` (`wind_code`) VALUES ('TMP001')");
         assertEquals(Collections.singletonList(
                 "rrs_security_pool_adjust_demo_data.sql -> znty_rrs.ip_adjust_log"), executedItems);
+    }
+
+    /** 验证基金调库运行态一键清空任务已注册，且仅清理基金四张运行表与基金日志附件关联 */
+    @Test
+    public void shouldRegisterAndExecuteClearFundAdjustFlowTask() throws Exception {
+        ScriptToolService service = new ScriptToolService();
+        ReflectionTestUtils.setField(service, "sqlPath", "sql");
+        DataSource source = mock(DataSource.class);
+        Connection connection = mock(Connection.class);
+        Statement statement = mock(Statement.class);
+        when(source.getConnection()).thenReturn(connection);
+        when(connection.createStatement()).thenReturn(statement);
+        when(connection.prepareStatement(anyString())).thenReturn(mock(PreparedStatement.class));
+        ReflectionTestUtils.setField(service, "dataSource", source);
+
+        List<ScriptTaskDto> tasks = service.queryScriptTaskList(new ScriptToolReq());
+        ScriptTaskDto clearFund = tasks.stream()
+                .filter(task -> "CLEAR_FUND_ADJUST_FLOW".equals(task.getTaskCode()))
+                .findFirst()
+                .orElse(null);
+        assertTrue("应注册 CLEAR_FUND_ADJUST_FLOW 任务", clearFund != null);
+        assertEquals("CLEAR_FUND_ADJUST_FLOW", clearFund.getConfirmText());
+        assertEquals(Integer.valueOf(5), clearFund.getTableCount());
+        assertEquals(Arrays.asList("ip_adjust_fund_snapshot", "ip_adjust_step_fund", "ip_pool_status_fund",
+                "ip_adjust_log_fund", "sys_attachment(table_name=ip_adjust_log_fund)"), clearFund.getItems());
+
+        ScriptToolReq req = new ScriptToolReq();
+        req.setTaskCode("CLEAR_FUND_ADJUST_FLOW");
+        req.setConfirmText("CLEAR_FUND_ADJUST_FLOW");
+        ScriptExecuteResultDto result = service.executeScriptTask(req);
+        assertEquals(result.getErrorMessage(), "success", result.getStatus());
+        verify(statement).execute("DELETE FROM `znty_rrs`.`sys_attachment` WHERE `table_name` = 'ip_adjust_log_fund'");
+        verify(statement).execute("TRUNCATE TABLE `ip_adjust_fund_snapshot`");
+        verify(statement).execute("TRUNCATE TABLE `ip_adjust_step_fund`");
+        verify(statement).execute("TRUNCATE TABLE `ip_pool_status_fund`");
+        verify(statement).execute("TRUNCATE TABLE `ip_adjust_log_fund`");
+    }
+
+    /** 验证业务完整性规则覆盖基金/股票运行态及快照，且 my-security 按证券大类核对债券/基金/股票主档不误报 */
+    @Test
+    public void shouldCoverFundStockIntegrityRulesAndMultiAssetMySecurityCheck() throws Exception {
+        ScriptToolService service = new ScriptToolService();
+        @SuppressWarnings("unchecked")
+        List<?> rules = (List<?>) ReflectionTestUtils.invokeMethod(service, "queryIntegrityRules");
+        Set<String> codes = new HashSet<>();
+        String mySecuritySql = null;
+        for (Object rule : rules) {
+            String code = (String) ReflectionTestUtils.getField(rule, "code");
+            codes.add(code);
+            if ("my-security".equals(code)) {
+                mySecuritySql = (String) ReflectionTestUtils.getField(rule, "sql");
+            }
+        }
+        for (String expectedCode : Arrays.asList(
+                "fund-adjust-step-log", "fund-adjust-step-batch", "fund-pool-status-log",
+                "fund-adjust-snapshot-log", "fund-pool-status-audit", "fund-pool-status-duplicate",
+                "fund-pool-status-pool",
+                "stock-adjust-step-log", "stock-adjust-step-batch", "stock-pool-status-log",
+                "stock-adjust-snapshot-log", "stock-pool-status-audit", "stock-pool-status-duplicate",
+                "stock-pool-status-pool",
+                "my-security")) {
+            assertTrue("缺少健康检查规则: " + expectedCode, codes.contains(expectedCode));
+        }
+        assertTrue(mySecuritySql != null && mySecuritySql.contains("rrs_fundinfo") && mySecuritySql.contains("rrs_stockinfo"));
+
+        // Java 11+ 环境在内存库实测 my-security SQL：债券/基金/股票有效收藏均不触发警告，仅缺失主档的记录命中
+        String version = System.getProperty("java.specification.version");
+        int major = Integer.parseInt(version.startsWith("1.") ? version.substring(2) : version);
+        if (major >= 11) {
+            try (Connection conn = DriverManager.getConnection(
+                    "jdbc:h2:mem:my_sec_integrity_" + System.nanoTime() + ";MODE=MySQL;DATABASE_TO_UPPER=false",
+                    "sa", "");
+                 Statement stmt = conn.createStatement()) {
+                stmt.execute("CREATE SCHEMA znty_rrs");
+                stmt.execute("CREATE TABLE znty_rrs.dict_security_type (security_type VARCHAR(64), category_type VARCHAR(32), is_deleted INT)");
+                stmt.execute("CREATE TABLE znty_rrs.rrs_securityinfo (wind_code VARCHAR(100))");
+                stmt.execute("CREATE TABLE znty_rrs.rrs_fundinfo (fund_code VARCHAR(100), is_deleted INT)");
+                stmt.execute("CREATE TABLE znty_rrs.rrs_stockinfo (stock_code VARCHAR(100), is_deleted INT)");
+                stmt.execute("CREATE TABLE znty_rrs.my_security_pool (security_code VARCHAR(100), security_type VARCHAR(32))");
+                stmt.execute("INSERT INTO znty_rrs.dict_security_type VALUES ('mtn','bond',0),('open_fund','fund',0),('a_share','stock',0)");
+                stmt.execute("INSERT INTO znty_rrs.rrs_securityinfo VALUES ('MTN001.IB')");
+                stmt.execute("INSERT INTO znty_rrs.rrs_fundinfo VALUES ('FUND_LONG_CODE_000000000000000000000001.OF',0)");
+                stmt.execute("INSERT INTO znty_rrs.rrs_stockinfo VALUES ('600001.SH',0)");
+                stmt.execute("INSERT INTO znty_rrs.my_security_pool VALUES ('MTN001.IB','mtn'),('FUND_LONG_CODE_000000000000000000000001.OF','open_fund'),('600001.SH','a_share')");
+                try (ResultSet rs = stmt.executeQuery(mySecuritySql)) {
+                    assertTrue(rs.next());
+                    assertEquals(0L, rs.getLong(1));
+                }
+                // 插入一条缺失基金主档的孤儿收藏，应精准检出 1 条异常
+                stmt.execute("INSERT INTO znty_rrs.my_security_pool VALUES ('MISSING_FUND.OF','open_fund')");
+                try (ResultSet rs = stmt.executeQuery(mySecuritySql)) {
+                    assertTrue(rs.next());
+                    assertEquals(1L, rs.getLong(1));
+                }
+            }
+        }
     }
 
     /** 递归收集 sql/ 目录下的 SQL 相对路径，并统一使用正斜杠。 */

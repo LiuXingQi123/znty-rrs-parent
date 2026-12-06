@@ -97,6 +97,9 @@ public class ScriptToolService {
     /** 初始化基金专属 Demo 数据任务编码 */
     private static final String TASK_INIT_FUND_DEMO = "INIT_FUND_DEMO";
 
+    /** 基金调库运行态清空任务 */
+    private static final String TASK_CLEAR_FUND_ADJUST_FLOW = "CLEAR_FUND_ADJUST_FLOW";
+
     /** 股票专属建表任务 */
     private static final String TASK_INIT_STOCK_SCHEMA = "INIT_STOCK_SCHEMA";
 
@@ -1127,6 +1130,11 @@ public class ScriptToolService {
             executeSqlFiles(queryFundDemoFiles(), executedItems);
             return;
         }
+        if (TASK_CLEAR_FUND_ADJUST_FLOW.equals(taskCode)) {
+            // 只清空基金运行表及其附件关联
+            clearFundAdjustFlowData(executedItems);
+            return;
+        }
         if (TASK_INIT_STOCK_SCHEMA.equals(taskCode)) {
             // 独立重建股票基础与运行表，脚本只清理股票日志附件关联
             executeSqlFiles(queryStockSchemaFiles(), executedItems);
@@ -1219,6 +1227,42 @@ public class ScriptToolService {
     }
 
     /**
+     * 仅解除基金调库日志的附件关联，保留公共报告库与其他资产附件
+     *
+     * 执行顺序：
+     * 1. 删除关联基金调库日志的附件记录，再把本次清理项写入执行结果
+     *
+     * @param stmt 语句
+     * @param executedItems 已执行脚本的记录列表
+     */
+    private void deleteFundAdjustAttachmentBindings(Statement stmt, List<String> executedItems) throws Exception {
+        stmt.execute("DELETE FROM `znty_rrs`.`sys_attachment` WHERE `table_name` = 'ip_adjust_log_fund'");
+        executedItems.add("sys_attachment(table_name=ip_adjust_log_fund)");
+    }
+
+    /**
+     * 独立清空基金调库运行表
+     *
+     * 执行顺序：
+     * 1. 仅解除基金日志附件关联，保留公共报告与物理文件
+     * 2. 清空基金运行态表，不含公共附件、报告、基金主档、净值、临时代码登记或其他资产运行表
+     *
+     * @param executedItems 已执行脚本的记录列表
+     */
+    private void clearFundAdjustFlowData(List<String> executedItems) throws Exception {
+        try (Connection conn = dataSource.getConnection(); Statement stmt = conn.createStatement()) {
+            stmt.execute("USE `znty_rrs`");
+            // 在日志 ID 被复用前解除旧附件关联
+            deleteFundAdjustAttachmentBindings(stmt, executedItems);
+            // 基金运行态表，不含公共附件、报告或其他资产运行表
+            for (String table : queryFundAdjustFlowRuntimeTables()) {
+                stmt.execute("TRUNCATE TABLE `" + table + "`");
+                executedItems.add(table);
+            }
+        }
+    }
+
+    /**
      * 独立清空股票调库运行表
      *
      * 执行顺序：
@@ -1275,6 +1319,10 @@ public class ScriptToolService {
         // 构建可清空表白名单索引
         Map<String, ScriptTableDto> tableMap = queryClearTableMap();
         try (Connection conn = dataSource.getConnection(); Statement stmt = conn.createStatement()) {
+            if (selectedKeySet.contains("znty_rrs.ip_adjust_log_fund")) {
+                // 自定义重置基金日志时同样解除旧附件，避免 ID 复用误关联
+                deleteFundAdjustAttachmentBindings(stmt, executedItems);
+            }
             if (selectedKeySet.contains("znty_rrs.ip_adjust_log_stock")) {
                 // 自定义重置股票日志时同样解除旧附件，避免 ID 复用误关联
                 deleteStockAdjustAttachmentBindings(stmt, executedItems);
@@ -1557,6 +1605,10 @@ public class ScriptToolService {
             String sqlText = new String(Files.readAllBytes(sqlFile.toPath()), StandardCharsets.UTF_8);
             // 解析脚本内可执行语句
             fillScriptFileStatementInfo(dto, splitSqlStatements(sqlText));
+            if (fileName.startsWith("fund/rrs_fund_pool_adjust")) {
+                // 基金日志脚本只删除本模块附件绑定，不清空公共附件表
+                dto.getAffectedTables().add("sys_attachment(table_name=ip_adjust_log_fund)");
+            }
             if (fileName.startsWith("stock/rrs_stock_pool_adjust")) {
                 // 股票日志脚本只删除本模块附件绑定，不清空公共附件表
                 dto.getAffectedTables().add("sys_attachment(table_name=ip_adjust_log_stock)");
@@ -2184,6 +2236,50 @@ public class ScriptToolService {
         rules.add(buildIntegrityRule("crmw-status-pool", "投资池", "ip_pool_status_crmw → ip_investment_pool", "CRMW 目标投资池",
                 "SELECT COUNT(*) FROM znty_rrs.ip_pool_status_crmw p LEFT JOIN znty_rrs.ip_investment_pool i ON i.id = p.target_pool_id WHERE p.target_pool_id IS NOT NULL AND i.id IS NULL",
                 STATUS_FAILED, "CRMW 状态引用了不存在的投资池", "修正目标池 ID 或补回投资池配置"));
+        // 构建业务完整性规则（基金调库运行态）
+        rules.add(buildIntegrityRule("fund-adjust-step-log", "基金调库", "ip_adjust_step_fund → ip_adjust_log_fund", "基金审批步骤关联申请",
+                "SELECT COUNT(*) FROM znty_rrs.ip_adjust_step_fund s LEFT JOIN znty_rrs.ip_adjust_log_fund l ON l.id = s.adjust_log_id WHERE l.id IS NULL",
+                STATUS_FAILED, "存在找不到基金调库申请的审批步骤", "清理孤儿基金步骤或补回对应基金调库申请"));
+        rules.add(buildIntegrityRule("fund-adjust-step-batch", "基金调库", "ip_adjust_step_fund.adjust_batch_no", "基金步骤批次号一致性",
+                "SELECT COUNT(*) FROM znty_rrs.ip_adjust_step_fund s JOIN znty_rrs.ip_adjust_log_fund l ON l.id = s.adjust_log_id WHERE COALESCE(s.adjust_batch_no, '') != COALESCE(l.adjust_batch_no, '')",
+                STATUS_FAILED, "基金步骤批次号与申请批次号不一致", "按基金调库申请批次号修正步骤记录"));
+        rules.add(buildIntegrityRule("fund-pool-status-log", "基金调库", "ip_pool_status_fund → ip_adjust_log_fund", "基金池状态来源申请",
+                "SELECT COUNT(*) FROM znty_rrs.ip_pool_status_fund p LEFT JOIN znty_rrs.ip_adjust_log_fund l ON l.id = p.adjust_log_id WHERE l.id IS NULL",
+                STATUS_FAILED, "存在找不到来源申请的基金池状态", "清理孤儿基金池状态或补回来源申请"));
+        rules.add(buildIntegrityRule("fund-adjust-snapshot-log", "基金调库", "ip_adjust_fund_snapshot → ip_adjust_log_fund", "基金调库快照来源申请",
+                "SELECT COUNT(*) FROM znty_rrs.ip_adjust_fund_snapshot s LEFT JOIN znty_rrs.ip_adjust_log_fund l ON l.id = s.adjust_log_id WHERE s.adjust_log_id IS NOT NULL AND l.id IS NULL",
+                STATUS_FAILED, "存在找不到来源申请的基金调库信息快照", "清理孤儿基金快照或补回对应基金调库申请"));
+        rules.add(buildIntegrityRule("fund-pool-status-audit", "基金调库", "ip_pool_status_fund.audit_status", "基金池落地状态合法性",
+                "SELECT COUNT(*) FROM znty_rrs.ip_pool_status_fund WHERE COALESCE(is_deleted, 0) = 0 AND audit_status != '20'",
+                STATUS_FAILED, "基金当前池状态中存在非审批通过数据", "核对落池逻辑，仅保留 audit_status=20 的有效状态"));
+        rules.add(buildIntegrityRule("fund-pool-status-duplicate", "基金调库", "ip_pool_status_fund", "基金池有效状态重复",
+                "SELECT COALESCE(SUM(t.cnt - 1), 0) FROM (SELECT COUNT(*) cnt FROM znty_rrs.ip_pool_status_fund WHERE COALESCE(is_deleted, 0) = 0 GROUP BY fund_code, target_pool_id HAVING COUNT(*) > 1) t",
+                STATUS_FAILED, "同一基金在同一投资池存在多条有效状态", "合并重复基金池状态并补充业务唯一性校验"));
+        rules.add(buildIntegrityRule("fund-pool-status-pool", "投资池", "ip_pool_status_fund → ip_investment_pool", "基金池目标投资池",
+                "SELECT COUNT(*) FROM znty_rrs.ip_pool_status_fund p LEFT JOIN znty_rrs.ip_investment_pool i ON i.id = p.target_pool_id WHERE p.target_pool_id IS NOT NULL AND i.id IS NULL",
+                STATUS_FAILED, "基金池状态引用了不存在的投资池", "修正目标池 ID 或补回投资池配置"));
+        // 构建业务完整性规则（股票调库运行态）
+        rules.add(buildIntegrityRule("stock-adjust-step-log", "股票调库", "ip_adjust_step_stock → ip_adjust_log_stock", "股票审批步骤关联申请",
+                "SELECT COUNT(*) FROM znty_rrs.ip_adjust_step_stock s LEFT JOIN znty_rrs.ip_adjust_log_stock l ON l.id = s.adjust_log_id WHERE l.id IS NULL",
+                STATUS_FAILED, "存在找不到股票调库申请的审批步骤", "清理孤儿股票步骤或补回对应股票调库申请"));
+        rules.add(buildIntegrityRule("stock-adjust-step-batch", "股票调库", "ip_adjust_step_stock.adjust_batch_no", "股票步骤批次号一致性",
+                "SELECT COUNT(*) FROM znty_rrs.ip_adjust_step_stock s JOIN znty_rrs.ip_adjust_log_stock l ON l.id = s.adjust_log_id WHERE COALESCE(s.adjust_batch_no, '') != COALESCE(l.adjust_batch_no, '')",
+                STATUS_FAILED, "股票步骤批次号与申请批次号不一致", "按股票调库申请批次号修正步骤记录"));
+        rules.add(buildIntegrityRule("stock-pool-status-log", "股票调库", "ip_pool_status_stock → ip_adjust_log_stock", "股票池状态来源申请",
+                "SELECT COUNT(*) FROM znty_rrs.ip_pool_status_stock p LEFT JOIN znty_rrs.ip_adjust_log_stock l ON l.id = p.adjust_log_id WHERE l.id IS NULL",
+                STATUS_FAILED, "存在找不到来源申请的股票池状态", "清理孤儿股票池状态或补回来源申请"));
+        rules.add(buildIntegrityRule("stock-adjust-snapshot-log", "股票调库", "ip_adjust_stock_snapshot → ip_adjust_log_stock", "股票调库快照来源申请",
+                "SELECT COUNT(*) FROM znty_rrs.ip_adjust_stock_snapshot s LEFT JOIN znty_rrs.ip_adjust_log_stock l ON l.id = s.adjust_log_id WHERE s.adjust_log_id IS NOT NULL AND l.id IS NULL",
+                STATUS_FAILED, "存在找不到来源申请的股票调库信息快照", "清理孤儿股票快照或补回对应股票调库申请"));
+        rules.add(buildIntegrityRule("stock-pool-status-audit", "股票调库", "ip_pool_status_stock.audit_status", "股票池落地状态合法性",
+                "SELECT COUNT(*) FROM znty_rrs.ip_pool_status_stock WHERE COALESCE(is_deleted, 0) = 0 AND audit_status != '20'",
+                STATUS_FAILED, "股票当前池状态中存在非审批通过数据", "核对落池逻辑，仅保留 audit_status=20 的有效状态"));
+        rules.add(buildIntegrityRule("stock-pool-status-duplicate", "股票调库", "ip_pool_status_stock", "股票池有效状态重复",
+                "SELECT COALESCE(SUM(t.cnt - 1), 0) FROM (SELECT COUNT(*) cnt FROM znty_rrs.ip_pool_status_stock WHERE COALESCE(is_deleted, 0) = 0 GROUP BY stock_code, target_pool_id HAVING COUNT(*) > 1) t",
+                STATUS_FAILED, "同一股票在同一投资池存在多条有效状态", "合并重复股票池状态并补充业务唯一性校验"));
+        rules.add(buildIntegrityRule("stock-pool-status-pool", "投资池", "ip_pool_status_stock → ip_investment_pool", "股票池目标投资池",
+                "SELECT COUNT(*) FROM znty_rrs.ip_pool_status_stock p LEFT JOIN znty_rrs.ip_investment_pool i ON i.id = p.target_pool_id WHERE p.target_pool_id IS NOT NULL AND i.id IS NULL",
+                STATUS_FAILED, "股票池状态引用了不存在的投资池", "修正目标池 ID 或补回投资池配置"));
         // 构建业务完整性规则
         rules.add(buildIntegrityRule("pool-parent", "投资池", "ip_investment_pool.parent_id", "投资池父子关系",
                 "SELECT COUNT(*) FROM znty_rrs.ip_investment_pool c LEFT JOIN znty_rrs.ip_investment_pool p ON p.id = c.parent_id WHERE c.parent_id IS NOT NULL AND p.id IS NULL",
@@ -2288,10 +2384,20 @@ public class ScriptToolService {
         rules.add(buildIntegrityRule("company-grade", "主体评级", "t_inv_grade_result → t_inv_company", "主体评级归属",
                 "SELECT COUNT(*) FROM ais_inv_analysis.t_inv_grade_result g LEFT JOIN ais_inv_analysis.t_inv_company c ON c.id = g.company_id WHERE g.company_id IS NOT NULL AND c.id IS NULL",
                 STATUS_FAILED, "评级结果找不到主体", "修正 company_id 或补回主体数据"));
-        // 构建业务完整性规则
-        rules.add(buildIntegrityRule("my-security", "个人数据", "my_security_pool → rrs_securityinfo", "我的证券池主数据关联",
-                "SELECT COUNT(*) FROM znty_rrs.my_security_pool m LEFT JOIN znty_rrs.rrs_securityinfo s ON s.wind_code = m.security_code WHERE m.security_code IS NOT NULL AND s.wind_code IS NULL",
-                STATUS_WARNING, "我的证券池中存在找不到主数据的证券", "核对证券代码或同步证券主数据"));
+        // 构建业务完整性规则（按证券大类分别核对债券/基金/股票主档，避免基金与股票自选误报）
+        rules.add(buildIntegrityRule("my-security", "个人数据", "my_security_pool → 债券/基金/股票主档", "我的证券池主数据关联",
+                "SELECT COUNT(*) FROM znty_rrs.my_security_pool m "
+                        + "LEFT JOIN (SELECT security_type, MAX(category_type) AS category_type FROM znty_rrs.dict_security_type WHERE COALESCE(is_deleted, 0) = 0 GROUP BY security_type) d ON d.security_type = m.security_type "
+                        + "WHERE m.security_code IS NOT NULL AND ("
+                        + "(d.category_type = 'fund' AND NOT EXISTS (SELECT 1 FROM znty_rrs.rrs_fundinfo f WHERE f.fund_code = m.security_code AND COALESCE(f.is_deleted, 0) = 0)) "
+                        + "OR (d.category_type = 'stock' AND NOT EXISTS (SELECT 1 FROM znty_rrs.rrs_stockinfo st WHERE st.stock_code = m.security_code AND COALESCE(st.is_deleted, 0) = 0)) "
+                        + "OR (d.category_type = 'bond' AND NOT EXISTS (SELECT 1 FROM znty_rrs.rrs_securityinfo s WHERE s.wind_code = m.security_code)) "
+                        + "OR (COALESCE(d.category_type, '') NOT IN ('bond', 'fund', 'stock') "
+                        + "AND NOT EXISTS (SELECT 1 FROM znty_rrs.rrs_securityinfo s WHERE s.wind_code = m.security_code) "
+                        + "AND NOT EXISTS (SELECT 1 FROM znty_rrs.rrs_fundinfo f WHERE f.fund_code = m.security_code AND COALESCE(f.is_deleted, 0) = 0) "
+                        + "AND NOT EXISTS (SELECT 1 FROM znty_rrs.rrs_stockinfo st WHERE st.stock_code = m.security_code AND COALESCE(st.is_deleted, 0) = 0))"
+                        + ")",
+                STATUS_WARNING, "我的证券池中存在找不到对应主数据的债券/基金/股票", "核对证券代码或同步债券/基金/股票主数据"));
         // 构建业务完整性规则
         rules.add(buildIntegrityRule("my-security-user", "用户权限", "my_security_pool.user_id", "我的证券池用户归属",
                 "SELECT COUNT(*) FROM znty_rrs.my_security_pool m LEFT JOIN ais_inv_analysis.t_sys_user u ON u.id = m.user_id WHERE m.user_id IS NOT NULL AND u.id IS NULL",
@@ -3474,6 +3580,18 @@ public class ScriptToolService {
     }
 
     /**
+     * 基金运行态表，不含公共附件、报告、基金主档、净值、临时代码登记或其他资产运行表
+     *
+     * 执行顺序：
+     * 1. 按调库快照、调库步骤、在池状态、调库日志的顺序返回基金运行表
+     *
+     * @return 基金调库审批使用的运行表名称
+     */
+    private List<String> queryFundAdjustFlowRuntimeTables() {
+        return Arrays.asList("ip_adjust_fund_snapshot", "ip_adjust_step_fund", "ip_pool_status_fund", "ip_adjust_log_fund");
+    }
+
+    /**
      * 股票运行态表，不含公共附件、报告或其他资产运行表
      *
      * 执行顺序：
@@ -3482,7 +3600,7 @@ public class ScriptToolService {
      * @return 股票调库审批使用的运行表名称
      */
     private List<String> queryStockAdjustFlowRuntimeTables() {
-        return Arrays.asList("ip_adjust_step_stock", "ip_pool_status_stock", "ip_adjust_log_stock");
+        return Arrays.asList("ip_adjust_stock_snapshot", "ip_adjust_step_stock", "ip_pool_status_stock", "ip_adjust_log_stock");
     }
 
     /**
@@ -3688,6 +3806,8 @@ public class ScriptToolService {
         )));
         // 3. 将基金调库运行表归入独立的可清空表分组
         groups.add(buildTableGroup("fund-adjust", "基金调库数据", "znty_rrs", Arrays.asList(
+                // 登记基金调库信息快照表
+                buildTable("znty_rrs", "ip_adjust_fund_snapshot", "基金调库信息快照"),
                 // 登记基金调库审批步骤表
                 buildTable("znty_rrs", "ip_adjust_step_fund", "基金调库审批步骤"),
                 // 登记基金调库日志表
@@ -3704,8 +3824,10 @@ public class ScriptToolService {
                 // 构建可清空表信息
                 buildTable("znty_rrs", "rrs_stock_manager", "股票多人分管关系")
         )));
-        // 5. 登记股票日志、步骤与当前状态
+        // 5. 登记股票日志、快照、步骤与当前状态
         groups.add(buildTableGroup("stock-adjust", "股票调库数据", "znty_rrs", Arrays.asList(
+                // 构建可清空表信息
+                buildTable("znty_rrs", "ip_adjust_stock_snapshot", "股票调库信息快照"),
                 // 构建可清空表信息
                 buildTable("znty_rrs", "ip_adjust_step_stock", "股票调库审批步骤"),
                 // 构建可清空表信息
@@ -3999,37 +4121,43 @@ public class ScriptToolService {
         addTask(taskMap, TASK_INIT_FUND_SCHEMA, "初始化基金专属表建表",
                 "依次执行 fund/ 下基金基础信息、临时代码、逐日净值和基金调库建表脚本，与债券运行表分离。",
                 "high", "INIT_FUND_SCHEMA",
-                "会重建基金基础信息、临时代码、逐日净值及三张基金调库运行表，原基金数据会被清空。",
+                "会重建基金基础信息、临时代码、逐日净值及四张基金调库运行表（含单笔快照表），并解除基金日志附件关联。",
                 // 读取基金建表脚本并统计基金表数量
                 queryFundSchemaFiles(), countTablesInFiles(queryFundSchemaFiles(), "schema"), null);
         // 加入基金专属 Demo 任务
         addTask(taskMap, TASK_INIT_FUND_DEMO, "初始化基金专属 Demo",
-                "依次重置基金基础信息、临时代码空表、逐日净值和基金调库演示数据，不影响 rrs_securityinfo 等债券数据。",
+                "依次重置基金基础信息、临时代码、逐日净值和基金调库演示数据（含自选幂等追加），不影响 rrs_securityinfo 等债券数据。",
                 "medium", "INIT_FUND_DEMO",
-                "会清空基金临时代码表，并重置基金基础信息、逐日净值及基金调库运行表演示数据。",
+                "会重置基金基础信息、临时代码、逐日净值及基金调库运行表（含单笔快照）演示数据，解除基金日志附件关联，基金自选幂等追加。",
                 // 读取基金演示脚本并统计覆盖的表数量
                 queryFundDemoFiles(), countTablesInFiles(queryFundDemoFiles(), "demo"), null);
+        // 独立清空基金运行态，范围包括基金日志附件绑定
+        addTask(taskMap, TASK_CLEAR_FUND_ADJUST_FLOW, "清空基金调库运行态",
+                "清空基金调库快照、日志、审批步骤和当前池状态，并解除基金日志附件关联。",
+                "danger", TASK_CLEAR_FUND_ADJUST_FLOW,
+                "保留基金基础信息、逐日净值、临时代码登记、自选、其他资产运行表、公共报告和物理文件。",
+                mergeList(queryFundAdjustFlowRuntimeTables(), Arrays.asList("sys_attachment(table_name=ip_adjust_log_fund)")), 5, null);
         // 股票初始化与公共配置分离，防止覆盖债券、基金和既有用户数据
         addTask(taskMap, TASK_INIT_STOCK_SCHEMA, "初始化股票专属表建表",
-                "独立重建股票主档、评级历史、多人分管及三张股票调库运行表；须先具备公共池、流程和附件表。",
+                "独立重建股票主档、评级历史、多人分管及四张股票调库运行表（含单笔快照表）；须先具备公共池、流程和附件表。",
                 "high", TASK_INIT_STOCK_SCHEMA,
-                "清空六张股票表及股票日志附件关联，保留其他资产数据、公共报告与物理附件。",
+                "清空七张股票表及股票日志附件关联，保留其他资产数据、公共报告与物理附件。",
                 // 股票独立建表顺序：基础数据先于调库运行表，再统计脚本实际受影响表数量（去重）
                 queryStockSchemaFiles(), countTablesInFiles(queryStockSchemaFiles(), "schema"), null);
         // 股票 Demo 只对本模块运行表及绑定执行重置，自选数据幂等追加
         addTask(taskMap, TASK_INIT_STOCK_DEMO, "初始化股票专属 Demo",
                 "依次重置股票基础、评级、分管和调库样本，复用现有公共池与115～118流程。",
                 "medium", TASK_INIT_STOCK_DEMO,
-                "重置六张股票表，解除股票日志附件关联；股票自选仅幂等追加，不重置公共收藏。",
+                "重置七张股票表，解除股票日志附件关联；股票自选仅幂等追加，不重置公共收藏。",
                 // 股票独立演示顺序：基础、评级、分管先于调库与自选
-                queryStockDemoFiles(), 8, null);
+                queryStockDemoFiles(), 9, null);
         // 独立清空股票运行态，范围包括股票日志附件绑定
         addTask(taskMap, TASK_CLEAR_STOCK_ADJUST_FLOW, "清空股票调库运行态",
-                "清空股票调库日志、审批步骤和当前池状态，并解除股票日志附件关联。",
+                "清空股票调库快照、日志、审批步骤和当前池状态，并解除股票日志附件关联。",
                 "danger", TASK_CLEAR_STOCK_ADJUST_FLOW,
                 "保留股票基础信息、评级、分管、自选、其他资产运行表、公共报告和物理文件。",
                 // 合并列表，再股票运行态表，不含公共附件、报告或其他资产运行表
-                mergeList(queryStockAdjustFlowRuntimeTables(), Arrays.asList("sys_attachment(table_name=ip_adjust_log_stock)")), 4, null);
+                mergeList(queryStockAdjustFlowRuntimeTables(), Arrays.asList("sys_attachment(table_name=ip_adjust_log_stock)")), 5, null);
         // 加入 AIS 库建表任务
         addTask(taskMap, TASK_INIT_AIS_SCHEMA, "初始化 AIS 建表脚本",
                 "执行 ais_inv_analysis 与 ais_inv_ods 两个 AIS 库的建表脚本。",

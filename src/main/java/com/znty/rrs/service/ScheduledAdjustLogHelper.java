@@ -59,6 +59,9 @@ final class ScheduledAdjustLogHelper {
             case BondIssuerNotInCompanyPoolReminderService.TASK_CODE:
                 suffix = "（仅债券）";
                 break;
+            case FundTempCodeReplaceService.TASK_CODE:
+                suffix = "（仅基金）";
+                break;
             default:
                 return name;
         }

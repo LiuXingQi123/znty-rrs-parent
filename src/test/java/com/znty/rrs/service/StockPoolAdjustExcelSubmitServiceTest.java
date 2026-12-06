@@ -309,10 +309,13 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         assertThat(count("ip_pool_status_stock")).isZero();
     }
 
-    /** 同股票不同目标池在写入前全部复核，来源行独立审批且提交不落池。 */
+    /** 同股票不同顶级池组的目标池在写入前全部复核，来源行独立审批且提交不落池 */
     @Test public void importShouldPrepareAllSourcesBeforeWritingAndApplyOnlyAtApproval() throws Exception {
         StockPoolExcelImportService imports = importService();
+        sql("INSERT INTO ip_investment_pool(id,pool_name,status,is_deleted) VALUES(11,'股票库二','enabled',0)",
+                "UPDATE ip_investment_pool SET parent_id=11 WHERE id=2");
         StockPoolExcelImportReq req = upload(imports, false, false, "in", "600001.SH", "600001.SH");
+        jdbc.update("UPDATE sys_imp_tmp_detl SET fld003='股票库二' WHERE imp_id=? AND fld004='股票池2'", req.getImpId());
         StockPoolExcelImportDto checked = imports.checkImport(req);
         assertThat(checked.getCheckItems()).allMatch(StockPoolExcelImportCheckItemDto::isCanAdjust);
         StockPoolExcelImportDto submitted = imports.submitImport(req);
@@ -877,7 +880,7 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         assertThat(count("ip_adjust_log_stock")).isZero();
     }
 
-    /** 具有调整权限仍须另有Excel权限，两种权限在最新检查时独立生效。 */
+    /** 对齐债券：Excel 导入仅校验主项目标池的 excel_importable 权限，不叠加 adjustable 权限 */
     @Test public void shouldRequireBothPermissions() throws Exception {
         StockPoolExcelImportService imports = importService();
         StockPoolExcelImportReq req = upload(imports, false, false, "in", "600001.SH");
@@ -887,9 +890,7 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         sql("INSERT INTO ip_pool_permission(pool_id,permission_type,handler_type,handler_id,is_deleted) VALUES(1,'excel_importable','user',2,0)");
         assertThat(imports.checkImport(req).getCheckItems().get(0).isCanAdjust()).isTrue();
         sql("DELETE FROM ip_pool_permission WHERE permission_type='adjustable'");
-        assertThat(imports.checkImport(req).getCheckItems().get(0).getFailReasons()).anyMatch(value -> value.contains("调整权限"));
-        sql("INSERT INTO ip_pool_permission(pool_id,permission_type,handler_type,handler_id,is_deleted) VALUES(1,'adjustable','user',2,0)");
-        imports.checkImport(req);
+        assertThat(imports.checkImport(req).getCheckItems().get(0).isCanAdjust()).isTrue();
         sql("DELETE FROM ip_pool_permission WHERE permission_type='excel_importable'");
         assertThatThrownBy(() -> imports.submitImport(req)).isInstanceOf(BizException.class).hasMessageContaining("Excel");
         assertThat(count("ip_adjust_log_stock")).isZero();
@@ -1036,27 +1037,23 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         assertThat(count("ip_adjust_log_stock")).isZero();
     }
 
-    /** 校验后新增报告要求阻断提交，已提交后终审和驳回修改亦继续复核。 */
+    /** 对齐债券：Excel 导入不因目标池报告限制阻断提交、驳回修改或终审 */
     @Test public void latestReportRequirementsShouldBlockSubmissionApprovalAndRejectedModification() throws Exception {
         // 修改后重提还需一位未参与审批的处理人。
         addHandler(106L, 103L, 6L);
         StockPoolExcelImportService imports = importService();
         StockPoolExcelImportReq req = upload(imports, false, false, "in", "600001.SH");
+        sql("UPDATE ip_investment_pool SET in_report_restriction='any' WHERE id=1");
         imports.checkImport(req);
-        sql("UPDATE ip_investment_pool SET in_report_restriction='any' WHERE id=1");
-        assertThatThrownBy(() -> imports.submitImport(req)).isInstanceOf(BizException.class).hasMessageContaining("报告");
-        assertThat(count("ip_adjust_log_stock")).isZero();
-        sql("UPDATE ip_investment_pool SET in_report_restriction='none' WHERE id=1");
-        imports.checkImport(req); imports.submitImport(req);
+        imports.submitImport(req);
         StockAdjustSubmitDto group = batchGroup("600001.SH");
-        sql("UPDATE ip_investment_pool SET in_report_restriction='any' WHERE id=1");
-        assertThatThrownBy(() -> audit.submitAdjustAudit(auditReq(group, "5", "approve")))
-                .isInstanceOf(BizException.class).hasMessageContaining("报告");
-        assertThat(status(group)).isEqualTo("00"); assertThat(count("ip_pool_status_stock")).isZero();
         audit.submitAdjustAudit(auditReq(group, "5", "reject"));
-        assertThatThrownBy(() -> audit.submitAdjustAudit(auditReq(group, "1", "approve")))
-                .isInstanceOf(BizException.class).hasMessageContaining("报告");
         assertThat(status(group)).isEqualTo("11");
+        audit.submitAdjustAudit(auditReq(group, "1", "approve"));
+        assertThat(status(group)).isEqualTo("00");
+        audit.submitAdjustAudit(auditReq(group, "6", "approve"));
+        assertThat(status(group)).isEqualTo("20");
+        assertThat(count("ip_pool_status_stock")).isEqualTo(1);
     }
 
     /** Excel 评级限制在提交和终审沿用提示口径 */
@@ -1073,7 +1070,7 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         assertThat(count("ip_pool_status_stock")).isEqualTo(1);
     }
 
-    /** 清空先保存调出申请，成员等待审批且不会提前释放容量。 */
+    /** 清空先保存调出申请，成员等待审批且不会提前释放容量；Excel 清空不受报告限制阻断 */
     @Test public void clearShouldSaveFirstWithoutFreeingCapacity() throws Exception {
         sql("INSERT INTO ip_pool_status_stock(stock_code,target_pool_id,audit_status,is_deleted) VALUES('600003.SH',1,'20',0)");
         StockPoolExcelImportService imports = importService();
@@ -1082,11 +1079,6 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         imports.submitImport(req);
         assertThat(jdbc.queryForList("SELECT adjust_type FROM ip_adjust_log_stock ORDER BY id", String.class)).containsExactly("Excel清空", "Excel导入");
         assertThat(jdbc.queryForObject("SELECT is_deleted FROM ip_pool_status_stock", Integer.class)).isZero();
-        sql("UPDATE ip_investment_pool SET out_report_restriction='any' WHERE id=1");
-        StockAdjustSubmitDto clearing = batchGroup("600003.SH");
-        assertThatThrownBy(() -> audit.submitAdjustAudit(auditReq(clearing, "5", "approve")))
-                .isInstanceOf(BizException.class).hasMessageContaining("报告");
-        assertThat(status(clearing)).isEqualTo("00");
         sql("UPDATE ip_investment_pool SET max_capacity=1 WHERE id=1");
         req = upload(imports, true, false, "in", "600002.SH");
         assertThat(imports.checkImport(req).getCheckItems()).anySatisfy(row -> {
@@ -1094,6 +1086,10 @@ public class StockPoolAdjustExcelSubmitServiceTest {
             assertThat(row.isCanAdjust()).isTrue();
             assertThat(row.getWarnings()).contains("目标投资池容量已满");
         });
+        sql("UPDATE ip_investment_pool SET out_report_restriction='any' WHERE id=1");
+        StockAdjustSubmitDto clearing = batchGroup("600003.SH");
+        audit.submitAdjustAudit(auditReq(clearing, "5", "approve"));
+        assertThat(status(clearing)).isEqualTo("20");
     }
 
     /** 构造绑定真实通用临时表、股票服务及事务的导入编排。 */

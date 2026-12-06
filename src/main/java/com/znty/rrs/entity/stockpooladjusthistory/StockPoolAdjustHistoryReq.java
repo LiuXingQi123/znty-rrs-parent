@@ -17,8 +17,11 @@ public class StockPoolAdjustHistoryReq extends PageRequest {
     /** 投资池树节点 ID */
     private List<Long> poolIds;
 
-    /** 证券代码（模糊匹配） */
+    /** 股票代码（模糊匹配） */
     private String stockCode;
+
+    /** 股票名称（模糊匹配，包含简称） */
+    private String stockName;
 
     /** 提交自然日起，yyyy-MM-dd */
     private String adjustTimeStart;
@@ -37,6 +40,12 @@ public class StockPoolAdjustHistoryReq extends PageRequest {
 
     /** 审核状态编码 */
     private String auditStatus;
+
+    /** 仅查询我的调整 */
+    private Boolean myStocks;
+
+    /** 当前用户 ID */
+    private String currentUserId;
 
     /** 服务计算的截止日次日零点 */
     @JsonIgnore

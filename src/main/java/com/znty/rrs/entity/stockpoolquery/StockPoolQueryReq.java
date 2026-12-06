@@ -20,6 +20,9 @@ public class StockPoolQueryReq extends PageRequest {
     /** 股票代码（模糊匹配） */
     private String stockCode;
 
+    /** 股票名称（模糊匹配，包含简称） */
+    private String stockName;
+
     /** 入池自然日起，yyyy-MM-dd */
     private String entryTimeStart;
 

@@ -34,4 +34,7 @@ public class StockPoolAdjustHistoryExportDto {
 
     /** 审核状态 */
     private String auditStatusLabel;
+
+    /** 调整原因 */
+    private String adjustReason;
 }

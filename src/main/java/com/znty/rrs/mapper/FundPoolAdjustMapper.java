@@ -1,6 +1,7 @@
 package com.znty.rrs.mapper;
 
 import com.znty.rrs.entity.excelimport.AssetExcelCheckData.State;
+import com.znty.rrs.entity.bo.AdjustFundSnapshotBo;
 import com.znty.rrs.entity.bo.FundAdjustLogBo;
 import com.znty.rrs.entity.bo.FundAdjustStepBo;
 import com.znty.rrs.entity.bo.FundInfoBo;
@@ -21,6 +22,7 @@ import org.apache.ibatis.annotations.Param;
  */
 @Mapper
 public interface FundPoolAdjustMapper {
+
     /**
      * 分页查询有效基金
      *
@@ -70,7 +72,6 @@ public interface FundPoolAdjustMapper {
      */
     List<State> queryExcelStateList(@Param("codes") List<String> codes,
                                     @Param("userId") String userId, @Param("recentSince") Date recentSince);
-
 
     /**
      * 按主键顺序锁定基金主档并读取最新状态，供调库及临时代码变更共用
@@ -155,7 +156,7 @@ public interface FundPoolAdjustMapper {
      * @param stepStatus 更新后的步骤状态
      * @param processAction 处理动作
      * @param processComment 处理意见
-     * @return 更新记录数
+     * @return 受影响的行数
      */
     int editAdjustStepProcess(@Param("id") Long id, @Param("stepStatus") String stepStatus,
                               @Param("processAction") String processAction,
@@ -181,7 +182,7 @@ public interface FundPoolAdjustMapper {
      * @param adjustBatchNo 调库批次号
      * @param flowNodeId 当前审批节点 ID
      * @param stepStatus 跳过状态码
-     * @return 更新记录数
+     * @return 受影响的行数
      */
     int editOtherPendingStepSkipped(@Param("id") Long id, @Param("adjustLogId") Long adjustLogId,
                                     @Param("adjustBatchNo") String adjustBatchNo,
@@ -193,7 +194,7 @@ public interface FundPoolAdjustMapper {
      *
      * @param adjustBatchNo 调库批次号
      * @param auditStatus 更新后的审核状态
-     * @return 更新记录数
+     * @return 受影响的行数
      */
     int editAdjustLogAuditStatus(@Param("adjustBatchNo") String adjustBatchNo,
                                  @Param("auditStatus") String auditStatus);
@@ -204,7 +205,7 @@ public interface FundPoolAdjustMapper {
      * @param adjustBatchNo 当前待办所属批次号
      * @param adjustReason 调整原因，null 表示不修改
      * @param adjustAdvice 调整意见，null 表示不修改
-     * @return 更新记录数
+     * @return 受影响的行数
      */
     int editAdjustLogReasonAdvice(@Param("adjustBatchNo") String adjustBatchNo,
                                   @Param("adjustReason") String adjustReason,
@@ -222,7 +223,7 @@ public interface FundPoolAdjustMapper {
      * 新增基金池状态记录
      *
      * @param log 审批通过的基金调库记录
-     * @return 新增记录数
+     * @return 受影响的行数
      */
     int addFundPoolStatus(FundAdjustLogBo log);
 
@@ -231,7 +232,7 @@ public interface FundPoolAdjustMapper {
      *
      * @param fundCode 基金代码
      * @param targetPoolId 目标池 ID
-     * @return 删除记录数
+     * @return 受影响的行数
      */
     int deleteFundPoolStatus(@Param("fundCode") String fundCode, @Param("targetPoolId") Long targetPoolId);
 
@@ -239,7 +240,7 @@ public interface FundPoolAdjustMapper {
      * 批量新增已经直通的基金在池状态
      *
      * @param items 已获批且具有日志 ID 的调入记录
-     * @return 实际写入的池状态条数
+     * @return 受影响的行数
      */
     int addExcelPoolStatusList(@Param("items") List<FundAdjustLogBo> items);
 
@@ -247,7 +248,7 @@ public interface FundPoolAdjustMapper {
      * 批量结束已直通调出的基金在池状态
      *
      * @param items 已获批的调出记录，按主档代码和目标池匹配
-     * @return 实际结束的池状态条数
+     * @return 受影响的行数
      */
     int deleteExcelPoolStatusList(@Param("items") List<FundAdjustLogBo> items);
 
@@ -287,7 +288,7 @@ public interface FundPoolAdjustMapper {
      *
      * @param poolId 投资池 ID
      * @param today 待判断日期
-     * @return 指定日期是否在池开放区间内
+     * @return true=指定日期在池开放区间内，false=不在池开放区间内
      */
     boolean queryPoolInOpenDay(@Param("poolId") Long poolId, @Param("today") String today);
 
@@ -297,11 +298,21 @@ public interface FundPoolAdjustMapper {
      * @param fundCode 基金代码
      * @param targetPoolId 目标池 ID
      * @param excludedBatchNo 排除的当前审批批次号
-     * @return 是否存在进行中的目标池流程
+     * @return true=存在进行中的目标池流程，false=不存在
      */
     boolean queryFundHasPendingProcess(@Param("fundCode") String fundCode,
                                        @Param("targetPoolId") Long targetPoolId,
                                        @Param("excludedBatchNo") String excludedBatchNo);
+
+    /**
+     * 查询基金当前存在待处理步骤的目标池 ID 列表，供顶级池组并发拦截使用
+     *
+     * @param fundCode 基金代码
+     * @param excludedBatchNo 排除的当前审批批次号，可为空
+     * @return 存在待处理步骤的目标池 ID 列表
+     */
+    List<Long> queryFundPendingPoolIdList(@Param("fundCode") String fundCode,
+                                          @Param("excludedBatchNo") String excludedBatchNo);
 
     /**
      * 查询最近短时间内是否已提交相同申请
@@ -310,7 +321,7 @@ public interface FundPoolAdjustMapper {
      * @param targetPoolId 目标池 ID
      * @param adjustMode 调整方向
      * @param adjusterId 调整人 ID
-     * @return 是否存在近期重复申请
+     * @return true=存在近期重复申请，false=不存在
      */
     boolean queryRecentDuplicate(@Param("fundCode") String fundCode,
                                  @Param("targetPoolId") Long targetPoolId,
@@ -323,26 +334,19 @@ public interface FundPoolAdjustMapper {
      * 写入后将生成的主键回填到入参的 id 字段
      *
      * @param log 基金调库记录
-     * @return 新增记录数
+     * @return 受影响的行数
      */
     int addAdjustLog(FundAdjustLogBo log);
 
     /**
-     * 批量写入基金 Excel 调库日志并回填主键
+     * 批量写入基金 Excel 调库日志
+     *
+     * 写入后将生成的主键回填到各元素的 id 字段
      *
      * @param items 待写入的调库日志
-     * @return 写入的日志条数
+     * @return 受影响的行数
      */
     int addExcelAdjustLogList(@Param("items") List<FundAdjustLogBo> items);
-
-    /**
-     * 批量写入基金 Excel 调库的初始审批步骤
-     *
-     * @param items 待写入的审批步骤
-     * @return 写入的步骤条数
-     */
-    int addExcelAdjustStepList(@Param("items") List<FundAdjustStepBo> items);
-
 
     /**
      * 新增基金调库步骤
@@ -350,7 +354,45 @@ public interface FundPoolAdjustMapper {
      * 写入后将生成的主键回填到入参的 id 字段
      *
      * @param step 基金调库流程步骤
-     * @return 新增记录数
+     * @return 受影响的行数
      */
     int addAdjustStep(FundAdjustStepBo step);
+
+    /**
+     * 批量写入基金 Excel 调库的初始审批步骤
+     *
+     * @param items 待写入的审批步骤
+     * @return 受影响的行数
+     */
+    int addExcelAdjustStepList(@Param("items") List<FundAdjustStepBo> items);
+
+    /**
+     * 新增单笔基金调库信息快照
+     *
+     * 写入后将生成的主键回填到入参的 id 字段
+     *
+     * @param snapshot 基金调库信息快照
+     * @return 受影响的行数
+     */
+    int addAdjustFundSnapshot(AdjustFundSnapshotBo snapshot);
+
+    /**
+     * 按调库日志 ID 和基金代码查询该笔提交的基金信息快照
+     *
+     * @param adjustLogId 基金调库日志 ID
+     * @param fundCode 基金代码
+     * @return 基金信息快照详情，不存在时返回 null
+     */
+    FundInfoDto queryFundSnapshotDetailByAdjustLogId(@Param("adjustLogId") Long adjustLogId,
+                                                     @Param("fundCode") String fundCode);
+
+    /**
+     * 按调库批次号和基金代码查询该批次的基金信息快照
+     *
+     * @param adjustBatchNo 基金调库批次号
+     * @param fundCode 基金代码
+     * @return 基金信息快照详情，不存在时返回 null
+     */
+    FundInfoDto queryFundSnapshotDetailByBatchNo(@Param("adjustBatchNo") String adjustBatchNo,
+                                                 @Param("fundCode") String fundCode);
 }

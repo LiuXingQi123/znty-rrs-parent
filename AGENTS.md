@@ -363,6 +363,7 @@ int countByFlowKey(@Param("flowKey") String flowKey, @Param("excludeId") Long ex
 - **复杂 SQL 的 CTE 别名分段必须加注释**：对 `WITH rated AS (...)`、`, old_pick AS (...)`、`, recent_pick AS (...)` 等有业务含义的 CTE，在定义上方使用 `<!-- ... -->` 说明该段用途、数据来源及关键筛选/聚合/排序口径；最终查询前也应说明候选筛选目标。普通字段映射或计算列的 `AS` 别名无需逐字段添加注释。
 - 禁止使用 `<sql>` + `<include>` 抽取公共片段
 - 禁止手动拼 `WHERE 1=1`，统一使用 `<where>` + `<if>`
+- **子句与条件逐行换行**：`SELECT`、`FROM`、`WHERE`、`ORDER BY` 等主要子句各自独立成行，禁止把 `SELECT ... FROM ... WHERE ...` 挤在同一行；`WHERE`、`<where>` 以及 `JOIN ... ON` 中的多个 `AND` 条件须逐行拆分对齐（每行一个条件，如首行 `WHERE audit_status = '20'`，次行 `  AND is_deleted = 0`），禁止同行连续拼接多个 `AND`
 - **逗号前置**：多行 SQL 在续行开头写逗号，逗号后加一个空格
   - SELECT 列表、UPDATE SET 和 ORDER BY 使用逐项前置逗号的写法，第一项不加逗号
   - Mapper XML 的 `INSERT INTO` 目标列名和每组 `VALUES` 分组书写，通常每行 5–6 项。首行直接写第一组，续行以 `, ` 开头，行内各项也用 `, ` 分隔
@@ -470,6 +471,7 @@ int countByFlowKey(@Param("flowKey") String flowKey, @Param("excludeId") Long ex
 | 17 | URL 路径使用 kebab-case（统一 camelCase） |
 | 18 | 方法内部调用私有方法时，调用行上方缺少 `//` 注释说明调用目的 |
 | 19 | 在 Java 正文中写全限定类名（应 `import` 后用简单类名；同名冲突优先拆文件） |
+| 20 | Mapper XML 中将多个 `AND` 条件（`WHERE` / `JOIN ... ON`）或 `SELECT ... FROM ... WHERE ...` 挤在同一行不换行 |
 
 ---
 

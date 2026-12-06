@@ -1,8 +1,16 @@
 package com.znty.rrs.entity.excelimport;
 
+import com.znty.rrs.entity.bo.FlowDefinitionBo;
+import com.znty.rrs.entity.bo.FlowEdgeBo;
+import com.znty.rrs.entity.bo.FlowNodeBo;
+import com.znty.rrs.entity.bo.FlowVersionBo;
 import com.znty.rrs.entity.bo.InvestmentPoolBo;
+import com.znty.rrs.entity.bo.NodeApprovalConfigBo;
+import com.znty.rrs.entity.bo.NodeApprovalHandlerBo;
 import com.znty.rrs.entity.bo.PoolRelationBo;
+import com.znty.rrs.entity.bo.RoleBo;
 import com.znty.rrs.entity.bo.SysImpTmpDetlBo;
+import com.znty.rrs.entity.bo.UserBo;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -33,11 +41,50 @@ public class AssetExcelCheckData {
     /** 操作人可调整的投资池 */
     public final Set<Long> adjustablePools;
 
+    /** 操作人有 Excel 导入权限的投资池 */
+    public final Set<Long> excelImportablePools;
+
     /** 本轮已读取的投资池容量 */
     public final Map<Long, Integer> currentCounts = new HashMap<>();
 
     /** 本轮已读取的投资池开放情况 */
     public final Map<Long, Boolean> openPools = new HashMap<>();
+
+    /** 已查询过的流程定义 ID 集合，包含未命中记录 */
+    public final Set<Long> cachedFlowIds = new HashSet<>();
+
+    /** 已查询过的流程 Key 集合，包含未命中记录 */
+    public final Set<String> cachedFlowKeys = new HashSet<>();
+
+    /** 按流程 ID 缓存的流程定义 */
+    public final Map<Long, FlowDefinitionBo> flowDefinitions = new HashMap<>();
+
+    /** 按流程 Key 缓存的启用流程定义 */
+    public final Map<String, FlowDefinitionBo> flowByKey = new HashMap<>();
+
+    /** 已查询过启用版本的流程 ID 集合 */
+    public final Set<Long> cachedFlowVersionIds = new HashSet<>();
+
+    /** 按流程 ID 缓存的当前启用版本 */
+    public final Map<Long, FlowVersionBo> activeFlowVersions = new HashMap<>();
+
+    /** 按流程版本 ID 缓存的节点列表 */
+    public final Map<Long, List<FlowNodeBo>> flowNodes = new HashMap<>();
+
+    /** 按流程版本 ID 缓存的连线列表 */
+    public final Map<Long, List<FlowEdgeBo>> flowEdges = new HashMap<>();
+
+    /** 按流程版本 ID 缓存的审批配置映射 */
+    public final Map<Long, Map<Long, NodeApprovalConfigBo>> flowApprovalConfigs = new HashMap<>();
+
+    /** 按流程版本 ID 缓存的审批处理人映射 */
+    public final Map<Long, Map<Long, List<NodeApprovalHandlerBo>>> flowApprovalHandlers = new HashMap<>();
+
+    /** 本轮缓存的全量角色列表 */
+    public List<RoleBo> allRoles;
+
+    /** 本轮按角色集合键缓存的用户列表 */
+    public final Map<String, List<UserBo>> roleUsersCache = new HashMap<>();
 
     /** 按代码和目标池索引的当前在池记录 */
     private final Map<String, Map<Long, Date>> current = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -60,9 +107,23 @@ public class AssetExcelCheckData {
      */
     public AssetExcelCheckData(Map<Long, InvestmentPoolBo> pools, List<PoolRelationBo> relations,
                                Set<Long> adjustablePools) {
+        this(pools, relations, adjustablePools, adjustablePools);
+    }
+
+    /**
+     * 保存本轮规则校验要共用的池配置、调整权限和 Excel 导入权限
+     *
+     * @param pools 本轮按 ID 读取的投资池
+     * @param relations 本轮投资池关系
+     * @param adjustablePools 操作人可调整的池 ID
+     * @param excelImportablePools 操作人具备 Excel 导入权限的池 ID
+     */
+    public AssetExcelCheckData(Map<Long, InvestmentPoolBo> pools, List<PoolRelationBo> relations,
+                               Set<Long> adjustablePools, Set<Long> excelImportablePools) {
         this.pools = pools;
         this.relations = relations;
         this.adjustablePools = adjustablePools;
+        this.excelImportablePools = excelImportablePools;
     }
 
     /**
@@ -154,14 +215,53 @@ public class AssetExcelCheckData {
     }
 
     /**
-     * 判断代码和目标池是否已有待审批流程
+     * 判断代码在目标池所属顶级池组中是否已有待审批流程
      *
      * @param code 基金或股票的主档代码
      * @param poolId 实际目标池 ID
      * @return true=存在待审批流程，false=不存在待审批流程
      */
     public boolean hasPending(String code, Long poolId) {
-        return pending.getOrDefault(code, Collections.emptySet()).contains(poolId);
+        if (code == null || poolId == null) {
+            return false;
+        }
+        Set<Long> pendingPools = pending.get(code);
+        if (pendingPools == null || pendingPools.isEmpty()) {
+            return false;
+        }
+        if (pendingPools.contains(poolId)) {
+            return true;
+        }
+        Long targetRoot = resolveRootPoolId(poolId, pools);
+        if (targetRoot == null) {
+            return false;
+        }
+        for (Long pendingPoolId : pendingPools) {
+            if (targetRoot.equals(resolveRootPoolId(pendingPoolId, pools))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 沿父级关系查找目标池所属的顶级投资池 ID
+     *
+     * @param poolId 当前目标池 ID
+     * @param poolMap 已加载的投资池映射
+     * @return 顶级投资池 ID，找不到父级时返回停止时的池 ID
+     */
+    public static Long resolveRootPoolId(Long poolId, Map<Long, InvestmentPoolBo> poolMap) {
+        Long currentId = poolId;
+        Set<Long> visited = new HashSet<>();
+        while (currentId != null && visited.add(currentId)) {
+            InvestmentPoolBo pool = poolMap == null ? null : poolMap.get(currentId);
+            if (pool == null || pool.getParentId() == null) {
+                return currentId;
+            }
+            currentId = pool.getParentId();
+        }
+        return currentId;
     }
 
     /**

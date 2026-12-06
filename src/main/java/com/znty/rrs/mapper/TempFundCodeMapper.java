@@ -15,8 +15,9 @@ import org.apache.ibatis.annotations.Param;
  */
 @Mapper
 public interface TempFundCodeMapper {
+
     /**
-     * 分页查询临时基金登记，包含已删除登记以便按状态筛选
+     * 分页查询未删除的基金临时代码登记列表，按状态和来源筛选
      *
      * @param req 基金临时代码登记信息查询条件
      * @return 符合条件的基金临时代码登记信息列表
@@ -94,7 +95,9 @@ public interface TempFundCodeMapper {
     int queryTemporaryCodeCountByFundCode(@Param("fundCode") String fundCode);
 
     /**
-     * 新增临时代码登记并回填主键
+     * 新增临时代码登记
+     *
+     * 写入后将生成的主键回填到入参的 id 字段
      *
      * @param bo 待写入的基金临时代码登记
      * @return 受影响的行数
@@ -164,6 +167,15 @@ public interface TempFundCodeMapper {
     int editPendingFundReference(@Param("bo") TempFundCodeBo bo, @Param("ids") List<Long> ids);
 
     /**
+     * 同步更新在途日志对应基金信息快照的代码、全称、简称、市场和产品类型
+     *
+     * @param bo 包含临时代码与正式基金快照的基金临时代码登记
+     * @param ids 基金调库日志 ID 列表
+     * @return 受影响的行数
+     */
+    int editPendingFundSnapshotReference(@Param("bo") TempFundCodeBo bo, @Param("ids") List<Long> ids);
+
+    /**
      * 读取有效在池记录及原业务信息
      *
      * @param fundCode 基金代码
@@ -198,4 +210,44 @@ public interface TempFundCodeMapper {
      * @return 受影响的行数
      */
     int addTempFundCodeUpdateLog(TempFundCodeUpdateLogBo bo);
+
+    /**
+     * 查询正式基金代码是否已被其他临时代码成功关联（不排除历史软删除）
+     *
+     * @param fundCode 正式基金代码
+     * @param excludeId 排除的当前临时代码登记 ID
+     * @return 已关联的临时代码登记，未关联时返回 null
+     */
+    TempFundCodeBo queryAssociatedTempFundCode(@Param("fundCode") String fundCode, @Param("excludeId") Long excludeId);
+
+    /**
+     * 查询正式基金是否存在任意调库历史记录（不限审批状态与删除标记）
+     *
+     * @param fundCode 正式基金代码
+     * @return 命中的最早一条基金调库日志，不存在时返回 null
+     */
+    FundAdjustLogBo queryFormalFundAdjustHistory(@Param("fundCode") String fundCode);
+
+    /**
+     * 查询待定时任务自动替换的基金临时代码候选（状态为 temporary 且已补齐正式代码）
+     *
+     * @return 待替换的基金临时代码登记列表
+     */
+    List<TempFundCodeBo> queryJobReadyTempFundCodeList();
+
+    /**
+     * 物理删除仍为临时状态的登记，释放临时代码供重新录入
+     *
+     * @param id 基金临时代码登记 ID
+     * @return 受影响的行数
+     */
+    int deleteTempFundCodeById(@Param("id") Long id);
+
+    /**
+     * 物理删除仅由临时代码生成的占位基金主档，释放代码占用
+     *
+     * @param fundCode 临时基金代码
+     * @return 受影响的行数
+     */
+    int deleteTemporaryFundInfo(@Param("fundCode") String fundCode);
 }

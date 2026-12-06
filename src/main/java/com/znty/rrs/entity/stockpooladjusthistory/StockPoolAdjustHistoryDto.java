@@ -13,10 +13,13 @@ public class StockPoolAdjustHistoryDto {
     /** 调整日志 ID */
     private Long id;
 
-    /** 证券代码 */
+    /** 调库日志 ID（与 id 一致，对齐通用工作台详情跳转口径） */
+    private Long adjustLogId;
+
+    /** 股票代码 */
     private String stockCode;
 
-    /** 提交时证券名称 */
+    /** 提交时股票名称 */
     private String stockName;
 
     /** 提交时股票简称 */
@@ -54,6 +57,9 @@ public class StockPoolAdjustHistoryDto {
 
     /** 调整人 */
     private String adjusterName;
+
+    /** 调整原因 */
+    private String adjustReason;
 
     /** 提交时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")

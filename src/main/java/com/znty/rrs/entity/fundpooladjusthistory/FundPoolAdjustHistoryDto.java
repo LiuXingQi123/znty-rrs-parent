@@ -13,6 +13,9 @@ public class FundPoolAdjustHistoryDto {
     /** 调库记录 ID */
     private Long id;
 
+    /** 调库日志 ID（与 id 一致，对齐通用工作台详情跳转口径） */
+    private Long adjustLogId;
+
     /** 基金代码 */
     private String fundCode;
 
@@ -45,6 +48,9 @@ public class FundPoolAdjustHistoryDto {
 
     /** 调整人 */
     private String adjusterName;
+
+    /** 调整原因 */
+    private String adjustReason;
 
     /** 提交时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")

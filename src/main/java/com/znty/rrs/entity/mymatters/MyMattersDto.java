@@ -59,6 +59,9 @@ public class MyMattersDto {
     /** 审批步骤 ID */
     private Long stepId;
 
+    /** 流程定义 ID */
+    private Long flowId;
+
     /** 流程名称 */
     private String flowName;
 

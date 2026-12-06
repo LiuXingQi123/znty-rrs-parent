@@ -81,4 +81,7 @@ public class FundPoolQueryDto {
 
     /** 折溢价率（百分数） */
     private BigDecimal premiumDiscountRate;
+
+    /** 当前用户个人自选记录 ID（非空表示已收藏） */
+    private Long myFundPoolId;
 }

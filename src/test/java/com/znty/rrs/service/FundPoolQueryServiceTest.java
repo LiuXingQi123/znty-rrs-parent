@@ -2,10 +2,13 @@ package com.znty.rrs.service;
 
 import com.github.pagehelper.PageHelper;
 import com.znty.rrs.common.PageResult;
+import com.znty.rrs.entity.bo.MySecurityPoolBo;
 import com.znty.rrs.entity.commonfile.CommonFileDto;
 import com.znty.rrs.entity.fundpoolquery.FundPoolQueryDto;
 import com.znty.rrs.entity.fundpoolquery.FundPoolQueryReq;
+import com.znty.rrs.entity.fundpoolquery.MyFundPoolReq;
 import com.znty.rrs.mapper.FundPoolQueryMapper;
+import com.znty.rrs.mapper.MySecurityPoolMapper;
 import java.io.ByteArrayInputStream;
 import java.util.Base64;
 import java.util.Collections;
@@ -17,6 +20,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** 基金池查询服务测试。 */
@@ -93,5 +97,42 @@ public class FundPoolQueryServiceTest {
                     .getBorderBottom()).isEqualTo(BorderStyle.NONE);
             assertThat(workbook.getSheetAt(0).isDisplayGridlines()).isTrue();
         }
+    }
+
+    /** 验证基金个人自选支持幂等新增与移除收藏 */
+    @Test
+    public void favoriteFundShouldSupportIdempotentAddAndDelete() {
+        FundPoolQueryMapper queryMapper = mock(FundPoolQueryMapper.class);
+        MySecurityPoolMapper myPoolMapper = mock(MySecurityPoolMapper.class);
+        FundPoolQueryService service = new FundPoolQueryService();
+        ReflectionTestUtils.setField(service, "fundPoolQueryMapper", queryMapper);
+        ReflectionTestUtils.setField(service, "mySecurityPoolMapper", myPoolMapper);
+
+        MySecurityPoolBo master = new MySecurityPoolBo();
+        master.setSecurityCode("FUND001");
+        master.setSecurityType("open_fund");
+        master.setMarket("OTC");
+        when(queryMapper.queryFundForFavorite("FUND001")).thenReturn(master);
+        when(myPoolMapper.queryByUserAndCode("1", "FUND001")).thenReturn(null);
+        when(myPoolMapper.addSecurityToMyPool(master)).thenAnswer(inv -> {
+            master.setId(99L);
+            return 1;
+        });
+
+        MyFundPoolReq req = new MyFundPoolReq();
+        req.setCurrentUserId("1");
+        req.setFundCode("FUND001");
+
+        MySecurityPoolBo added = service.addFundToMyPool(req);
+        assertThat(added.getId()).isEqualTo(99L);
+        assertThat(added.getStatus()).isEqualTo("use");
+
+        when(myPoolMapper.queryByUserAndCode("1", "FUND001")).thenReturn(added);
+        MySecurityPoolBo existing = service.addFundToMyPool(req);
+        assertThat(existing.getId()).isEqualTo(99L);
+
+        MySecurityPoolBo removed = service.deleteFundFromMyPool(req);
+        assertThat(removed.getId()).isEqualTo(99L);
+        verify(queryMapper).deleteFundFromMyPool("1", "FUND001", "open_fund", "OTC");
     }
 }

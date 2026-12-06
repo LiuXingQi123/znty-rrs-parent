@@ -26,14 +26,18 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class StockPoolQueryService {
+
     /** 股票池查询组件 */
-    @Resource private StockPoolQueryMapper stockPoolQueryMapper;
+    @Resource
+    private StockPoolQueryMapper stockPoolQueryMapper;
 
     /** 共用个人自选存储组件 */
-    @Resource private MySecurityPoolMapper mySecurityPoolMapper;
+    @Resource
+    private MySecurityPoolMapper mySecurityPoolMapper;
 
     /** 投资池路径查询服务 */
-    @Resource private InvestmentPoolService investmentPoolService;
+    @Resource
+    private InvestmentPoolService investmentPoolService;
 
     /**
      * 分页查询审批通过的当前股票池状态

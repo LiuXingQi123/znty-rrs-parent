@@ -49,11 +49,14 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class StockPoolAdjustFlowService {
+
     /** 公共附件服务，按股票业务隔离关联 */
-    @Resource private SysAttachmentService sysAttachmentService;
+    @Resource
+    private SysAttachmentService sysAttachmentService;
 
     /** 当前投资池配置查询 */
-    @Resource private InvestmentPoolMapper investmentPoolMapper;
+    @Resource
+    private InvestmentPoolMapper investmentPoolMapper;
 
     /** 股票池调整数据访问组件 */
     @Resource
@@ -182,19 +185,6 @@ public class StockPoolAdjustFlowService {
     private void applyAttachmentChanges(StockPoolAdjustAuditReq req, StockAdjustStepBo step, FlowSnapshot snapshot,
                                          FlowNodeBo node, SysAttachmentService.SubmissionFiles submission) {
         if (req.getAttachmentChanges() == null || req.getAttachmentChanges().isEmpty()) {
-            // 无附件变更时也识别修改节点，保证重新提交仍复核报告要求
-            if (ProcessAction.APPROVE.getCode().equals(req.getProcessAction())
-                    // 判断节点是否为驳回后的发起人修改语义节点
-                    && isModifyNode(snapshot, node, snapshot.configMap.get(node.getId()))) {
-                // Excel 没有初始报告入口，未修改附件时仍复核最新报告要求
-                List<StockAdjustLogBo> excelLogs = queryBatchLogs(step).stream()
-                        .filter(log -> "Excel导入".equals(log.getAdjustType()) || "Excel清空".equals(log.getAdjustType()))
-                        .collect(Collectors.toList());
-                if (!excelLogs.isEmpty()) {
-                    // 无附件变更也不能绕过池配置变化后的报告检查
-                    validateBoundReports(excelLogs);
-                }
-            }
             return;
         }
         // 1. 附件和原因修改的授权阶段相同，不能用于驳回或一般审批
@@ -251,8 +241,7 @@ public class StockPoolAdjustFlowService {
             if (pool == null) {
                 throw new BizException("目标投资池不存在或已删除");
             }
-            String restriction = ("手工调整".equals(log.getAdjustType()) || "手动批量调整".equals(log.getAdjustType())
-                    || "Excel导入".equals(log.getAdjustType()) || "Excel清空".equals(log.getAdjustType()))
+            String restriction = ("手工调整".equals(log.getAdjustType()) || "手动批量调整".equals(log.getAdjustType()))
                     ? ("调入".equals(log.getAdjustMode()) ? pool.getInReportRestriction() : pool.getOutReportRestriction()) : "none";
             sysAttachmentService.validateStockBoundReports(log.getId(), log.getStockCode(), restriction);
         }
@@ -1286,6 +1275,7 @@ public class StockPoolAdjustFlowService {
      * 记录流程是否已经结束，以及是否为后续人工节点创建待办
      */
     private static class FlowAdvanceResult {
+
         /** 流程是否已结束 */
         private boolean finished;
 
@@ -1299,6 +1289,7 @@ public class StockPoolAdjustFlowService {
      * 保存节点索引、连线列表、审批配置和处理人索引，供本轮流转判断复用
      */
     private static class FlowSnapshot {
+
         /** 流程节点索引 */
         private final Map<Long, FlowNodeBo> nodeMap;
 
@@ -1338,6 +1329,7 @@ public class StockPoolAdjustFlowService {
      * 将解析到的用户 ID 和姓名成对保存，创建审批步骤时一起写入
      */
     private static class HandlerTarget {
+
         /** 用户 ID */
         private final String id;
 
