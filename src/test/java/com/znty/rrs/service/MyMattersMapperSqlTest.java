@@ -65,8 +65,11 @@ public class MyMattersMapperSqlTest {
                 "INSERT INTO wf_flow_definition VALUES(1,'bond','债券流程','债券',0),(2,'fund','基金流程','基金',0),(3,'stock','股票流程','股票',0)",
                 "INSERT INTO wf_flow_node VALUES(1,1,1,'approval'),(2,2,2,'approval'),(3,3,3,'approval')",
                 "INSERT INTO dict_security_type VALUES('bond','bond',0)",
-                "INSERT INTO ais_inv_analysis.t_sys_role(id, enable, parent_id) VALUES(1,1,10),(7,1,NULL),(9,0,NULL),(10,1,NULL),(99,1,7)",
-                "INSERT INTO ais_inv_analysis.t_sys_user_role VALUES(2,1),(2,7),(2,7),(4,10),(5,9),(6,99)");
+                "INSERT INTO ais_inv_analysis.t_sys_role(id, enable, parent_id, name) VALUES"
+                        + "(10,1,NULL,'固定收益研究部'),(20,1,NULL,'基金研究'),(30,1,NULL,'权益研究部'),"
+                        + "(1,1,10,'固收研究组'),(7,1,20,'基金研究组'),(8,1,30,'权益研究组'),"
+                        + "(9,0,20,'停用基金组'),(99,1,7,'基金子组')",
+                "INSERT INTO ais_inv_analysis.t_sys_user_role VALUES(2,1),(2,7),(2,7),(2,8),(4,1),(4,8),(5,9),(6,99)");
         for (String suffix : new String[]{"", "_fund", "_stock"}) {
             // 创建当前业务独立的日志和步骤表
             sql("CREATE TABLE ip_adjust_log" + suffix + "(id BIGINT PRIMARY KEY, security_code VARCHAR(40), security_short_name VARCHAR(40), security_type VARCHAR(20), crmw_scode VARCHAR(40), fund_code VARCHAR(40), fund_short_name VARCHAR(40), stock_code VARCHAR(40), stock_short_name VARCHAR(40), target_pool_id BIGINT, target_pool_name VARCHAR(40), adjust_batch_no VARCHAR(40), audit_status VARCHAR(10), adjuster_id VARCHAR(20), adjuster_name VARCHAR(40), adjust_mode VARCHAR(10), pool_type VARCHAR(20), flow_id BIGINT, is_deleted INT)",
@@ -108,29 +111,32 @@ public class MyMattersMapperSqlTest {
     /** 多角色和重复关联只返回一份业务选项，禁用和非直属角色不产生入口。 */
     @Test public void unionShouldDeduplicateAndRespectEffectiveDirectRoles() throws Exception {
         assertThat(entries.queryBusinessDomainList(2L)).extracting("businessDomain").containsExactly("bond","fund","stock");
-        assertThat(entries.queryBusinessDomainList(4L)).extracting("businessDomain").containsExactly("bond","fund","stock");
-        assertThat(entries.queryBusinessDomainList(5L)).extracting("businessDomain").containsExactly("stock");
+        assertThat(entries.queryBusinessDomainList(4L)).extracting("businessDomain").containsExactly("bond","stock");
+        assertThat(entries.queryBusinessDomainList(5L)).isEmpty();
         assertThat(entries.queryBusinessDomainList(6L)).isEmpty();
         assertThat(entries.queryBusinessDomainList(10000L)).isEmpty();
-        // 为当前用户增加重复的跨业务角色，入口列表仍保持去重
-        sql("INSERT INTO ais_inv_analysis.t_sys_user_role VALUES(2,10),(2,10)");
+        // 为当前用户增加同部门重复角色，入口列表仍保持去重
+        sql("INSERT INTO ais_inv_analysis.t_sys_role(id, enable, parent_id, name) VALUES(11,1,10,'固收研究二组')",
+                "INSERT INTO ais_inv_analysis.t_sys_user_role VALUES(2,11),(2,11)");
         assertThat(entries.queryBusinessDomainList(2L)).extracting("businessDomain").containsExactly("bond","fund","stock");
-        // 停用跨业务角色，其他有效角色继续提供入口
-        sql("UPDATE ais_inv_analysis.t_sys_role SET enable=0 WHERE id=10");
+        // 停用其中一个债券子角色，另一个同部门启用子角色继续提供入口
+        sql("UPDATE ais_inv_analysis.t_sys_role SET enable=0 WHERE id=11");
         assertThat(entries.queryBusinessDomainList(2L)).extracting("businessDomain").containsExactly("bond","fund","stock");
+        // 停用用户 4 的全部直属角色后，入口列表为空
+        sql("UPDATE ais_inv_analysis.t_sys_role SET enable=0 WHERE id IN (1,8)");
         assertThat(entries.queryBusinessDomainList(4L)).isEmpty();
     }
 
-    /** 固定人员直授无需角色，且直授与角色授权重叠时只展示一次。 */
+    /** 管理员直授无需角色，且管理员与部门角色重叠时只展示一次。 */
     @Test public void directUserPermissionsShouldNotDependOnRoles() throws Exception {
         assertThat(entries.queryBusinessDomainList(1L)).extracting("businessDomain").containsExactly("bond","fund","stock");
-        assertThat(entries.queryBusinessDomainList(3L)).extracting("businessDomain").containsExactly("fund");
-        // 将直授人员加入基金角色，验证相同业务仍然去重
-        sql("INSERT INTO ais_inv_analysis.t_sys_user_role VALUES(3,7),(3,7)");
-        assertThat(entries.queryBusinessDomainList(3L)).extracting("businessDomain").containsExactly("fund", "stock");
-        // 停用基金角色，验证人员直授不随角色撤销而消失
+        assertThat(entries.queryBusinessDomainList(3L)).isEmpty();
+        // 将管理员加入基金研究组，验证相同业务仍然去重
+        sql("INSERT INTO ais_inv_analysis.t_sys_user_role VALUES(1,7),(1,7)");
+        assertThat(entries.queryBusinessDomainList(1L)).extracting("businessDomain").containsExactly("bond","fund","stock");
+        // 停用基金研究组，验证管理员直授不随角色撤销而消失
         sql("UPDATE ais_inv_analysis.t_sys_role SET enable=0 WHERE id=7");
-        assertThat(entries.queryBusinessDomainList(3L)).extracting("businessDomain").containsExactly("fund");
+        assertThat(entries.queryBusinessDomainList(1L)).extracting("businessDomain").containsExactly("bond","fund","stock");
     }
 
     /** 普通用户在每个业务内只读取本人处理及本人发起的事项。 */
@@ -185,8 +191,7 @@ public class MyMattersMapperSqlTest {
 
     /** 跨业务角色仅提供入口，不赋予全量事项查询能力。 */
     @Test public void entryRoleShouldNotExpandPersonalMatterScope() throws Exception {
-        // 将已有本人待办的用户加入角色 10，事项范围仍然只按用户 ID 计算
-        sql("INSERT INTO ais_inv_analysis.t_sys_user_role VALUES(2,10)");
+        // 用户 2 同时拥有三个部门的直属角色，事项范围仍然只按用户 ID 计算
         assertThat(entries.queryBusinessDomainList(2L)).extracting("businessDomain").containsExactly("bond", "fund", "stock");
         for (String domain : new String[]{"bond", "fund", "stock"}) {
             // 构造跨业务角色成员的普通查询
@@ -220,7 +225,7 @@ public class MyMattersMapperSqlTest {
     /** 角色变化只更新下一次入口结果，不影响已明确指定业务的本人事项查询。 */
     @Test public void entryChangesShouldNotBecomeMatterAuthorization() throws Exception {
         assertThat(entries.queryBusinessDomainList(2L)).extracting("businessDomain").containsExactly("bond", "fund", "stock");
-        // 停用债券角色后只有基金入口继续显示
+        // 停用债券角色后只有基金和股票入口继续显示
         sql("UPDATE ais_inv_analysis.t_sys_role SET enable=0 WHERE id=1");
         assertThat(entries.queryBusinessDomainList(2L)).extracting("businessDomain").containsExactly("fund", "stock");
         // 重新启用恢复入口，删除关联后再次隐藏债券入口
@@ -229,17 +234,17 @@ public class MyMattersMapperSqlTest {
         // 删除债券角色的人员关联
         sql("DELETE FROM ais_inv_analysis.t_sys_user_role WHERE user_id=2 AND role_id=1");
         assertThat(entries.queryBusinessDomainList(2L)).extracting("businessDomain").containsExactly("fund", "stock");
-        // 删除全部基金关联后隐藏所有入口
-        sql("DELETE FROM ais_inv_analysis.t_sys_user_role WHERE user_id=2 AND role_id=7");
+        // 删除基金和股票关联后隐藏所有入口
+        sql("DELETE FROM ais_inv_analysis.t_sys_user_role WHERE user_id=2 AND role_id IN (7, 8)");
         assertThat(entries.queryBusinessDomainList(2L)).isEmpty();
         for (String domain : new String[]{"bond", "fund", "stock"}) {
             // 没有入口的用户仍可按原本人事项关系执行领域查询
             MyMattersReq req = request(domain, "pending", "2");
             assertThat(rows(domain, "queryMyMattersPage", req)).extracting("adjustLogId").containsExactly(1L);
         }
-        // 启用此前禁用的角色，其成员的下一次入口结果随之更新
+        // 启用此前禁用的基金角色，其成员的下一次入口结果随之更新
         sql("UPDATE ais_inv_analysis.t_sys_role SET enable=1 WHERE id=9");
-        assertThat(entries.queryBusinessDomainList(5L)).extracting("businessDomain").containsExactly("fund", "stock");
+        assertThat(entries.queryBusinessDomainList(5L)).extracting("businessDomain").containsExactly("fund");
     }
 
     /** 管理员的全量事项在各自业务内独立计数和分页。 */

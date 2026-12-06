@@ -14,21 +14,18 @@
 
 ## 2. 业务入口显示
 
-`MyMattersService` 直接调用 `BusinessPermissionMapper.queryBusinessDomainList(Long)`，由现有 Mapper XML 的固定用户/角色名单返回 `BusinessDomainDto`，仅含 `businessDomain`。
+`MyMattersService` 直接调用 `BusinessPermissionMapper.queryBusinessDomainList(Long)`，参考 `queryBusinessDomainByRole` 按用户启用角色的直属上级部门名称返回 `BusinessDomainDto`（仅含 `businessDomain`），并保留管理员用户 `1` 的全入口。
 
-| 固定入口对象 | 显示业务 |
+| 匹配规则 | 显示业务 |
 |---|---|
-| 用户 1 | bond / fund / stock |
-| 用户 5 | stock |
-| 用户 3 | fund |
-| 角色 1～6 | bond |
-| 角色 7～9 | fund |
-| 角色 10 | bond / fund / stock |
-| 角色 2、3、7、8、9 | stock（与原业务取并集） |
+| 用户 `1`（管理员） | `bond` / `fund` / `stock` |
+| 启用直属角色的上级部门 `p.name = '固定收益研究部'` | `bond` |
+| 启用直属角色的上级部门 `p.name = '基金研究'` | `fund` |
+| 启用直属角色的上级部门 `p.name = '权益研究部'` | `stock` |
 
-- 用户直接配置与直接所属启用角色的业务取并集并去重。角色来自 `ais_inv_analysis.t_sys_user_role` 与 `t_sys_role.enable=1`，不继承父子角色。
+- 管理员直授与直接所属启用角色对应的部门业务取并集并去重。角色来自 `ais_inv_analysis.t_sys_user_role` 与 `t_sys_role.enable=1`，通过 `p.id = r.parent_id` 仅匹配直属上级部门名称，不递归更深层级。
 - 入口仅在新页面 `mounted` 时查询一次；返回工作台页签、切换业务、查询和分页只刷新数据，不重新查询入口。
-- 固定名单不会为保留管理员 ID 自动添加入口；无匹配名单的 `10000–10100` 用户不显示业务入口。
+- 入口查询不会为保留管理员 ID 自动添加入口；无匹配部门角色的 `10000–10100` 用户不显示业务入口。
 - 后端事项分页、流程下拉、详情、步骤、附件、审批和提醒不校验入口名单。业务缺失或未知业务仍返回明确业务错误。
 - 事项范围与审批接管沿用 `AdminUserIdUtil`：用户 ID `1` 或整数闭区间 `10000–10100` 为管理员；普通用户仅处理本人待办，不能处理他人或无处理人的步骤。管理员同时有自己的待办时优先处理本人待办，沿用现有代办意见标识。
 - 原会签、抢占、审批状态、驳回修改、发起人回避和事务校验保留。
@@ -87,9 +84,9 @@
 
 ## 6. SQL 名单维护
 
-- 用户/角色固定入口名单只在 `BusinessPermissionMapper.xml/queryBusinessDomainList` 中维护；修改 XML 后重新部署生效。
-- 每次真正加载我的事宜页面时重新查询 AIS 的直接所属启用角色。角色停用或移除用户的角色关联后，下次真正加载页面更新入口显示；用户直接配置不随角色移除消失，其他有效角色来源同样保留。
-- 股票已接入独立查询模块、stockAdjust 场景和审核/详情路由；入口按用户 1、5 和角色 2、3、7、8、9、10 返回，不将股票查询合入债券/基金 Mapper。
+- 业务入口规则在 `BusinessPermissionMapper.xml/queryBusinessDomainList` 中维护，按启用角色的直属上级部门名称（`固定收益研究部`→债券、`基金研究`→基金、`权益研究部`→股票）匹配，管理员用户 `1` 保留全部入口；修改 XML 后重新部署生效。
+- 每次真正加载我的事宜页面时重新查询 AIS 的直接所属启用角色及其直属上级部门。角色停用或移除用户的角色关联后，下次真正加载页面更新入口显示；管理员用户 `1` 直授不随角色移除消失，其他有效部门角色来源同样保留。
+- 股票已接入独立查询模块、stockAdjust 场景和审核/详情路由；入口按直属上级部门 `权益研究部`（及管理员用户 `1`）返回，不将股票查询合入债券/基金 Mapper。
 
 首版不新增权限维护页面。
 
