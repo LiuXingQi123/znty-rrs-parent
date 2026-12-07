@@ -4,15 +4,18 @@ import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 import com.znty.rrs.common.PageResult;
 import com.znty.rrs.common.enums.AdjustMode;
+import com.znty.rrs.common.enums.BusinessDomain;
 import com.znty.rrs.common.enums.CategoryType;
 import com.znty.rrs.common.enums.ReportType;
 import com.znty.rrs.entity.bo.FundAdjustLogBo;
 import com.znty.rrs.entity.bo.IpAdjustLogBo;
 import com.znty.rrs.entity.bo.StockAdjustLogBo;
 import com.znty.rrs.common.enums.AuditStatus;
+import com.znty.rrs.entity.mymatters.BusinessDomainDto;
 import com.znty.rrs.exception.BizException;
 import com.znty.rrs.entity.bo.SecurityInfoBo;
 import com.znty.rrs.entity.bo.SysAttachmentBo;
+import com.znty.rrs.mapper.BusinessPermissionMapper;
 import com.znty.rrs.mapper.ReportMapper;
 import com.znty.rrs.entity.report.ReportDto;
 import com.znty.rrs.entity.bo.ReportInBo;
@@ -25,8 +28,10 @@ import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 查询报告库并为已完成的调库生成内部报告
@@ -40,6 +45,10 @@ public class ReportService {
     /** 报告库数据访问组件 */
     @Resource
     private ReportMapper reportMapper;
+
+    /** 页面业务入口查询组件，用于确定当前用户可见的业务范围 */
+    @Resource
+    private BusinessPermissionMapper businessPermissionMapper;
 
     /** 系统附件服务，用于查询手工信评附件及绑定内部报告库附件 */
     @Resource
@@ -75,19 +84,29 @@ public class ReportService {
     /**
      * 分页查询内部报告库列表
      *
-     * 执行顺序：
-     * 1. 按请求的页码和每页条数开启分页，并用筛选条件查询记录
-     * 2. 回填内部报告附件
-     * 3. 将本页记录和查询总条数一起返回
+     * 按当前用户业务域权限限制可见证券类型，无权限时直接返回空页
      *
-     * @param req 报告
-     * @return 报告及分页信息
+     * 执行顺序：
+     * 1. 按当前用户业务域计算允许查看的证券类型，无权限时直接返回空页
+     * 2. 按请求的页码和每页条数开启分页，并用筛选条件和权限范围查询记录
+     * 3. 回填内部报告附件
+     * 4. 将本页记录和查询总条数一起返回
+     *
+     * @param req 报告筛选和分页条件
+     * @return 报告及分页信息，未查到或无权限时记录列表为空
      */
     public PageResult<ReportDto> queryInReportPage(ReportReq req) {
+        // 1. 解析当前用户允许查看的证券类型，无权限时直接返回空页
+        List<String> allowedSecurityTypes = resolveAllowedSecurityTypes(req.getCurrentUserId());
+        if (allowedSecurityTypes.isEmpty()) {
+            return new PageResult<>(Collections.emptyList(), 0L, req.getPageIndex(), req.getPageSize());
+        }
+        // 2. 开启分页并按权限范围查询内部报告列表
         PageHelper.startPage(req.getPageIndex(), req.getPageSize());
-        List<ReportDto> list = reportMapper.queryInReportPage(req);
-        // 回填内部报告附件
+        List<ReportDto> list = reportMapper.queryInReportPage(req, allowedSecurityTypes);
+        // 3. 回填内部报告附件
         fillReportAttachments(list, true);
+        // 4. 返回本页记录与总条数
         PageInfo<ReportDto> pageInfo = new PageInfo<>(list);
         return new PageResult<>(list, pageInfo.getTotal(), req.getPageIndex(), req.getPageSize());
     }
@@ -95,21 +114,79 @@ public class ReportService {
     /**
      * 分页查询外部报告库列表
      *
-     * 执行顺序：
-     * 1. 按请求的页码和每页条数开启分页，并用筛选条件查询记录
-     * 2. 回填外部报告附件
-     * 3. 将本页记录和查询总条数一起返回
+     * 按当前用户业务域权限限制可见证券类型，无权限时直接返回空页
      *
-     * @param req 报告
-     * @return 报告及分页信息
+     * 执行顺序：
+     * 1. 按当前用户业务域计算允许查看的证券类型，无权限时直接返回空页
+     * 2. 按请求的页码和每页条数开启分页，并用筛选条件和权限范围查询记录
+     * 3. 回填外部报告附件
+     * 4. 将本页记录和查询总条数一起返回
+     *
+     * @param req 报告筛选和分页条件
+     * @return 报告及分页信息，未查到或无权限时记录列表为空
      */
     public PageResult<ReportDto> queryOutReportPage(ReportReq req) {
+        // 1. 解析当前用户允许查看的证券类型，无权限时直接返回空页
+        List<String> allowedSecurityTypes = resolveAllowedSecurityTypes(req.getCurrentUserId());
+        if (allowedSecurityTypes.isEmpty()) {
+            return new PageResult<>(Collections.emptyList(), 0L, req.getPageIndex(), req.getPageSize());
+        }
+        // 2. 开启分页并按权限范围查询外部报告列表
         PageHelper.startPage(req.getPageIndex(), req.getPageSize());
-        List<ReportDto> list = reportMapper.queryOutReportPage(req);
-        // 回填外部报告附件
+        List<ReportDto> list = reportMapper.queryOutReportPage(req, allowedSecurityTypes);
+        // 3. 回填外部报告附件
         fillReportAttachments(list, false);
+        // 4. 返回本页记录与总条数
         PageInfo<ReportDto> pageInfo = new PageInfo<>(list);
         return new PageResult<>(list, pageInfo.getTotal(), req.getPageIndex(), req.getPageSize());
+    }
+
+    /**
+     * 按当前用户业务域解析允许访问的证券类型列表
+     *
+     * bond 对应 bond/company/other，fund 对应 fund/other，stock 对应 stock/other，多业务域取并集
+     *
+     * 执行顺序：
+     * 1. 校验并转换当前用户 ID，无效时终止处理
+     * 2. 查询用户可访问的业务域列表
+     * 3. 按业务域映射为去重后的证券类型列表
+     *
+     * @param currentUserId 当前用户 ID
+     * @return 允许访问的证券类型编码列表，无权限时为空列表
+     */
+    private List<String> resolveAllowedSecurityTypes(String currentUserId) {
+        // 1. 校验并解析当前用户 ID
+        if (currentUserId == null || !currentUserId.matches("[1-9][0-9]*")) {
+            throw new BizException("当前用户 ID 无效");
+        }
+        Long userId;
+        try {
+            userId = Long.valueOf(currentUserId);
+        } catch (NumberFormatException e) {
+            throw new BizException("当前用户 ID 无效");
+        }
+        // 2. 查询当前用户拥有的业务域权限
+        List<BusinessDomainDto> domains = businessPermissionMapper.queryBusinessDomainList(userId);
+        if (domains == null || domains.isEmpty()) {
+            return Collections.emptyList();
+        }
+        // 3. 将业务域映射为可见的证券类型并去重
+        Set<String> allowed = new LinkedHashSet<>();
+        for (BusinessDomainDto domain : domains) {
+            String code = domain == null ? null : domain.getBusinessDomain();
+            if (BusinessDomain.BOND.getCode().equals(code)) {
+                allowed.add(CategoryType.BOND.getCode());
+                allowed.add(CategoryType.COMPANY.getCode());
+                allowed.add("other");
+            } else if (BusinessDomain.FUND.getCode().equals(code)) {
+                allowed.add(CategoryType.FUND.getCode());
+                allowed.add("other");
+            } else if (BusinessDomain.STOCK.getCode().equals(code)) {
+                allowed.add(CategoryType.STOCK.getCode());
+                allowed.add("other");
+            }
+        }
+        return new ArrayList<>(allowed);
     }
 
     /**

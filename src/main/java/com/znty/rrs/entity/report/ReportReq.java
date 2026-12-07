@@ -11,6 +11,9 @@ import lombok.EqualsAndHashCode;
 @EqualsAndHashCode(callSuper = true)
 public class ReportReq extends PageRequest {
 
+    /** 当前用户 ID，用于按业务域限制可查看的内外部报告范围 */
+    private String currentUserId;
+
     /** 报告 ID，详情查询必填 */
     private Long reportId;
 

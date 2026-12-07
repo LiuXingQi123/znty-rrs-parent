@@ -83,11 +83,12 @@ public class ReportApiTest extends ControllerApiTestSupport {
     @Test
     public void shouldPassReportFiltersToService() throws Exception {
         assertPostSuccess(mockMvc, "/api/v1/reports/queryInReportPage",
-                "{\"reportTitle\":\"入库\",\"securityCode\":\"1020\",\"reportType\":\"bond_in_report\",\"crteTimeStart\":\"2026-05-01\",\"crteTimeEnd\":\"2026-06-01\"}");
+                "{\"currentUserId\":\"2\",\"reportTitle\":\"入库\",\"securityCode\":\"1020\",\"reportType\":\"bond_in_report\",\"crteTimeStart\":\"2026-05-01\",\"crteTimeEnd\":\"2026-06-01\"}");
 
         ArgumentCaptor<ReportReq> captor = ArgumentCaptor.forClass(ReportReq.class);
         verify(reportService).queryInReportPage(captor.capture());
         ReportReq req = captor.getValue();
+        assertThat(req.getCurrentUserId()).isEqualTo("2");
         assertThat(req.getReportTitle()).isEqualTo("入库");
         assertThat(req.getSecurityCode()).isEqualTo("1020");
         assertThat(req.getReportType()).isEqualTo("bond_in_report");
@@ -99,11 +100,12 @@ public class ReportApiTest extends ControllerApiTestSupport {
     @Test
     public void shouldPassOutReportFiltersToService() throws Exception {
         assertPostSuccess(mockMvc, "/api/v1/reports/queryOutReportPage",
-                "{\"reportTitle\":\"出库\",\"securityCode\":\"601318\",\"reportType\":\"stock_out_report\",\"crteTimeStart\":\"2026-06-01\",\"crteTimeEnd\":\"2026-06-30\"}");
+                "{\"currentUserId\":\"3\",\"reportTitle\":\"出库\",\"securityCode\":\"601318\",\"reportType\":\"stock_out_report\",\"crteTimeStart\":\"2026-06-01\",\"crteTimeEnd\":\"2026-06-30\"}");
 
         ArgumentCaptor<ReportReq> captor = ArgumentCaptor.forClass(ReportReq.class);
         verify(reportService).queryOutReportPage(captor.capture());
         ReportReq req = captor.getValue();
+        assertThat(req.getCurrentUserId()).isEqualTo("3");
         assertThat(req.getReportTitle()).isEqualTo("出库");
         assertThat(req.getSecurityCode()).isEqualTo("601318");
         assertThat(req.getReportType()).isEqualTo("stock_out_report");

@@ -28,17 +28,21 @@ public interface ReportMapper {
      * 分页查询内部报告库列表
      *
      * @param req 报告信息查询条件
+     * @param allowedSecurityTypes 当前用户允许查看的证券类型列表
      * @return 符合条件的报告信息列表
      */
-    List<ReportDto> queryInReportPage(ReportReq req);
+    List<ReportDto> queryInReportPage(@Param("req") ReportReq req,
+                                      @Param("allowedSecurityTypes") List<String> allowedSecurityTypes);
 
     /**
      * 分页查询外部报告库列表
      *
      * @param req 报告信息查询条件
+     * @param allowedSecurityTypes 当前用户允许查看的证券类型列表
      * @return 符合条件的报告信息列表
      */
-    List<ReportDto> queryOutReportPage(ReportReq req);
+    List<ReportDto> queryOutReportPage(@Param("req") ReportReq req,
+                                       @Param("allowedSecurityTypes") List<String> allowedSecurityTypes);
 
     /**
      * 按内部报告 ID 批量查询报告附件
