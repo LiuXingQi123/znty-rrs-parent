@@ -2112,7 +2112,7 @@ class SecurityPoolCheckRules {
      * @param sec 证券主数据
      * @return true=证券为临时代码占位证券，false=证券不是临时代码占位证券
      */
-    boolean isTemporarySecurity(SecurityInfoBo sec) {
+    private boolean isTemporarySecurity(SecurityInfoBo sec) {
         return sec != null && "temporary".equals(sec.getSecuritySource());
     }
 

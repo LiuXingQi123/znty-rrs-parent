@@ -4088,12 +4088,8 @@ public class SecurityPoolAdjustService {
         String context = "证券[" + securityCode + "]调库申请[" + adjustLogId + "]";
         if (CreditBondSpecialInboundRule.isAbs(sec)) {
             // 从本笔申请快照恢复 ABS 权益人，并读取该权益人最新内评
+            // 无最新内评时正式 ABS 由矩阵规则返回空候选（兼容放开规则入池审批），临时 ABS 走默认档 4
             refreshAbsRatingCompanyFromSnapshot(sec, adjustLogId, context);
-            // 临时证券无内评时交由 resolveMatrixGradeCode 按默认档 4 兜底，与入池校验保持一致
-            if (!checkRules().isTemporarySecurity(sec)
-                    && (sec.getInnerIssuerRating() == null || sec.getInnerIssuerRating().trim().isEmpty())) {
-                throw new BizException("所选权益人无最新内评分（评级主体：" + sec.getIssuerCode() + "）");
-            }
         } else if (CreditBondSpecialInboundRule.isGuaranteed(sec)) {
             // 从精确调库快照恢复担保债选定的担保人，并读取最新内评
             refreshSnapshotRatingCompany(sec, adjustLogId, context);

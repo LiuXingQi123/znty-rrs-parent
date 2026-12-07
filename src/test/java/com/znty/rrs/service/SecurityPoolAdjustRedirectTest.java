@@ -307,14 +307,14 @@ public class SecurityPoolAdjustRedirectTest {
                 .isInstanceOf(BizException.class).hasMessageContaining("不是单一代码");
     }
 
-    /** 正式 ABS 无最新评分时明确指出主体，不能沿用快照或主档旧评分 */
+    /** 正式 ABS 无最新评分时返回空候选列表（兼容放开规则入池审批），不能沿用快照或主档旧评分，且禁止改判 */
     @Test
-    public void absShouldRejectMissingLatestRating() {
+    public void absShouldReturnEmptyWhenMissingLatestRating() {
         for (RelatedRatingCompanyDto rating : Arrays.asList(null, rating(" "))) {
             when(mapper.queryLatestRatingCompanyByCode("SELF_SELECTED")).thenReturn(rating);
-            assertThatThrownBy(() -> service.queryRedirectPoolOptions("ABS.SH", 101L))
-                    .isInstanceOf(BizException.class).hasMessageContaining("无最新内评分")
-                    .hasMessageContaining("SELF_SELECTED");
+            assertThat(service.queryRedirectPoolOptions("ABS.SH", 101L)).isEmpty();
+            assertThatThrownBy(() -> service.validateRedirectPool("ABS.SH", 101L, 2L))
+                    .isInstanceOf(BizException.class).hasMessageContaining("改判池不在");
         }
         verify(gradeMapper, never()).queryAllowedPoolIdsByGradeAndBucket(anyString(), anyString());
     }
