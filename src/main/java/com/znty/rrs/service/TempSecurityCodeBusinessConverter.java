@@ -738,8 +738,8 @@ public class TempSecurityCodeBusinessConverter {
     private void convertActiveStates(ConversionPlan plan, TempSecurityCodeBo mapping) {
         // 1. 先执行正式代码组的互斥配套调出，再执行临时码出库和正式码入库，同一事务提交
         convertActiveMutexOut(plan, mapping);
-        boolean preserveAbsSelection = !plan.singleCode && "abs".equals(mapping.getTempSecurityType())
-                && plan.members.stream().anyMatch(CreditBondSpecialInboundRule::isAbs);
+        boolean preserveAbsSelection = plan.members.stream().anyMatch(CreditBondSpecialInboundRule::isAbs)
+                && (plan.singleCode || "abs".equals(mapping.getTempSecurityType()));
         Set<String> syncedAbsMasters = new HashSet<>();
         for (IpPoolStatusBo active : plan.active) {
             IpAdjustLogBo out = new IpAdjustLogBo();
@@ -810,10 +810,10 @@ public class TempSecurityCodeBusinessConverter {
                 if (entered != 1) {
                     throw new BizException("正式代码入池失败，securityCode=" + member.getWindCode());
                 }
-                // 正式主档提供证券字段，原 ABS 入池快照提供已确认主体
+                // 正式主档提供证券字段，原 ABS 入池快照提供已确认主体及权益人展示名
                 SecurityInfoBo snapshotSecurity = selection != null && CreditBondSpecialInboundRule.isAbs(member)
-                        // 在正式主档的副本上保留原入池已确认主体
-                        ? copyAbsSelection(member, selection) : member;
+                        // Wind 换码新主档已复制当前主体与最新评级，仅补齐权益人展示名；主档无主体时一并补齐五字段
+                        ? copyAbsSelection(member, selection, plan.singleCode) : member;
                 if (plan.crmw) {
                     // 同一凭证下逐市场保存 CRMW 标的证券快照
                     saveCrmwSnapshot(in, snapshotSecurity, mapping);
@@ -822,6 +822,7 @@ public class TempSecurityCodeBusinessConverter {
                     saveSnapshot(in, snapshotSecurity, mapping);
                 }
                 if (selection != null && CreditBondSpecialInboundRule.isAbs(member)
+                        && (!plan.singleCode || !StringUtils.hasText(member.getIssuerCode()))
                         && syncedAbsMasters.add(member.getWindCode())) {
                     // 已入池转正不再走审批通过流程，直接将已确认主体五字段回写正式 ABS 主档
                     if (tempSecurityCodeMapper.editFormalAbsIdentity(snapshotSecurity, mapping.getUpdateTime()) != 1) {
@@ -847,8 +848,8 @@ public class TempSecurityCodeBusinessConverter {
      * @param mapping 旧新代码映射、操作来源及更新时间
      */
     private void convertPendingLogs(ConversionPlan plan, TempSecurityCodeBo mapping) {
-        boolean preserveAbsSelection = !plan.singleCode && "abs".equals(mapping.getTempSecurityType())
-                && plan.members.stream().anyMatch(CreditBondSpecialInboundRule::isAbs);
+        boolean preserveAbsSelection = plan.members.stream().anyMatch(CreditBondSpecialInboundRule::isAbs)
+                && (plan.singleCode || "abs".equals(mapping.getTempSecurityType()));
         for (IpAdjustLogBo original : plan.pending) {
             // 按旧代码取本笔申请的主体，供同券各正式 ABS 快照使用
             SecurityInfoDetailDto selection = preserveAbsSelection
@@ -880,7 +881,7 @@ public class TempSecurityCodeBusinessConverter {
                 // 正式主档提供证券字段，原 ABS 申请提供已选主体
                 SecurityInfoBo snapshotSecurity = selection != null && CreditBondSpecialInboundRule.isAbs(member)
                         // 在正式主档的副本上保留原申请已选主体
-                        ? copyAbsSelection(member, selection) : member;
+                        ? copyAbsSelection(member, selection, false) : member;
                 if (plan.crmw) {
                     // 保存正式标的的 CRMW 快照
                     saveCrmwSnapshot(log, snapshotSecurity, mapping);
@@ -926,24 +927,32 @@ public class TempSecurityCodeBusinessConverter {
     }
 
     /**
-     * 在正式主档的副本上保留原申请已选主体
+     * 在正式主档的副本上保留原申请已选主体及权益人展示名
      *
      * 执行顺序：
      * 1. 复制新代码对应的正式证券信息
-     * 2. 将原申请的 ABS 主体、评级和权益人选择填回副本
+     * 2. 非 Wind 换码或新主档无主体时，将原申请的 ABS 主体与评级五字段填回副本
+     * 3. 保留普通权益人与自选权益人的页面展示名称
      *
      * @param member 当前市场的正式证券主档
-     * @param selection 原申请已有的主体选择
+     * @param selection 原申请或原入池已有的主体选择
+     * @param preserveMemberIssuer true=新主档已有主体时保留新主档的发行人及最新评级（Wind 换码）
      * @return 用于保存本笔正式证券快照的数据
      */
-    private SecurityInfoDetailDto copyAbsSelection(SecurityInfoBo member, SecurityInfoDetailDto selection) {
+    private SecurityInfoDetailDto copyAbsSelection(SecurityInfoBo member, SecurityInfoDetailDto selection,
+                                                   boolean preserveMemberIssuer) {
+        // 1. 复制新代码对应的正式证券信息
         SecurityInfoDetailDto snapshot = new SecurityInfoDetailDto();
         BeanUtils.copyProperties(member, snapshot);
-        snapshot.setIssuerCode(selection.getIssuerCode());
-        snapshot.setIssuer(selection.getIssuer());
-        snapshot.setInnerIssuerRating(selection.getInnerIssuerRating());
-        snapshot.setRatingBondissuer(selection.getRatingBondissuer());
-        snapshot.setRatingBondissuerAgency(selection.getRatingBondissuerAgency());
+        // 2. 非 Wind 换码或新主档无主体时，填回原申请的 ABS 主体与评级五字段
+        if (!preserveMemberIssuer || !StringUtils.hasText(member.getIssuerCode())) {
+            snapshot.setIssuerCode(selection.getIssuerCode());
+            snapshot.setIssuer(selection.getIssuer());
+            snapshot.setInnerIssuerRating(selection.getInnerIssuerRating());
+            snapshot.setRatingBondissuer(selection.getRatingBondissuer());
+            snapshot.setRatingBondissuerAgency(selection.getRatingBondissuerAgency());
+        }
+        // 3. 保留普通权益人与自选权益人的页面展示名称
         snapshot.setAbsOriginatorName(selection.getAbsOriginatorName());
         snapshot.setCompanySelector(selection.getCompanySelector());
         return snapshot;

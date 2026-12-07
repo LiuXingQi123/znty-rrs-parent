@@ -117,14 +117,14 @@ public class WindCodeChangeDemoDataTest {
             // 原样执行日期表达式，验证重复初始化不会追加记录。
             resetDemo(jdbc, "ais_inv_ods_demo_data.sql", "wind_cbondchangewindcode", "ais_inv_ods.wind_cbondchangewindcode");
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ais_inv_ods.wind_cbondchangewindcode", Integer.class))
-                    .isEqualTo(16);
+                    .isEqualTo(17);
             try (SqlSession session = new SqlSessionFactoryBuilder().build(config).openSession(true)) {
                 WindCodeSyncMapper mapper = session.getMapper(WindCodeSyncMapper.class);
                 List<WindCodeChangeDto> candidates = mapper.queryRecentWindCodeChangeList(1);
                 assertThat(candidates).extracting(WindCodeChangeDto::getObjectId).containsExactlyInAnyOrder(
                         "WCH_DEMO_001", "WCH_DEMO_003", "WCH_DEMO_004", "WCH_DEMO_005", "WCH_DEMO_006",
                         "WCH_DEMO_009", "WCH_DEMO_010", "WCH_DEMO_011", "WCH_DEMO_012", "WCH_DEMO_013", "WCH_DEMO_014",
-                        "WCH_DEMO_016");
+                        "WCH_DEMO_016", "WCH_DEMO_017");
                 for (WindCodeChangeDto change : candidates) {
                     assertThat(change.getChangeDate()).matches("\\d{8}");
                     assertThat(change.getSecId()).hasSizeLessThanOrEqualTo(10);
@@ -200,10 +200,10 @@ public class WindCodeChangeDemoDataTest {
         WindCodeSyncService task = createTask();
         ScheduledTaskResult first = task.execute();
         assertThat(first.isSuccess()).isTrue();
-        assertThat(first.getMessage()).as(first.getDetailLog()).isEqualTo("成功 11 条，主档缺失跳过 1 条，已是新码跳过 0 条，重复跳过 0 条，失败 0 条");
+        assertThat(first.getMessage()).as(first.getDetailLog()).isEqualTo("成功 12 条，主档缺失跳过 1 条，已是新码跳过 0 条，重复跳过 0 条，失败 0 条");
         assertThat(first.getDetailLog()).contains("特别提示", "SEC_ID=S9999999").doesNotContain("[ERROR]");
         assertThat(first.getDetailLog()).contains("换码成功：SEC_ID=S9001046", "变更记录旧代码=PPN000.IB");
-        assertThat(first.getAffectedCount()).isEqualTo(11);
+        assertThat(first.getAffectedCount()).isEqualTo(12);
         assertThat(jdbc.queryForList("SELECT wind_code FROM rrs_securityinfo WHERE sec_id IN ('S9001003','S9001001','S9001002') ORDER BY sec_id", String.class))
                 .containsExactly("198106.SH", "128106.SZ", "XYB007.IB");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM rrs_securityinfo WHERE wind_code='XYB006.IB'", Integer.class)).isZero();
@@ -298,7 +298,7 @@ public class WindCodeChangeDemoDataTest {
         }
         ScheduledTaskResult second = task.execute();
         assertThat(second.isSuccess()).isTrue();
-        assertThat(second.getMessage()).as(second.getDetailLog()).isEqualTo("成功 0 条，主档缺失跳过 1 条，已是新码跳过 0 条，重复跳过 11 条，失败 0 条");
+        assertThat(second.getMessage()).as(second.getDetailLog()).isEqualTo("成功 0 条，主档缺失跳过 1 条，已是新码跳过 0 条，重复跳过 12 条，失败 0 条");
         for (Map.Entry<String, Integer> entry : before.entrySet()) {
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM " + entry.getKey(), Integer.class)).as(entry.getKey())
                     .isEqualTo(entry.getValue());

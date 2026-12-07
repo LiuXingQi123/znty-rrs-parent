@@ -584,6 +584,68 @@ public class TempSecurityCodeServiceTest {
         assertThat(masterCaptor.getValue().getRatingBondissuerAgency()).isEqualTo("中诚信");
     }
 
+    /** 验证已入池 ABS 发生 Wind 换码时保留原快照权益人展示名，且不覆盖新主档最新评级。 */
+    @Test
+    public void windCodeChangeShouldPreserveAbsOriginatorNamesWithoutOverwritingCurrentRatings() {
+        TempSecurityCodeMapper mapper = mock(TempSecurityCodeMapper.class);
+        SecurityPoolAdjustMapper adjustMapper = mock(SecurityPoolAdjustMapper.class);
+        TempSecurityCodeService service = buildService(mapper, adjustMapper);
+        TempSecurityCodeBusinessConverter converter = (TempSecurityCodeBusinessConverter) ReflectionTestUtils
+                .getField(service, "businessConverter");
+
+        IpPoolStatusBo active = buildPoolStatus();
+        active.setSecurityCode("108008901.IB");
+        active.setSecurityType("abs");
+        active.setAdjustLogId(20L);
+        when(mapper.queryActivePoolStatusList(any(TempSecurityCodeBo.class)))
+                .thenReturn(Collections.singletonList(active));
+
+        SecurityInfoBo newMember = new SecurityInfoBo();
+        newMember.setWindCode("108008906.IB");
+        newMember.setShortName("25交投ABS新码");
+        newMember.setFullName("25交投资产证券化01");
+        newMember.setSecurityType("abs");
+        newMember.setAbsFlag(1);
+        newMember.setSecurityStatus("L");
+        newMember.setSecuritySource("official");
+        newMember.setIssuerCode("C10008");
+        newMember.setIssuer("某资产管理股份有限公司");
+        newMember.setInnerIssuerRating("2+");
+        newMember.setRatingBondissuer("AAA");
+        newMember.setRatingBondissuerAgency("中诚信");
+        when(adjustMapper.querySecurityBoByCode("108008906.IB")).thenReturn(newMember);
+
+        SecurityInfoDetailDto originSnapshot = new SecurityInfoDetailDto();
+        originSnapshot.setWindCode("108008901.IB");
+        originSnapshot.setIssuerCode("C10008");
+        originSnapshot.setIssuer("某资产管理股份有限公司");
+        originSnapshot.setInnerIssuerRating("1");
+        originSnapshot.setAbsOriginatorName("普通权益人候选");
+        originSnapshot.setCompanySelector("某资产管理股份有限公司");
+        when(adjustMapper.querySecuritySnapshotDetailByAdjustLogId(20L, "108008901.IB")).thenReturn(originSnapshot);
+
+        TempSecurityCodeBo mapping = new TempSecurityCodeBo();
+        mapping.setTempSecurityCode("108008901.IB");
+        mapping.setTempSecurityType("abs");
+        mapping.setSecurityCode("108008906.IB");
+        mapping.setSecurityType("abs");
+        mapping.setOprtSource(TempOprtSource.JOB.getCode());
+        mapping.setUpdateTime(new Date());
+
+        TempSecurityCodeBusinessConverter.ConversionPlan plan = converter.prepareWindCodeConversion(mapping);
+        converter.convertOrdinaryPoolBusinessData(plan, mapping);
+
+        ArgumentCaptor<AdjustSecuritySnapshotBo> snapshotCaptor =
+                ArgumentCaptor.forClass(AdjustSecuritySnapshotBo.class);
+        verify(adjustMapper).addAdjustSecuritySnapshot(snapshotCaptor.capture());
+        assertThat(snapshotCaptor.getValue().getWindCode()).isEqualTo("108008906.IB");
+        assertThat(snapshotCaptor.getValue().getIssuerCode()).isEqualTo("C10008");
+        assertThat(snapshotCaptor.getValue().getInnerIssuerRating()).isEqualTo("2+");
+        assertThat(snapshotCaptor.getValue().getAbsOriginatorName()).isEqualTo("普通权益人候选");
+        assertThat(snapshotCaptor.getValue().getCompanySelector()).isEqualTo("某资产管理股份有限公司");
+        verify(mapper, never()).editFormalAbsIdentity(any(SecurityInfoBo.class), any(Date.class));
+    }
+
     /** 构建测试服务。 */
     private TempSecurityCodeService buildService(TempSecurityCodeMapper mapper,
                                                  SecurityPoolAdjustMapper adjustMapper) {
