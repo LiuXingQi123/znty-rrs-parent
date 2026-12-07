@@ -189,6 +189,7 @@
                 AND COALESCE(si.cj_flag, 0) = 1
             </if>
         </where>
+        ORDER BY si.carry_date DESC
     </select>
 
     <!-- 查询指定投资池是否为投资品种包含债券的启用叶子池 -->

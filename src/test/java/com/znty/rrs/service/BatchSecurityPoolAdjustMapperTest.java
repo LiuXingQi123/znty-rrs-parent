@@ -48,7 +48,7 @@ public class BatchSecurityPoolAdjustMapperTest {
                 + "security_type VARCHAR(20), security_status VARCHAR(10), issuer VARCHAR(100), issuer_code VARCHAR(30), "
                 + "rating_bond VARCHAR(20), rating_bondissuer VARCHAR(20), inner_issuer_rating VARCHAR(20), "
                 + "abs_flag INT, guarant_flag INT, yx_flag INT, cj_flag INT, issue_type VARCHAR(20), inner_class VARCHAR(20), "
-                + "inright_flag INT, std_credit_flag INT, maturity_date VARCHAR(20), date_exists DECIMAL(10,2), "
+                + "inright_flag INT, std_credit_flag INT, carry_date VARCHAR(20), maturity_date VARCHAR(20), date_exists DECIMAL(10,2), "
                 + "date_exists_str VARCHAR(30), guarantor VARCHAR(100), guarantor_id VARCHAR(30), inner_guarantor_rating VARCHAR(20), "
                 + "security_source VARCHAR(20), market VARCHAR(20))");
         jdbc.execute("CREATE TABLE ip_pool_status (security_code VARCHAR(30), target_pool_id BIGINT, "

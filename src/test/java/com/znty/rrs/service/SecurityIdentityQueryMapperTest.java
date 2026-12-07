@@ -69,7 +69,7 @@ public class SecurityIdentityQueryMapperTest {
                 + "coupon_rate VARCHAR(20), firstissue_date VARCHAR(20), carry_date VARCHAR(20), maturity_date VARCHAR(20), "
                 + "delist_date VARCHAR(20), repurchase_date VARCHAR(20), date_exists DECIMAL(10,2), date_exists_str VARCHAR(30), "
                 + "abs_flag INT, guarant_flag INT, yx_flag INT, cj_flag INT, inright_flag INT, std_credit_flag INT, "
-                + "issue_type VARCHAR(30), inner_class VARCHAR(30), guarantor VARCHAR(100), guarantor_id VARCHAR(30))");
+                + "issue_type VARCHAR(30), inner_class VARCHAR(30), guarantor VARCHAR(100), guarantor_id VARCHAR(30), inner_guarantor_rating VARCHAR(20))");
         jdbc.execute("CREATE TABLE dict_security_type (security_type VARCHAR(20), security_type_name VARCHAR(50), "
                 + "category_type VARCHAR(20), is_deleted INT, sort_order INT)");
         jdbc.execute("CREATE TABLE ip_investment_pool (id BIGINT, parent_id BIGINT, pool_code VARCHAR(30), "
@@ -295,6 +295,36 @@ public class SecurityIdentityQueryMapperTest {
         assertThat(matched.getRecords()).extracting(SecurityInfoDto::getWindCode).containsExactly("A");
         req.setIssuerCode("不存在的编码");
         assertThat(service.querySecurityPage(req).getRecords()).isEmpty();
+    }
+
+    /** 证券池调整、批量调整和存量批量调整的可选证券均按起息日倒序排列 */
+    @Test
+    public void shouldSortAdjustSecurityPageByCarryDateDesc() {
+        JdbcTemplate jdbc = new JdbcTemplate(database);
+        jdbc.update("UPDATE rrs_securityinfo SET carry_date = '20240115' WHERE wind_code = 'A'");
+        jdbc.update("UPDATE rrs_securityinfo SET carry_date = '20260320' WHERE wind_code = 'B'");
+        jdbc.update("UPDATE rrs_securityinfo SET carry_date = '20250601' WHERE wind_code = 'C'");
+        jdbc.update("UPDATE rrs_securityinfo SET carry_date = '20230501' WHERE wind_code = 'D'");
+        session.clearCache();
+
+        assertThat(session.getMapper(SecurityPoolAdjustMapper.class).querySecurityPage(new SecurityPoolAdjustReq()))
+                .extracting(SecurityInfoDto::getWindCode)
+                .containsExactly("B", "C", "A", "D");
+
+        BatchSecurityPoolAdjustReq batchReq = new BatchSecurityPoolAdjustReq();
+        batchReq.setPoolId(99L);
+        batchReq.setDirection("in");
+        assertThat(session.getMapper(BatchSecurityPoolAdjustMapper.class).querySecurityPage(batchReq))
+                .extracting(row -> row.getSecurityCode())
+                .containsExactly("B", "C", "A", "D");
+
+        StockSecurityBatchAdjustReq stockReq = new StockSecurityBatchAdjustReq();
+        stockReq.setPoolId(99L);
+        stockReq.setDirection("in");
+        stockReq.setSourcePoolIds(Collections.singletonList(2L));
+        assertThat(session.getMapper(StockSecurityBatchAdjustMapper.class).querySecurityPage(stockReq))
+                .extracting(row -> row.getSecurityCode())
+                .containsExactly("B", "C", "A", "D");
     }
 
     /** 通过真实 Mapper 接口查询，覆盖 Java 参数绑定与 SQL 执行两层 */
