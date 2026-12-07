@@ -391,6 +391,19 @@
           AND security_source = 'temporary'
     </update>
 
+    <!-- 已入池临时 ABS 转正时将已确认主体五字段同步至正式 ABS 主档 -->
+    <update id="editFormalAbsIdentity">
+        UPDATE rrs_securityinfo
+        SET issuer = #{security.issuer}
+           , issuer_code = #{security.issuerCode}
+           , rating_bondissuer = #{security.ratingBondissuer}
+           , rating_bondissuer_agency = #{security.ratingBondissuerAgency}
+           , inner_issuer_rating = #{security.innerIssuerRating}
+           , ts = #{updateTime}
+        WHERE wind_code = #{security.windCode}
+          AND (abs_flag = 1 OR security_type = 'abs')
+    </update>
+
     <!-- 新增临时代码 -->
     <insert id="addTempSecurityCode" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO rrs_temp_security_code (

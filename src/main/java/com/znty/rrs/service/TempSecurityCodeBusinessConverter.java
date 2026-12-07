@@ -738,6 +738,9 @@ public class TempSecurityCodeBusinessConverter {
     private void convertActiveStates(ConversionPlan plan, TempSecurityCodeBo mapping) {
         // 1. 先执行正式代码组的互斥配套调出，再执行临时码出库和正式码入库，同一事务提交
         convertActiveMutexOut(plan, mapping);
+        boolean preserveAbsSelection = !plan.singleCode && "abs".equals(mapping.getTempSecurityType())
+                && plan.members.stream().anyMatch(CreditBondSpecialInboundRule::isAbs);
+        Set<String> syncedAbsMasters = new HashSet<>();
         for (IpPoolStatusBo active : plan.active) {
             IpAdjustLogBo out = new IpAdjustLogBo();
             BeanUtils.copyProperties(active, out);
@@ -771,6 +774,9 @@ public class TempSecurityCodeBusinessConverter {
             if (plan.existingPools.contains(active.getTargetPoolId())) {
                 continue;
             }
+            // 按原在池入库快照读取临时 ABS 已确认主体，供同券各正式 ABS 快照和主档同步使用
+            SecurityInfoDetailDto selection = preserveAbsSelection
+                    ? queryAbsSelection(active.getAdjustLogId(), active.getSecurityCode(), plan.crmw) : null;
             for (SecurityInfoBo member : plan.members) {
                 IpAdjustLogBo in = new IpAdjustLogBo();
                 BeanUtils.copyProperties(active, in);
@@ -804,12 +810,23 @@ public class TempSecurityCodeBusinessConverter {
                 if (entered != 1) {
                     throw new BizException("正式代码入池失败，securityCode=" + member.getWindCode());
                 }
+                // 正式主档提供证券字段，原 ABS 入池快照提供已确认主体
+                SecurityInfoBo snapshotSecurity = selection != null && CreditBondSpecialInboundRule.isAbs(member)
+                        // 在正式主档的副本上保留原入池已确认主体
+                        ? copyAbsSelection(member, selection) : member;
                 if (plan.crmw) {
                     // 同一凭证下逐市场保存 CRMW 标的证券快照
-                    saveCrmwSnapshot(in, member, mapping);
+                    saveCrmwSnapshot(in, snapshotSecurity, mapping);
                 } else {
                     // 普通池新日志独立保存证券快照
-                    saveSnapshot(in, member, mapping);
+                    saveSnapshot(in, snapshotSecurity, mapping);
+                }
+                if (selection != null && CreditBondSpecialInboundRule.isAbs(member)
+                        && syncedAbsMasters.add(member.getWindCode())) {
+                    // 已入池转正不再走审批通过流程，直接将已确认主体五字段回写正式 ABS 主档
+                    if (tempSecurityCodeMapper.editFormalAbsIdentity(snapshotSecurity, mapping.getUpdateTime()) != 1) {
+                        throw new BizException("ABS[" + member.getWindCode() + "]转正同步主档主体身份失败");
+                    }
                 }
                 // 替换日志写这条实际使用的新代码
                 addMemberAudit(mapping, member, "ip_adjust_log", in.getId());
@@ -834,7 +851,8 @@ public class TempSecurityCodeBusinessConverter {
                 && plan.members.stream().anyMatch(CreditBondSpecialInboundRule::isAbs);
         for (IpAdjustLogBo original : plan.pending) {
             // 按旧代码取本笔申请的主体，供同券各正式 ABS 快照使用
-            SecurityInfoDetailDto selection = preserveAbsSelection ? queryPendingAbsSelection(original, plan.crmw) : null;
+            SecurityInfoDetailDto selection = preserveAbsSelection
+                    ? queryAbsSelection(original.getId(), original.getSecurityCode(), plan.crmw) : null;
             for (SecurityInfoBo member : plan.members) {
                 boolean selected = mapping.getSecurityCode().equals(member.getWindCode());
                 IpAdjustLogBo log = new IpAdjustLogBo();
@@ -879,20 +897,26 @@ public class TempSecurityCodeBusinessConverter {
     }
 
     /**
-     * 查询原申请已选的 ABS 主体和权益人名称
+     * 查询原调库快照已选的 ABS 主体和权益人名称
      *
      * 执行顺序：
-     * 1. 按调库日志ID查询证券快照详情
-     * 2. 查询原申请已选的 ABS 主体和权益人名称
+     * 1. 日志 ID 或证券代码缺失时返回空
+     * 2. 按调库日志 ID 和旧证券代码查询原快照详情，提取已保存的主体和权益人名称
      *
-     * @param original 转正前的调库记录
+     * @param adjustLogId 原入池或在途申请的调库日志 ID
+     * @param securityCode 转正前的旧证券代码
      * @param crmw 是否读取 CRMW 标的快照
-     * @return 原申请快照中的选择，没有保存主体时为空
+     * @return 原快照中的选择，没有保存主体时为空
      */
-    private SecurityInfoDetailDto queryPendingAbsSelection(IpAdjustLogBo original, boolean crmw) {
+    private SecurityInfoDetailDto queryAbsSelection(Long adjustLogId, String securityCode, boolean crmw) {
+        // 1. 日志 ID 或证券代码缺失时返回空
+        if (adjustLogId == null || !StringUtils.hasText(securityCode)) {
+            return null;
+        }
+        // 2. 按调库日志 ID 和旧证券代码查询原快照详情
         SecurityInfoBo originalSnapshot = crmw
-                ? crmwPoolAdjustMapper.querySecuritySnapshotDetailByAdjustLogId(original.getId(), original.getSecurityCode())
-                : securityPoolAdjustMapper.querySecuritySnapshotDetailByAdjustLogId(original.getId(), original.getSecurityCode());
+                ? crmwPoolAdjustMapper.querySecuritySnapshotDetailByAdjustLogId(adjustLogId, securityCode)
+                : securityPoolAdjustMapper.querySecuritySnapshotDetailByAdjustLogId(adjustLogId, securityCode);
         if (originalSnapshot == null || !StringUtils.hasText(originalSnapshot.getIssuerCode())) {
             return null;
         }

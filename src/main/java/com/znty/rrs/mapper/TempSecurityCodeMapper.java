@@ -5,6 +5,7 @@ import com.znty.rrs.entity.bo.IpAdjustLogBo;
 import com.znty.rrs.entity.bo.AdjustSecuritySnapshotBo;
 import com.znty.rrs.entity.bo.AdjustSecuritySnapshotCrmwBo;
 import com.znty.rrs.entity.bo.InvestmentPoolBo;
+import com.znty.rrs.entity.bo.SecurityInfoBo;
 import com.znty.rrs.entity.bo.TempSecurityCodeBo;
 import com.znty.rrs.entity.tempsecuritycode.TempSecurityCodeDto;
 import com.znty.rrs.entity.tempsecuritycode.TempSecurityCodeReq;
@@ -299,6 +300,15 @@ public interface TempSecurityCodeMapper {
      * @param bo 要停用的临时证券代码和更新时间
      */
     void editTempSecurityInfoToDisabled(TempSecurityCodeBo bo);
+
+    /**
+     * 已入池临时 ABS 转正时将原入池已确认主体五字段同步至正式 ABS 主档
+     *
+     * @param security 包含正式代码及已确认主体五字段的证券信息
+     * @param updateTime 本次转正更新时间
+     * @return 更新影响行数
+     */
+    int editFormalAbsIdentity(@Param("security") SecurityInfoBo security, @Param("updateTime") Date updateTime);
 
     /**
      * 新增临时代码

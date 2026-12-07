@@ -3027,6 +3027,76 @@ public class TempSecurityCodePersistenceTest {
         assertThat(approvalSecurity.getIssuerCode()).isEqualTo("C10001");
     }
 
+    /** 已入池的临时 ABS 转正时，正式 ABS 的普通池/CRMW 快照与证券主档同步保留原已确认主体 */
+    @Test
+    public void activeAbsConversionShouldCopyChosenIssuerToFormalSnapshotsAndMaster() throws Exception {
+        setupGroup();
+        jdbc.update("INSERT INTO dict_security_type VALUES ('abs','资产支持证券','bond',0)");
+        jdbc.update("UPDATE rrs_securityinfo SET security_type='abs',abs_flag=1,coupon_rate='3.5' WHERE wind_code LIKE 'FORMAL.%'");
+        addPool(100L, "[]", 10);
+        addCrmwPool(200L, "[]");
+        TempSecurityCodeReq req = addReq("001.IB");
+        req.setTempSecurityType("abs");
+        Long tempId = service.addTempSecurityCode(req).getId();
+
+        IpAdjustLogBo ordinary = addPending("001.IB", 100L, "调入", "20");
+        jdbc.update("UPDATE ip_adjust_log SET security_type='abs' WHERE id=?", ordinary.getId());
+        jdbc.update("INSERT INTO ip_pool_status (security_code,security_short_name,security_type,adjust_type,adjust_mode,"
+                        + "adjust_batch_no,adjust_log_id,target_pool_id,target_pool_name,pool_type,audit_status,is_deleted)"
+                        + " VALUES ('001.IB','临时债','abs','手工调整','调入',?,?,100,'普通池','credit_bond','20',0)",
+                ordinary.getAdjustBatchNo(), ordinary.getId());
+        AdjustSecuritySnapshotBo temporary = new AdjustSecuritySnapshotBo();
+        temporary.setAdjustLogId(ordinary.getId());
+        temporary.setWindCode("001.IB");
+        temporary.setSecurityType("abs");
+        temporary.setAbsFlag(1);
+        temporary.setIssuerCode("C10001");
+        temporary.setIssuer("已确认主体");
+        temporary.setInnerIssuerRating("2+");
+        temporary.setRatingBondissuer("AA+");
+        temporary.setRatingBondissuerAgency("R1");
+        temporary.setAbsOriginatorName("普通候选");
+        temporary.setCompanySelector("已确认主体");
+        temporary.setCouponRate("1.0");
+        temporary.setIsDeleted(0);
+        adjustMapper.addAdjustSecuritySnapshot(temporary);
+
+        IpAdjustLogBo crmw = baseLog("001.IB", 200L);
+        crmw.setSecurityType("abs");
+        crmw.setPoolType("crmw");
+        crmw.setAuditStatus("20");
+        crmw.setAdjustBatchNo("CRMW_ACTIVE");
+        crmw.setCrmwScode("K.IB");
+        crmw.setCrmwStype("crmw");
+        adjustMapper.addAdjustLog(crmw);
+        jdbc.update("INSERT INTO ip_pool_status_crmw (security_code,security_short_name,security_type,crmw_scode,crmw_stype,"
+                        + "adjust_type,adjust_mode,adjust_batch_no,adjust_log_id,target_pool_id,target_pool_name,pool_type,audit_status,is_deleted)"
+                        + " VALUES ('001.IB','临时债','abs','K.IB','crmw','手工调整','调入','CRMW_ACTIVE',?,200,'CRMW池','crmw','20',0)",
+                crmw.getId());
+        AdjustSecuritySnapshotCrmwBo crmwTemporary = new AdjustSecuritySnapshotCrmwBo();
+        BeanUtils.copyProperties(temporary, crmwTemporary, "id");
+        crmwTemporary.setAdjustLogId(crmw.getId());
+        crmwTemporary.setCrmwScode("K.IB");
+        crmwTemporary.setCrmwStype("crmw");
+        crmwTemporary.setAbsOriginatorName("已确认主体");
+        crmwTemporary.setCompanySelector(null);
+        crmwMapper.addAdjustSecuritySnapshotCrmw(crmwTemporary);
+
+        service.editTempSecurityCodeToUpdated(operation(tempId, "FORMAL.IB"));
+
+        assertThat(count("SELECT COUNT(*) FROM ip_adjust_security_snapshot WHERE wind_code LIKE 'FORMAL.%'"
+                + " AND abs_originator_name='普通候选' AND company_selector='已确认主体'"
+                + " AND issuer_code='C10001' AND issuer='已确认主体' AND inner_issuer_rating='2+'"
+                + " AND rating_bondissuer='AA+' AND rating_bondissuer_agency='R1' AND coupon_rate='3.5'")).isEqualTo(3);
+        assertThat(count("SELECT COUNT(*) FROM ip_adjust_security_snapshot_crmw WHERE wind_code LIKE 'FORMAL.%'"
+                + " AND abs_originator_name='已确认主体' AND company_selector IS NULL"
+                + " AND issuer_code='C10001' AND issuer='已确认主体' AND inner_issuer_rating='2+'"
+                + " AND rating_bondissuer='AA+' AND rating_bondissuer_agency='R1' AND coupon_rate='3.5'")).isEqualTo(3);
+        assertThat(count("SELECT COUNT(*) FROM rrs_securityinfo WHERE wind_code LIKE 'FORMAL.%'"
+                + " AND issuer_code='C10001' AND issuer='已确认主体' AND inner_issuer_rating='2+'"
+                + " AND rating_bondissuer='AA+' AND rating_bondissuer_agency='R1'")).isEqualTo(3);
+    }
+
     /** 核对两类在途状态均逐码保存快照并沿用原批次。 */
     private void assertPendingInbound(String status) throws Exception {
         // 建立尚未落池的原申请及用户已填写的业务快照
