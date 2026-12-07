@@ -307,7 +307,7 @@ public class SecurityPoolAdjustRedirectTest {
                 .isInstanceOf(BizException.class).hasMessageContaining("不是单一代码");
     }
 
-    /** ABS 无最新评分时明确指出主体，不能沿用快照或主档旧评分 */
+    /** 正式 ABS 无最新评分时明确指出主体，不能沿用快照或主档旧评分 */
     @Test
     public void absShouldRejectMissingLatestRating() {
         for (RelatedRatingCompanyDto rating : Arrays.asList(null, rating(" "))) {
@@ -317,6 +317,18 @@ public class SecurityPoolAdjustRedirectTest {
                     .hasMessageContaining("SELF_SELECTED");
         }
         verify(gradeMapper, never()).queryAllowedPoolIdsByGradeAndBucket(anyString(), anyString());
+    }
+
+    /** 临时 ABS 无最新评分时与入池校验保持一致，走默认档 4 并按 ABS 降档落入五级库 */
+    @Test
+    public void temporaryAbsWithoutLatestRatingShouldFallbackToGradeFour() {
+        master.setSecuritySource("temporary");
+        for (RelatedRatingCompanyDto rating : Arrays.asList(null, rating(" "))) {
+            when(mapper.queryLatestRatingCompanyByCode("SELF_SELECTED")).thenReturn(rating);
+            assertThat(service.queryRedirectPoolOptions("ABS.SH", 101L))
+                    .extracting(InvestmentPoolBo::getId).containsExactly(6L);
+        }
+        verify(gradeMapper, times(2)).queryAllowedPoolIdsByGradeAndBucket("4", "LE_1");
     }
 
     /** 最终改判逐条使用关联市场申请的快照，且不改配套调入及调出项 */
