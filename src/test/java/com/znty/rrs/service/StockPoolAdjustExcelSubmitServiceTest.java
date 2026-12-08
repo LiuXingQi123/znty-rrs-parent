@@ -779,6 +779,86 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         assertThat(matched.getRecords().get(0).path("stockCode").asText()).isEqualTo("STOCK-01");
     }
 
+    /** 支持按部分可调整筛选整组，以及按关键词搜索时带出命中项所在的整组校验结果 */
+    @Test public void snapshotShouldSupportPartialFilterAndIncludeGroupSearch() {
+        List<StockPoolExcelImportCheckItemDto> rows = new ArrayList<>();
+        String[][] specs = {
+                {"G-PARTIAL", "BOND-P1", "债券甲1", "一级库", "1"},
+                {"G-PARTIAL", "BOND-P2", "债券甲2", "二级库", "1"},
+                {"G-PARTIAL", "BOND-P3", "债券甲3", "禁投库", "0"},
+                {"G-ALL-PASS", "BOND-OK1", "债券乙1", "一级库", "1"},
+                {"G-ALL-PASS", "BOND-OK2", "债券乙2", "二级库", "1"},
+                {"G-ALL-FAIL", "BOND-NG1", "债券丙1", "一级库", "0"},
+                {"G-ALL-FAIL", "BOND-NG2", "债券丙2", "二级库", "0"},
+                {null, "BOND-SOLO", "独立券", "一级库", "0"}
+        };
+        for (String[] spec : specs) {
+            StockPoolExcelImportCheckItemDto row = new StockPoolExcelImportCheckItemDto();
+            row.setAdjustGroupKey(spec[0]);
+            row.setStockCode(spec[1]);
+            row.setStockShortName(spec[2]);
+            row.setPoolName(spec[3]);
+            row.setItemTag("manual");
+            row.setCanAdjust("1".equals(spec[4]));
+            rows.add(row);
+        }
+        SysImpTmpBo batch = new SysImpTmpBo();
+        batch.setId(105L);
+        ExcelImportCheckSnapshotService service = snapshotService();
+        batch.setResultJson(service.replaceStockSnapshot(batch, rows));
+        String version = ExcelImportCheckSnapshotService.readSummary(new ObjectMapper(), batch).getCheckVersion();
+
+        // 1. 部分可调整筛选只返回同组既有通过又有失败的整组记录
+        StockPoolExcelImportReq partialReq = new StockPoolExcelImportReq();
+        partialReq.setCheckVersion(version);
+        partialReq.setPageSize(20);
+        partialReq.setCheckFilter("partial");
+        PageResult<ObjectNode> partialPage = service.queryCheckPage(batch, partialReq, false);
+        assertThat(partialPage.getTotal()).isEqualTo(3);
+        assertThat(partialPage.getRecords()).extracting(node -> node.path("stockCode").asText())
+                .containsExactly("BOND-P1", "BOND-P2", "BOND-P3");
+
+        // 2. 不勾选含同组时，按代码搜索仅返回命中的单条记录
+        StockPoolExcelImportReq singleReq = new StockPoolExcelImportReq();
+        singleReq.setCheckVersion(version);
+        singleReq.setPageSize(20);
+        singleReq.setCheckObjectCode("BOND-P1");
+        singleReq.setIncludeGroupItems(false);
+        PageResult<ObjectNode> singlePage = service.queryCheckPage(batch, singleReq, false);
+        assertThat(singlePage.getTotal()).isEqualTo(1);
+        assertThat(singlePage.getRecords().get(0).path("stockCode").asText()).isEqualTo("BOND-P1");
+
+        // 3. 勾选含同组时，按代码搜索带出命中项所在的整组记录（含通过与失败项）
+        StockPoolExcelImportReq groupReq = new StockPoolExcelImportReq();
+        groupReq.setCheckVersion(version);
+        groupReq.setPageSize(20);
+        groupReq.setCheckObjectCode("BOND-P1");
+        groupReq.setIncludeGroupItems(true);
+        PageResult<ObjectNode> groupPage = service.queryCheckPage(batch, groupReq, false);
+        assertThat(groupPage.getTotal()).isEqualTo(3);
+        assertThat(groupPage.getRecords()).extracting(node -> node.path("stockCode").asText())
+                .containsExactly("BOND-P1", "BOND-P2", "BOND-P3");
+
+        // 4. 含同组搜索可与部分可调整组合，全通过组不会被部分可调整命中
+        StockPoolExcelImportReq combinedReq = new StockPoolExcelImportReq();
+        combinedReq.setCheckVersion(version);
+        combinedReq.setPageSize(20);
+        combinedReq.setCheckFilter("partial");
+        combinedReq.setCheckObjectCode("BOND-OK1");
+        combinedReq.setIncludeGroupItems(true);
+        assertThat(service.queryCheckPage(batch, combinedReq, false).getTotal()).isZero();
+
+        // 5. 无分组标识的独立记录在勾选含同组时仍可按关键词正常命中
+        StockPoolExcelImportReq soloReq = new StockPoolExcelImportReq();
+        soloReq.setCheckVersion(version);
+        soloReq.setPageSize(20);
+        soloReq.setCheckObjectCode("BOND-SOLO");
+        soloReq.setIncludeGroupItems(true);
+        PageResult<ObjectNode> soloPage = service.queryCheckPage(batch, soloReq, false);
+        assertThat(soloPage.getTotal()).isEqualTo(1);
+        assertThat(soloPage.getRecords().get(0).path("stockCode").asText()).isEqualTo("BOND-SOLO");
+    }
+
     /** H2 中提供测试所需的 MySQL 数组通配路径语义 */
     public static String extractJsonArrayElements(String json, String firstPath, String secondPath) throws Exception {
         ObjectMapper mapper = new ObjectMapper();

@@ -21,7 +21,7 @@ public class ExcelImportCheckReq extends PageRequest {
     /**
      * 校验结果筛选
      *
-     * 空值=全部、passed=可调整、failed=不可调整、tips=有调整提示、pending=待选流程
+     * 空值=全部、passed=可调整、failed=不可调整、partial=部分可调整、tips=有调整提示、pending=待选流程
      */
     private String checkFilter;
 
@@ -33,6 +33,9 @@ public class ExcelImportCheckReq extends PageRequest {
 
     /** 投资池名称查询条件 */
     private String checkPoolName;
+
+    /** 按名称、代码或投资池搜索时，是否带出命中项所在的整组校验结果 */
+    private boolean includeGroupItems;
 
     /** 是否选择整批可调整项，默认全选 */
     private boolean selectAllResults = true;
@@ -80,6 +83,17 @@ public class ExcelImportCheckReq extends PageRequest {
     public String getCheckPoolNamePattern() {
         // 将投资池名称转换为可直接用于模糊查询的条件
         return toSearchPattern(checkPoolName);
+    }
+
+    /**
+     * 判断本次查询是否填写了名称、代码或投资池关键词
+     *
+     * @return 任一搜索关键词非空时返回 true
+     */
+    public boolean hasCheckSearchKeyword() {
+        return getCheckObjectNamePattern() != null
+                || getCheckObjectCodePattern() != null
+                || getCheckPoolNamePattern() != null;
     }
 
     /**

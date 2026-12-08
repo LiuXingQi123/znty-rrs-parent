@@ -436,10 +436,10 @@ public class ExcelImportCheckSnapshotService {
         if (summary.getFirstResultId() == 0) {
             return new PageResult<>(Collections.emptyList(), 0, pageIndex, pageSize);
         }
-        // 2. 按请求查询本页，搜索、有调整提示或提交范围并非整批全选时另外查询总数
+        // 2. 按请求查询本页，搜索、部分可调整、有调整提示或提交范围并非整批全选时另外查询总数
         boolean allSelections = req.getSelectionResultIds() == null || req.getSelectionResultIds().isEmpty();
-        boolean countRequired = req.getCheckObjectNamePattern() != null || req.getCheckObjectCodePattern() != null
-                || req.getCheckPoolNamePattern() != null
+        boolean countRequired = req.hasCheckSearchKeyword()
+                || "partial".equals(req.getCheckFilter())
                 || "tips".equals(req.getCheckFilter())
                 || (req.isFlowConfirmation() && (!allSelections || !req.isSelectAllResults()));
         long total = summary.getCheckPassCount() + summary.getCheckFailCount();

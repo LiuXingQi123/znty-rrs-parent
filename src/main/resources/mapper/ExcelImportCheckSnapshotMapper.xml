@@ -30,25 +30,91 @@
           AND imp_tmp_id = #{batchId}
           AND check_version = #{version}
         <if test="req != null">
-            <if test="req.checkObjectNamePattern != null">
-                AND (
-                    object_name LIKE #{req.checkObjectNamePattern} ESCAPE '!'
-                    <if test="req.passedFirst">
-                        OR LOWER(JSON_VALUE(snapshot_json, '$.crmwName')) LIKE LOWER(#{req.checkObjectNamePattern}) ESCAPE '!'
-                    </if>
-                )
-            </if>
-            <if test="req.checkObjectCodePattern != null">
-                AND (
-                    object_code LIKE #{req.checkObjectCodePattern} ESCAPE '!'
-                    <if test="req.passedFirst">
-                        OR LOWER(JSON_VALUE(snapshot_json, '$.crmwScode')) LIKE LOWER(#{req.checkObjectCodePattern}) ESCAPE '!'
-                    </if>
-                )
-            </if>
-            <if test="req.checkPoolNamePattern != null">
-                AND LOWER(COALESCE(JSON_VALUE(snapshot_json, '$.targetPoolName'), JSON_VALUE(snapshot_json, '$.poolName')))
-                    LIKE LOWER(#{req.checkPoolNamePattern}) ESCAPE '!'
+            <if test="req.hasCheckSearchKeyword()">
+                <choose>
+                    <when test="req.includeGroupItems">
+                        AND (
+                            (
+                                adjust_group_key IS NOT NULL
+                                AND adjust_group_key != ''
+                                AND adjust_group_key IN (
+                                    SELECT g.adjust_group_key
+                                    FROM sys_imp_tmp_chk_detl g
+                                    WHERE g.id BETWEEN #{firstId} AND #{lastId}
+                                      AND g.imp_tmp_id = #{batchId}
+                                      AND g.check_version = #{version}
+                                      AND g.adjust_group_key IS NOT NULL
+                                      AND g.adjust_group_key != ''
+                                    <if test="req.checkObjectNamePattern != null">
+                                        AND (
+                                            g.object_name LIKE #{req.checkObjectNamePattern} ESCAPE '!'
+                                            <if test="req.passedFirst">
+                                                OR LOWER(JSON_VALUE(g.snapshot_json, '$.crmwName')) LIKE LOWER(#{req.checkObjectNamePattern}) ESCAPE '!'
+                                            </if>
+                                        )
+                                    </if>
+                                    <if test="req.checkObjectCodePattern != null">
+                                        AND (
+                                            g.object_code LIKE #{req.checkObjectCodePattern} ESCAPE '!'
+                                            <if test="req.passedFirst">
+                                                OR LOWER(JSON_VALUE(g.snapshot_json, '$.crmwScode')) LIKE LOWER(#{req.checkObjectCodePattern}) ESCAPE '!'
+                                            </if>
+                                        )
+                                    </if>
+                                    <if test="req.checkPoolNamePattern != null">
+                                        AND LOWER(COALESCE(JSON_VALUE(g.snapshot_json, '$.targetPoolName'), JSON_VALUE(g.snapshot_json, '$.poolName')))
+                                            LIKE LOWER(#{req.checkPoolNamePattern}) ESCAPE '!'
+                                    </if>
+                                )
+                            )
+                            OR (
+                                (adjust_group_key IS NULL OR adjust_group_key = '')
+                                <if test="req.checkObjectNamePattern != null">
+                                    AND (
+                                        object_name LIKE #{req.checkObjectNamePattern} ESCAPE '!'
+                                        <if test="req.passedFirst">
+                                            OR LOWER(JSON_VALUE(snapshot_json, '$.crmwName')) LIKE LOWER(#{req.checkObjectNamePattern}) ESCAPE '!'
+                                        </if>
+                                    )
+                                </if>
+                                <if test="req.checkObjectCodePattern != null">
+                                    AND (
+                                        object_code LIKE #{req.checkObjectCodePattern} ESCAPE '!'
+                                        <if test="req.passedFirst">
+                                            OR LOWER(JSON_VALUE(snapshot_json, '$.crmwScode')) LIKE LOWER(#{req.checkObjectCodePattern}) ESCAPE '!'
+                                        </if>
+                                    )
+                                </if>
+                                <if test="req.checkPoolNamePattern != null">
+                                    AND LOWER(COALESCE(JSON_VALUE(snapshot_json, '$.targetPoolName'), JSON_VALUE(snapshot_json, '$.poolName')))
+                                        LIKE LOWER(#{req.checkPoolNamePattern}) ESCAPE '!'
+                                </if>
+                            )
+                        )
+                    </when>
+                    <otherwise>
+                        <if test="req.checkObjectNamePattern != null">
+                            AND (
+                                object_name LIKE #{req.checkObjectNamePattern} ESCAPE '!'
+                                <if test="req.passedFirst">
+                                    OR LOWER(JSON_VALUE(snapshot_json, '$.crmwName')) LIKE LOWER(#{req.checkObjectNamePattern}) ESCAPE '!'
+                                </if>
+                            )
+                        </if>
+                        <if test="req.checkObjectCodePattern != null">
+                            AND (
+                                object_code LIKE #{req.checkObjectCodePattern} ESCAPE '!'
+                                <if test="req.passedFirst">
+                                    OR LOWER(JSON_VALUE(snapshot_json, '$.crmwScode')) LIKE LOWER(#{req.checkObjectCodePattern}) ESCAPE '!'
+                                </if>
+                            )
+                        </if>
+                        <if test="req.checkPoolNamePattern != null">
+                            AND LOWER(COALESCE(JSON_VALUE(snapshot_json, '$.targetPoolName'), JSON_VALUE(snapshot_json, '$.poolName')))
+                                LIKE LOWER(#{req.checkPoolNamePattern}) ESCAPE '!'
+                        </if>
+                    </otherwise>
+                </choose>
             </if>
             <choose>
                 <when test="req.checkFilter == 'failed'">
@@ -56,6 +122,22 @@
                 </when>
                 <when test="req.checkFilter == 'passed'">
                     AND can_adjust = 1
+                </when>
+                <when test="req.checkFilter == 'partial'">
+                    AND adjust_group_key IS NOT NULL
+                    AND adjust_group_key != ''
+                    AND adjust_group_key IN (
+                        SELECT p.adjust_group_key
+                        FROM sys_imp_tmp_chk_detl p
+                        WHERE p.id BETWEEN #{firstId} AND #{lastId}
+                          AND p.imp_tmp_id = #{batchId}
+                          AND p.check_version = #{version}
+                          AND p.adjust_group_key IS NOT NULL
+                          AND p.adjust_group_key != ''
+                        GROUP BY p.adjust_group_key
+                        HAVING SUM(CASE WHEN p.can_adjust = 1 THEN 1 ELSE 0 END) > 0
+                           AND SUM(CASE WHEN p.can_adjust = 0 THEN 1 ELSE 0 END) > 0
+                    )
                 </when>
                 <when test="req.checkFilter == 'tips'">
                     AND can_adjust = 1
@@ -84,7 +166,7 @@
             </if>
         </if>
         ORDER BY
-        <if test="req != null and req.passedFirst">
+        <if test="req != null and req.passedFirst and req.checkFilter != 'partial' and !(req.includeGroupItems and req.hasCheckSearchKeyword())">
             can_adjust DESC,
         </if>
         sort_no ASC, id ASC
