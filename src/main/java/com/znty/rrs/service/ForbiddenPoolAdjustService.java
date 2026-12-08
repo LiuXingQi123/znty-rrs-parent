@@ -3546,7 +3546,6 @@ public class ForbiddenPoolAdjustService {
                 .collect(Collectors.toSet());
         // 2. 按批次识别 Excel 主项和配套项
         Set<String> excelBatchNos = collectExcelBatchNos(logList);
-        Map<Long, Integer> inboundIncrements = new HashMap<>();
         // 3. 按主体或证券的实际情况逐条复核调入和调出
         for (IpAdjustLogBo log : logList) {
             // Excel 保留目标池和调整对象的存在性校验
@@ -3599,13 +3598,6 @@ public class ForbiddenPoolAdjustService {
                 failure = firstFinalFailure(inCheckPoolLocked(ctx), inCheckSecurityAlreadyInPool(ctx),
                         // 规则：来源池限制，再规则：调入限制池（in_restrict），再规则：全局禁止池（forbidden 禁投池）
                         inCheckSourcePool(ctx), inCheckRestrictPool(ctx), inCheckForbiddenPool(ctx));
-                int increment = inboundIncrements.getOrDefault(pool.getId(), 0);
-                int currentCount = forbiddenPoolAdjustMapper.queryPoolCurrentCount(pool.getId());
-                if (failure == null && pool.getMaxCapacity() != null && pool.getMaxCapacity() > 0
-                        && currentCount + increment + 1 > pool.getMaxCapacity()) {
-                    failure = "目标投资池容量不足";
-                }
-                inboundIncrements.put(pool.getId(), increment + 1);
             } else {
                 ctx.setTargetPoolEntryTime(forbiddenPoolAdjustMapper.queryPoolEntryTime(
                         log.getSecurityCode(), pool.getId()));
@@ -3839,9 +3831,7 @@ public class ForbiddenPoolAdjustService {
         addIfFailed(failures, preCheckPendingProcess(ctx));
         // 3. 入池检查：证券是否已在目标池中
         addIfFailed(failures, inCheckSecurityAlreadyInPool(ctx));
-        // 4. 入池检查：目标池容量是否已满
-        addIfFailed(failures, inCheckPoolCapacity(ctx));
-        // 入池检查：来源池是否满足要求
+        // 4. 入池检查：来源池是否满足要求
         addIfFailed(failures, inCheckSourcePool(ctx));
         // 入池检查：证券当前在调入限制池中（in_restrict）
         addIfFailed(failures, inCheckRestrictPool(ctx));
@@ -4222,28 +4212,6 @@ public class ForbiddenPoolAdjustService {
         Long poolId = ctx.getTargetPool() != null ? ctx.getTargetPool().getId() : null;
         if (poolId != null && ctx.getCurrentPoolIds().contains(poolId)) {
             return SecurityPoolCheckRules.ALREADY_IN_POOL_FAILURE;
-        }
-        return null;
-    }
-
-    /**
-     * 规则：目标池是否已达持仓上限
-     *
-     * maxCapacity 为 null 或 0 时表示不限制数量；
-     * 当前有效证券数量（poolCurrentCount）≥ 上限时拒绝调入
-     *
-     * 执行顺序：
-     * 1. 检查目标池是否配置正数容量上限
-     * 2. 当前持仓数量已经达到上限时返回容量提示
-     *
-     * @param ctx 调库校验上下文
-     * @return 达到容量上限的提示，未命中时为 null
-     */
-    private String inCheckPoolCapacity(AdjustCheckContext ctx) {
-        InvestmentPoolBo pool = ctx.getTargetPool();
-        if (pool != null && pool.getMaxCapacity() != null && pool.getMaxCapacity() > 0
-                && ctx.getPoolCurrentCount() >= pool.getMaxCapacity()) {
-            return "目标投资池已达持仓上限（" + pool.getMaxCapacity() + "）";
         }
         return null;
     }

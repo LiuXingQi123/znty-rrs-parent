@@ -114,7 +114,7 @@ public class InvestmentPoolBo {
     /** 调出研报限制 */
     private String outReportRestriction;
 
-    /** 最大上限数量 */
+    /** 最大上限数量（已停用，保留字段，前端不再展示、后端不再校验） */
     private Long maxCapacity;
 
     /**

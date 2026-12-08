@@ -322,13 +322,7 @@ public class BatchSecurityPoolAdjustServiceTest {
             log.setAdjustMode("调入");
             preview.add(log);
         }
-        when(batch.querySecurities(anyList())).thenReturn(masters.subList(0, 500), masters.subList(500, 1000));
         SysAttachmentService.SubmissionFiles files = mock(SysAttachmentService.SubmissionFiles.class);
-        assertThatThrownBy(() -> submit.submitAdjustLogBatch(requests, files, preview))
-                .hasMessageContaining("容量已满");
-        verify(adjust, never()).addAdjustLog(any());
-
-        target.setMaxCapacity(1000L);
         Row pending = new Row();
         pending.setSecurityCode("B0.IB");
         pending.setPoolId(11L);

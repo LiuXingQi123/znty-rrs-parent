@@ -443,7 +443,6 @@ public class BatchSecurityCheckService {
         }
         // 2. 复核该代码涉及的每个池和调整项
         AdjustCheckDto.CheckResultItem primary = items.get(0);
-        Map<Long, Integer> increments = new HashMap<>();
         for (AdjustCheckDto.CheckResultItem item : items) {
             InvestmentPoolBo pool = data.pools.get(item.getTargetPoolId());
             if (pool == null || !"enabled".equals(pool.getStatus()) || Integer.valueOf(1).equals(pool.getIsDeleted())
@@ -472,14 +471,6 @@ public class BatchSecurityCheckService {
                 // 保留原规则的材料豁免，缺少材料则跳过整组
                 rejectScheduledItem(item, "目标池要求研究报告且本次没有可用的报告豁免");
                 return;
-            }
-            if (inbound && !excelCompany) {
-                int count = data.counts.getOrDefault(pool.getId(), 0) + increments.merge(pool.getId(), 1, Integer::sum);
-                if (pool.getMaxCapacity() != null && pool.getMaxCapacity() > 0 && count > pool.getMaxCapacity()) {
-                    // 容量不足时跳过该代码及其配套项
-                    rejectScheduledItem(item, "目标投资池已达持仓上限（" + pool.getMaxCapacity() + "）");
-                    return;
-                }
             }
         }
         // 3. 配套调出涉及 Excel 入池保护时，跳过当前代码及其配套项

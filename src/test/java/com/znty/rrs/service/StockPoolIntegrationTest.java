@@ -316,22 +316,18 @@ public class StockPoolIntegrationTest {
         assertThatThrownBy(() -> audit.submitAdjustAudit(auditReq(submitted,"5","approve"))).isInstanceOf(BizException.class).hasMessageContaining("配置不合法");
     }
 
-    /** 顺序终审复核当前容量，池满时保留第二笔待审批记录 */
+    /** 最大上限数量已停用，顺序终审不再受 max_capacity 阻断 */
     @Test
-    public void finalApprovalShouldRejectWhenPoolIsFull() {
+    public void finalApprovalShouldIgnoreMaxCapacity() {
         sql("UPDATE ip_investment_pool SET max_capacity=1 WHERE id=1");
         StockAdjustSubmitDto first = apply.addAdjustLog(request("600001.SH", false, 1L));
         StockAdjustSubmitDto second = apply.addAdjustLog(request("600002.SH", false, 1L));
 
         audit.submitAdjustAudit(auditReq(first, "5", "approve"));
+        audit.submitAdjustAudit(auditReq(second, "5", "approve"));
 
-        assertThatThrownBy(() -> audit.submitAdjustAudit(auditReq(second, "5", "approve")))
-                .isInstanceOf(BizException.class)
-                .hasMessageContaining("容量已满");
-        assertThat(count("ip_pool_status_stock")).isEqualTo(1);
-        assertThat(status(second)).isEqualTo("00");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ip_adjust_step_stock WHERE step_status='pending'", Integer.class))
-                .isEqualTo(1);
+        assertThat(count("ip_pool_status_stock")).isEqualTo(2);
+        assertThat(status(second)).isEqualTo("20");
     }
 
     /** 目标池使用普通查询，仍按 ID 升序返回存在的目标池 */

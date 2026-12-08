@@ -933,7 +933,9 @@ public class InvestmentPoolService {
         applyFlow(pool, req);
         pool.setInReportRestriction(req.getInReportRestriction());
         pool.setOutReportRestriction(req.getOutReportRestriction());
-        pool.setMaxCapacity(req.getMaxCapacity());
+        if (req.getMaxCapacity() != null) {
+            pool.setMaxCapacity(req.getMaxCapacity());
+        }
         pool.setLockFlag(req.getLockFlag() == null ? 0 : req.getLockFlag());
         pool.setFrozenPeriodIn(req.getFrozenPeriodIn());
         pool.setOuterSort(req.getOuterSort());

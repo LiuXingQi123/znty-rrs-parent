@@ -44,9 +44,6 @@ public class AssetExcelCheckData {
     /** 操作人有 Excel 导入权限的投资池 */
     public final Set<Long> excelImportablePools;
 
-    /** 本轮已读取的投资池容量 */
-    public final Map<Long, Integer> currentCounts = new HashMap<>();
-
     /** 本轮已读取的投资池开放情况 */
     public final Map<Long, Boolean> openPools = new HashMap<>();
 

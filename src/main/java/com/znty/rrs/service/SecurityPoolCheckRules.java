@@ -2396,8 +2396,6 @@ class SecurityPoolCheckRules {
         addIfFailed(failures, preCheckPendingProcess(ctx));
         // 入池检查：证券是否已在目标池中
         addIfFailed(failures, inCheckSecurityAlreadyInPool(ctx));
-        // 入池检查：目标池容量是否已满
-        addIfFailed(failures, inCheckPoolCapacity(ctx));
         // 入池检查：来源池是否满足要求
         addIfFailed(failures, inCheckSourcePool(ctx));
         // 入池检查：证券当前在调入限制池中（in_restrict）
@@ -3318,27 +3316,6 @@ class SecurityPoolCheckRules {
         Long poolId = ctx.getTargetPool() != null ? ctx.getTargetPool().getId() : null;
         if (poolId != null && ctx.getCurrentPoolIds().contains(poolId)) {
             return ALREADY_IN_POOL_FAILURE;
-        }
-        return null;
-    }
-
-    /**
-     * 规则：目标池是否已达持仓上限
-     *
-     * maxCapacity 为 null 或 0 时表示不限制数量；
-     * 当前有效证券数量（poolCurrentCount）≥ 上限时拒绝调入
-     *
-     * 执行顺序：
-     * 1. 目标池设置正数持仓上限时比较当前数量，达到上限则拦截调入
-     *
-     * @param ctx 调库校验上下文
-     * @return 达到容量上限的提示，未命中时为 null
-     */
-    private String inCheckPoolCapacity(AdjustCheckContext ctx) {
-        InvestmentPoolBo pool = ctx.getTargetPool();
-        if (pool != null && pool.getMaxCapacity() != null && pool.getMaxCapacity() > 0
-                && ctx.getPoolCurrentCount() >= pool.getMaxCapacity()) {
-            return "目标投资池已达持仓上限（" + pool.getMaxCapacity() + "）";
         }
         return null;
     }
@@ -4324,15 +4301,11 @@ class SecurityPoolCheckRules {
             return;
         }
 
-        // 4. 先计入主券已通过的调入项，再用剩余容量校验各关联码
-        Map<Long, Integer> projectedInbound = new HashMap<>();
+        // 4. 收集已覆盖键，按关联码各自的主档和池状态校验
         Set<String> coveredKeys = new HashSet<>();
         for (AdjustCheckDto.CheckResultItem item : resultItems) {
             if (item.getSecurityCode() != null) {
                 coveredKeys.add(item.getSecurityCode() + "_" + item.getTargetPoolId() + "_" + item.getAdjustMode());
-            }
-            if (item.isCanAdjust() && AdjustMode.IN.getCode().equals(item.getAdjustMode())) {
-                projectedInbound.merge(item.getTargetPoolId(), 1, Integer::sum);
             }
         }
 
@@ -4379,19 +4352,13 @@ class SecurityPoolCheckRules {
                 } else {
                     relatedItem.setSecurityShortName(relatedSec.getShortName());
                     relatedItem.setSecurityType(relatedSec.getSecurityType());
-                    // 获取当前规则应使用的持仓数量
-                    int baseCount = checkPoolCount(relatedShared, mother.getTargetPoolId());
-                    // 调入时把本批已通过项计入有效持仓，再跑容量校验
-                    int effectiveCount = AdjustMode.IN.getCode().equals(mother.getAdjustMode())
-                            ? baseCount + projectedInbound.getOrDefault(mother.getTargetPoolId(), 0)
-                            : baseCount;
 
                     AdjustCheckReq.CheckItem fakeItem = new AdjustCheckReq.CheckItem();
                     fakeItem.setTargetPoolId(mother.getTargetPoolId());
                     fakeItem.setAdjustMode(mother.getAdjustMode());
                     fakeItem.setPoolType(mother.getPoolType());
                     // 构建关联券校验上下文
-                    AdjustCheckContext ctx = buildCheckContext(fakeItem, effectiveCount, relatedShared);
+                    AdjustCheckContext ctx = buildCheckContext(fakeItem, 0, relatedShared);
                     // 普通申请中到期或已出池的关联券保留失败行，由其余有效代码组成可提交组
                     String inactiveReason = excelWarningsOnly || ctx.getTargetPool() == null ? null
                             : RelatedMarketAdjustHelper.inactiveBondReason(relatedSec, ctx.getCategoryType(),
@@ -4408,9 +4375,6 @@ class SecurityPoolCheckRules {
                     relatedItem.setCanAdjust(failures.isEmpty());
                     relatedItem.setFailReasons(failures);
                     relatedItem.setWarnings(ctx.getWarnings());
-                    if (relatedItem.isCanAdjust() && AdjustMode.IN.getCode().equals(mother.getAdjustMode())) {
-                        projectedInbound.merge(mother.getTargetPoolId(), 1, Integer::sum);
-                    }
                 }
 
                 AdjustCheckDto.CheckResultItem manualItem = manualByGroup.get(mother.getAdjustGroupKey());

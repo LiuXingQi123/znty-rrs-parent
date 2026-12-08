@@ -13,7 +13,7 @@
 - **主体区**左右两栏：
   - **左侧侧边栏**：标题「投资池树」+「新增顶级」按钮 + 刷新按钮 + 树搜索框 + `el-tree`（`node-key="id"`，默认全部收起，自定义节点模板：父节点 folder 图标随展开状态切换、叶子 document 图标，hover 显示「+添加子节点」「删除节点」）。关系/规则选池弹窗仍 `default-expand-all`。
   - **右侧内容区**：`pool-header`（池名 + 编码 + 启用徽章）+ `el-tabs` 三个标签页：
-    - **基础配置**：基础信息表单（名称/`poolCode` 可创建下拉/恒生池名/投资市场复选/投资品种复选/最大上限/锁池/调入冻结期/外部排序/内部排序/调入研报限制/调出研报限制/描述）+ 审批流程表单（6 个流程下拉）+ 刷新/保存按钮。
+    - **基础配置**：基础信息表单（名称/`poolCode` 可创建下拉/恒生池名/投资市场复选/投资品种复选/锁池/调入冻结期/外部排序/内部排序/调入研报限制/调出研报限制/描述）+ 审批流程表单（6 个流程下拉）+ 刷新/保存按钮。
     - **关系配置**：9 种关系类型卡片网格 + 自动调入/调出规则两张卡片 + 刷新/保存按钮。
     - **权限配置**：可查看人员/可调整人员/可 Excel 导入人员三类分区，每区 `el-tag` 列表 +「添加人员」+ 刷新/保存按钮。
 
@@ -48,7 +48,7 @@
 ### 2.3 详情区渲染
 
 详情区用表单 + 卡片网格（非 el-table）：
-- **基础配置**字段：`poolName`（必填）、`poolCode`（必填，`el-select` filterable + allow-create；**选项前端写死**为 Demo 标准编码列表，下拉展示「左侧 code / 右侧中文名」，也可手输新编码）、**`poolType`（必填可改，分组下拉；仅更新当前节点不级联子树）**、`hsPoolName`、`marketCodes`（含 SSE/SZSE/NIB/BSE/COMPANY/OTC/HKEX/QDII/JWCW/UNKNOWN/OTHER）、`varietyCodes`（bond/stock/fund/company/index/warrant/trust 等，默认 `['bond']`）、`maxCapacity`、`lockFlag`（0=未锁定/1=锁定）、`frozenPeriodIn`（调入冻结天数，空或 0 表示不限制）、`outerSort`、`innerSort`、`inReportRestriction`/`outReportRestriction`（none/any/internal）、`description`。
+- **基础配置**字段：`poolName`（必填）、`poolCode`（必填，`el-select` filterable + allow-create；**选项前端写死**为 Demo 标准编码列表，下拉展示「左侧 code / 右侧中文名」，也可手输新编码）、**`poolType`（必填可改，分组下拉；仅更新当前节点不级联子树）**、`hsPoolName`、`marketCodes`（含 SSE/SZSE/NIB/BSE/COMPANY/OTC/HKEX/QDII/JWCW/UNKNOWN/OTHER）、`varietyCodes`（bond/stock/fund/company/index/warrant/trust 等，默认 `['bond']`）、`lockFlag`（0=未锁定/1=锁定）、`frozenPeriodIn`（调入冻结天数，空或 0 表示不限制）、`outerSort`、`innerSort`、`inReportRestriction`/`outReportRestriction`（none/any/internal）、`description`（`maxCapacity` 表字段保留但已停用，前端不再展示、后端不再校验）。
 - **审批流程**：6 项（inFlowId/outFlowId/simpleInFlowId/simpleOutFlowId/batchInFlowId/batchOutFlowId），下拉来自 `flowOptions`（含「不需要审批」占位），绑定值为 `String(flowId)`。
 - **关系配置**：9 张卡片，每张右上角显示已选数量，下方 chip 列表显示「父路径 › 池名」面包屑。
 - **状态**：详情页 `pool-header` 显示启用徽章 + **类型 tag**（`getPoolTypeName(poolType)`）。
@@ -272,7 +272,7 @@
 
 ### 6.4 容量与排序
 
-- `maxCapacity`：前端 `:min="0" :max="999999999"`，后端 Long 直接存储，无业务校验（不校验是否大于现有数量）。
+- `maxCapacity`：表字段保留但已停用，前端不再展示，后端不再进行最大上限数量校验。
 - `outerSort`/`innerSort`：前端 `:min="0" :max="9999"`，新增未传则自动取最大+1。
 - 排序用于树展示顺序。
 

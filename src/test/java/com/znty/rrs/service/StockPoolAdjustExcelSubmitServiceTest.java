@@ -1060,9 +1060,9 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         assertThat(jdbc.queryForObject("SELECT is_deleted FROM ip_pool_status_stock", Integer.class)).isEqualTo(1);
     }
 
-    /** 目标池容量已满时保留提示，直通批量仍按 Excel 口径落池 */
+    /** 目标池配置最大上限数量时不再产生容量告警，直通批量按 Excel 口径落池 */
     @Test
-    public void excelShouldKeepCapacityWarningForDirectBatch() throws Exception {
+    public void excelShouldIgnoreMaxCapacityForDirectBatch() throws Exception {
         sql("UPDATE ip_investment_pool SET batch_in_flow_id=20,batch_in_flow_key='stock_fast',max_capacity=1 WHERE id=1");
         StockPoolExcelImportService imports = importService();
         StockPoolExcelImportReq req = upload(imports, false, false, "in", "600001.SH", "600002.SH");
@@ -1070,7 +1070,7 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         sql("INSERT INTO ip_pool_status_stock(stock_code,target_pool_id,audit_status,is_deleted) VALUES('600003.SH',1,'20',0)");
         assertThat(imports.checkImport(req).getCheckItems()).hasSize(2).allSatisfy(row -> {
             assertThat(row.isCanAdjust()).isTrue();
-            assertThat(row.getWarnings()).contains("目标投资池容量已满");
+            assertThat(row.getWarnings()).doesNotContain("目标投资池容量已满");
         });
 
         assertThat(imports.submitImport(req).getLogIds()).hasSize(2);
@@ -1164,7 +1164,7 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         assertThat(imports.checkImport(req).getCheckItems()).anySatisfy(row -> {
             assertThat(row.getItemTag()).isEqualTo("manual");
             assertThat(row.isCanAdjust()).isTrue();
-            assertThat(row.getWarnings()).contains("目标投资池容量已满");
+            assertThat(row.getWarnings()).doesNotContain("目标投资池容量已满");
         });
         sql("UPDATE ip_investment_pool SET out_report_restriction='any' WHERE id=1");
         StockAdjustSubmitDto clearing = batchGroup("600003.SH");

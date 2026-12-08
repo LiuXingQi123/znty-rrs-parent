@@ -149,15 +149,14 @@ public class CrmwRelatedMarketAdjustTest {
                 .containsOnly(items.get(0).getAdjustGroupKey());
     }
 
-    /** 关联项累计容量，任一市场超容时按现有规则阻断整组 */
+    /** 最大上限数量已停用，配置 maxCapacity 不再阻断关联项调入 */
     @Test
-    public void checkShouldAccumulateCapacityAcrossCodes() {
+    public void checkShouldIgnoreMaxCapacityAcrossCodes() {
         pool.setMaxCapacity(2L);
         // 执行完整调入校验
         List<AdjustCheckDto.CheckResultItem> items = service.checkCrmwAdjust(checkReq("调入")).getItems();
         assertThat(items).extracting(AdjustCheckDto.CheckResultItem::isCanAdjust)
-                .containsExactly(false, false, false);
-        assertThat(items.get(2).getFailReasons()).anyMatch(reason -> reason.contains("持仓上限"));
+                .containsExactly(true, true, true);
     }
 
     /** 每个代码使用自身市场，并独立检查组合是否已在池。 */

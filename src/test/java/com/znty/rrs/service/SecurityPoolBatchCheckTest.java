@@ -408,7 +408,7 @@ public class SecurityPoolBatchCheckTest {
         assertThat(task.get(0).getItems().get(0).getFailReasons())
                 .isEqualTo(page.get(0).getItems().get(0).getFailReasons());
         assertThat(task.get(1).getItems().get(0).isCanAdjust()).isTrue();
-        assertThat(task.get(2).getItems().get(0).getFailReasons()).contains("目标投资池已达持仓上限（1）");
+        assertThat(task.get(2).getItems().get(0).isCanAdjust()).isTrue();
         verify(fixture.pools, never()).queryExistingPoolIdList(anyList());
         verify(fixture.batch).queryScheduledSecurities(anyList());
     }

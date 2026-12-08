@@ -3120,8 +3120,6 @@ public class ForbiddenAbsPoolAdjustService {
         addIfFailed(failures, preCheckPendingProcess(ctx));
         // 入池检查：证券是否已在目标池中
         addIfFailed(failures, inCheckSecurityAlreadyInPool(ctx));
-        // 入池检查：目标池容量是否已满
-        addIfFailed(failures, inCheckPoolCapacity(ctx));
         // 入池检查：来源池是否满足要求
         addIfFailed(failures, inCheckSourcePool(ctx));
         // 入池检查：证券当前在调入限制池中（in_restrict）
@@ -3547,7 +3545,6 @@ public class ForbiddenAbsPoolAdjustService {
             // 按 ID 查询本次调整涉及的目标池
             investmentPoolMapper.queryExistingPoolIdList(poolIds);
         }
-        Map<Long, Integer> inboundIncrements = new HashMap<>();
         // 构建全量投资池关系 Map
         Map<Long, Map<String, List<Long>>> relationMap = buildPoolRelationMap(
                 forbiddenAbsPoolAdjustMapper.queryAllPoolRelationList());
@@ -3601,13 +3598,6 @@ public class ForbiddenAbsPoolAdjustService {
                         inCheckVariety(ctx), inCheckSourcePool(ctx), inCheckRestrictPool(ctx),
                         // 规则：全局禁止池（forbidden 禁投池）
                         inCheckForbiddenPool(ctx));
-                int currentCount = forbiddenAbsPoolAdjustMapper.queryPoolCurrentCount(pool.getId());
-                int increment = inboundIncrements.getOrDefault(pool.getId(), 0);
-                if (failure == null && pool.getMaxCapacity() != null && pool.getMaxCapacity() > 0
-                        && currentCount + increment >= pool.getMaxCapacity()) {
-                    failure = "目标投资池容量已满";
-                }
-                inboundIncrements.put(pool.getId(), increment + 1);
             } else {
                 ctx.setTargetPoolEntryTime(forbiddenAbsPoolAdjustMapper.queryPoolEntryTime(
                         log.getSecurityCode(), pool.getId()));
@@ -4207,28 +4197,6 @@ public class ForbiddenAbsPoolAdjustService {
         Long poolId = ctx.getTargetPool() != null ? ctx.getTargetPool().getId() : null;
         if (poolId != null && ctx.getCurrentPoolIds().contains(poolId)) {
             return "证券已在目标投资池中";
-        }
-        return null;
-    }
-
-    /**
-     * 规则：目标池是否已达持仓上限
-     *
-     * maxCapacity 为 null 或 0 时表示不限制数量；
-     * 当前有效证券数量（poolCurrentCount）≥ 上限时拒绝调入
-     *
-     * 执行顺序：
-     * 1. 检查目标池是否配置正数容量上限
-     * 2. 当前持仓数量已经达到上限时返回容量提示
-     *
-     * @param ctx 调库校验上下文
-     * @return 达到容量上限的提示，未命中时为 null
-     */
-    private String inCheckPoolCapacity(AdjustCheckContext ctx) {
-        InvestmentPoolBo pool = ctx.getTargetPool();
-        if (pool != null && pool.getMaxCapacity() != null && pool.getMaxCapacity() > 0
-                && ctx.getPoolCurrentCount() >= pool.getMaxCapacity()) {
-            return "目标投资池已达持仓上限（" + pool.getMaxCapacity() + "）";
         }
         return null;
     }
@@ -5752,15 +5720,11 @@ public class ForbiddenAbsPoolAdjustService {
             return;
         }
 
-        // 3. 已通过的调入项占用 projected 容量，避免主+关联同池全部通过却超容
-        Map<Long, Integer> projectedInbound = new HashMap<>();
+        // 3. 记录主券已覆盖键，避免关联券重复生成
         Set<String> coveredKeys = new HashSet<>();
         for (AdjustCheckDto.CheckResultItem item : resultItems) {
             if (item.getSecurityCode() != null) {
                 coveredKeys.add(item.getSecurityCode() + "_" + item.getTargetPoolId() + "_" + item.getAdjustMode());
-            }
-            if (item.isCanAdjust() && AdjustMode.IN.getCode().equals(item.getAdjustMode())) {
-                projectedInbound.merge(item.getTargetPoolId(), 1, Integer::sum);
             }
         }
 
@@ -5796,18 +5760,13 @@ public class ForbiddenAbsPoolAdjustService {
                 } else {
                     relatedItem.setSecurityShortName(relatedSec.getShortName());
                     relatedItem.setSecurityType(relatedSec.getSecurityType());
-                    int baseCount = forbiddenAbsPoolAdjustMapper.queryPoolCurrentCount(mother.getTargetPoolId());
-                    // 调入时把本批已通过项计入有效持仓，再跑容量校验
-                    int effectiveCount = AdjustMode.IN.getCode().equals(mother.getAdjustMode())
-                            ? baseCount + projectedInbound.getOrDefault(mother.getTargetPoolId(), 0)
-                            : baseCount;
 
                     ForbiddenAbsPoolAdjustCheckReq.CheckItem fakeItem = new ForbiddenAbsPoolAdjustCheckReq.CheckItem();
                     fakeItem.setTargetPoolId(mother.getTargetPoolId());
                     fakeItem.setAdjustMode(mother.getAdjustMode());
                     fakeItem.setPoolType(mother.getPoolType());
                     // 构建关联券校验上下文
-                    AdjustCheckContext ctx = buildCheckContext(fakeItem, effectiveCount, relatedShared);
+                    AdjustCheckContext ctx = buildCheckContext(fakeItem, 0, relatedShared);
                     List<String> failures = AdjustMode.IN.getCode().equals(mother.getAdjustMode())
                             ? checkInConditions(ctx) : checkOutConditions(ctx);
                     // 保留到期或已出池的关联券，由其余有效代码组成可提交组
@@ -5823,9 +5782,6 @@ public class ForbiddenAbsPoolAdjustService {
                     relatedItem.setCanAdjust(failures.isEmpty());
                     relatedItem.setFailReasons(failures);
                     relatedItem.setWarnings(ctx.getWarnings());
-                    if (relatedItem.isCanAdjust() && AdjustMode.IN.getCode().equals(mother.getAdjustMode())) {
-                        projectedInbound.merge(mother.getTargetPoolId(), 1, Integer::sum);
-                    }
                 }
 
                 AdjustCheckDto.CheckResultItem manualItem = manualByGroup.get(mother.getAdjustGroupKey());

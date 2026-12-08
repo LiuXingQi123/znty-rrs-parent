@@ -2364,15 +2364,7 @@ public class StockPoolAdjustService {
                 && isInForbiddenPool(currentPoolIds, poolMap)) {
             failures.add("股票当前在禁止池中");
         }
-        // 3. 调入前检查目标池是否仍有剩余容量
-        if (AdjustMode.IN.getCode().equals(adjustMode) && pool.getMaxCapacity() != null
-                && pool.getMaxCapacity() > 0
-                && (excel == null ? stockPoolAdjustMapper.queryPoolCurrentCount(pool.getId())
-                        : excel.currentCounts.computeIfAbsent(pool.getId(), stockPoolAdjustMapper::queryPoolCurrentCount))
-                   >= pool.getMaxCapacity()) {
-            failures.add("目标投资池容量已满");
-        }
-        // 4. 按顶级根池组阻止同一股票在同池组存在未完成调库流程时再次申请
+        // 3. 按顶级根池组阻止同一股票在同池组存在未完成调库流程时再次申请
         if (hasPendingProcessInPoolGroup(stock.getStockCode(), pool.getId(), poolMap, excludedBatchNo, excel)) {
             failures.add("该股票在目标投资池存在待处理流程");
         }

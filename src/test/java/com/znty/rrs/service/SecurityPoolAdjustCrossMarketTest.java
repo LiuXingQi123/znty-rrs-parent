@@ -207,13 +207,12 @@ public class SecurityPoolAdjustCrossMarketTest {
         assertThat(items.get(1).getFailReasons()).anyMatch(reason -> reason.contains("无内评分"));
     }
 
-    /** 容量仅够两个代码时，整组三个均失败，放开矩阵也不能绕过容量。 */
+    /** 最大上限数量已停用，配置 maxCapacity 不再阻断跨市场整组调入。 */
     @Test
-    public void capacityShouldCoverWholeMarketGroup() {
+    public void configuredMaxCapacityShouldNotBlockMarketGroup() {
         pool.setMaxCapacity(2L);
         List<AdjustCheckDto.CheckResultItem> items = expand();
-        assertThat(items).allMatch(item -> !item.isCanAdjust());
-        assertThat(items.get(2).getFailReasons()).anyMatch(reason -> reason.contains("持仓上限"));
+        assertThat(items).allMatch(AdjustCheckDto.CheckResultItem::isCanAdjust);
     }
 
     /** 放开矩阵不放开市场限制，一个市场不支持即整组失败。 */

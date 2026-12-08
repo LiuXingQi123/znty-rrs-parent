@@ -4167,7 +4167,6 @@ public class SecurityPoolAdjustService {
                 investmentPoolMapper.queryExistingPoolIdList(poolIds);
             }
         }
-        Map<Long, Integer> inboundIncrements = new HashMap<>();
         Map<Long, Map<String, List<Long>>> relationMap = batch == null
                 // 构建全量投资池关系 Map
                 ? buildPoolRelationMap(securityPoolAdjustMapper.queryAllPoolRelationList()) : batch.data.relations;
@@ -4266,14 +4265,6 @@ public class SecurityPoolAdjustService {
                         inCheckVariety(ctx), inCheckSourcePool(ctx), inCheckRestrictPool(ctx),
                         // 规则：全局禁止池（forbidden 禁投池）
                         inCheckForbiddenPool(ctx));
-                int currentCount = independent ? batch.data.counts.getOrDefault(pool.getId(), 0)
-                        : securityPoolAdjustMapper.queryPoolCurrentCount(pool.getId());
-                int increment = inboundIncrements.getOrDefault(pool.getId(), 0);
-                if (failure == null && pool.getMaxCapacity() != null && pool.getMaxCapacity() > 0
-                        && currentCount + increment >= pool.getMaxCapacity()) {
-                    failure = "目标投资池容量已满";
-                }
-                inboundIncrements.put(pool.getId(), increment + 1);
             } else {
                 ctx.setTargetPoolEntryTime(securityPoolAdjustMapper.queryPoolEntryTime(
                         log.getSecurityCode(), pool.getId()));

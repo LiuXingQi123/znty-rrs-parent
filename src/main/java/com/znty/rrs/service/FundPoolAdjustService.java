@@ -2005,14 +2005,7 @@ public class FundPoolAdjustService {
                 && isInForbiddenPool(currentPoolIds, poolMap)) {
             failures.add("基金当前在禁止池中");
         }
-        // 3. 调入前检查目标池剩余容量与基金评分准入限制
-        if (AdjustMode.IN.getCode().equals(adjustMode) && pool.getMaxCapacity() != null
-                && pool.getMaxCapacity() > 0
-                && (excel == null ? fundPoolAdjustMapper.queryPoolCurrentCount(pool.getId())
-                        : excel.currentCounts.computeIfAbsent(pool.getId(), fundPoolAdjustMapper::queryPoolCurrentCount))
-                   >= pool.getMaxCapacity()) {
-            failures.add("目标投资池容量已满");
-        }
+        // 3. 调入前检查基金评分准入限制
         if (AdjustMode.IN.getCode().equals(adjustMode)
                 && pool.getFundRateLimit() != null && !pool.getFundRateLimit().trim().isEmpty()
                 && (fundScore != null || requireFundRate)) {

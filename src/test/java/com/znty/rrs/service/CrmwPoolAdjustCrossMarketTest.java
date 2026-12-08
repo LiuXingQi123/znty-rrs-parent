@@ -101,11 +101,11 @@ public class CrmwPoolAdjustCrossMarketTest {
         assertThat(items.get(2).getFailReasons()).anyMatch(reason -> reason.contains("进行中"));
     }
 
-    /** 容量不足以容纳三个市场时不能只入部分组合。 */
+    /** 配置最大上限数量不再阻断跨市场整组调入。 */
     @Test
-    public void insufficientCapacityShouldBlockWholeGroup() {
+    public void configuredMaxCapacityShouldNotBlockWholeGroup() {
         pool.setMaxCapacity(2L);
-        assertThat(expand()).allMatch(item -> !item.isCanAdjust());
+        assertThat(expand()).allMatch(AdjustCheckDto.CheckResultItem::isCanAdjust);
     }
 
     /** 全部通过时仍沿用原凭证和主组合键。 */
