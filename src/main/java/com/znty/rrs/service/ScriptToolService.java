@@ -3349,16 +3349,17 @@ public class ScriptToolService {
     }
 
     /**
-     * 允许不注册进 schema/demo 白名单的 sql 文件（只读工具脚本等）
+     * 允许不注册进 schema/demo 白名单的 sql 文件（只读工具脚本、索引脚本、存量升级脚本等）
      *
      * 执行顺序：
-     * 1. 返回表行数统计和存量升级脚本的文件名
+     * 1. 返回表行数统计、债券/基金/股票索引脚本和存量升级脚本的文件名
      *
      * @return 排除在注册范围之外的 SQL 文件名
      */
     private List<String> querySqlFilesExcludedFromRegistration() {
         return Arrays.asList("tool_table_row_counts.sql", "tool_report_source_upgrade.sql",
-                "tool_asset_excel_clear_flow_upgrade.sql");
+                "tool_asset_excel_clear_flow_upgrade.sql", "tool_bond_indexes.sql",
+                "fund/tool_fund_indexes.sql", "stock/tool_stock_indexes.sql");
     }
 
     /**
