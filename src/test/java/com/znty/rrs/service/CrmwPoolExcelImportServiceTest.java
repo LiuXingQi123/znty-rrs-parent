@@ -384,6 +384,7 @@ public class CrmwPoolExcelImportServiceTest {
         CrmwPoolExcelImportCheckItemDto expanded = new CrmwPoolExcelImportCheckItemDto();
         expanded.setItemTag("linkage");
         expanded.setTargetPoolId(19L);
+        expanded.setTargetPoolName("联动CRMW池");
         expanded.setCanAdjust(true);
         expanded.setSelectedRatingCompany(new RatingCompanySelectionReq());
         batch.setResultJson(new ObjectMapper().writeValueAsString(
@@ -408,7 +409,7 @@ public class CrmwPoolExcelImportServiceTest {
             service.submitImport(req);
             fail();
         } catch (BizException e) {
-            assertEquals("当前用户无权对该投资池进行 Excel 导入", e.getMessage());
+            assertEquals("当前用户无权对投资池[联动CRMW池(19)]进行 Excel 导入", e.getMessage());
         }
         verify(crmwPoolAdjustService, never()).submitAdjustLog(any(CrmwPoolAdjustSubmitReq.class), any(), any());
         verify(importMapper, never()).editBatchSaveResult(any(SysImpTmpBo.class));

@@ -861,7 +861,7 @@ public class SecurityPoolExcelImportService {
                         String error = null;
                         try {
                             // 同批同池共用导入权限结果
-                            validateExcelImportPermission(opterId, pool.getId());
+                            validateExcelImportPermission(opterId, pool.getId(), pool.getPoolName());
                         } catch (BizException e) {
                             error = e.getMessage();
                         }
@@ -1340,7 +1340,8 @@ public class SecurityPoolExcelImportService {
                     if (permissionLoadError != null) {
                         preReasons.add(permissionLoadError);
                     } else if (!ADMIN_USER_ID.equals(opterId) && !permittedPools.contains(pool.getId())) {
-                        preReasons.add("当前用户无权对该投资池进行 Excel 导入");
+                        // 组装无 Excel 导入权限的错误提示，携带投资池名称和 ID
+                        preReasons.add(buildExcelImportPermissionMessage(pool.getId(), pool.getPoolName()));
                     }
                 }
             }
@@ -1682,7 +1683,7 @@ public class SecurityPoolExcelImportService {
                 // 同池权限在本次提交只需要复核一次
                 if (permittedPools.add(ci.getTargetPoolId())) {
                     // 校验当前用户是否具备目标池 excel_importable 权限
-                    validateExcelImportPermission(opterId, ci.getTargetPoolId());
+                    validateExcelImportPermission(opterId, ci.getTargetPoolId(), ci.getTargetPoolName());
                 }
 
                 SecurityPoolAdjustSubmitReq.AdjustItem si = new SecurityPoolAdjustSubmitReq.AdjustItem();
@@ -1772,7 +1773,7 @@ public class SecurityPoolExcelImportService {
                     throw new BizException("校验结果数据不完整，请重新校验");
                 }
                 // 使用本次读取的权限校验目标池
-                validateExcelImportPermission(opterId, ci.getTargetPoolId(), permittedPools);
+                validateExcelImportPermission(opterId, ci.getTargetPoolId(), ci.getTargetPoolName(), permittedPools);
 
                 ForbiddenPoolAdjustSubmitReq.AdjustItem si = new ForbiddenPoolAdjustSubmitReq.AdjustItem();
                 si.setSecurityCode(ci.getSecurityCode());
@@ -2253,7 +2254,7 @@ public class SecurityPoolExcelImportService {
                 List<ForbiddenPoolAdjustSubmitReq.AdjustItem> submitItems = new ArrayList<>();
                 for (SecurityPoolExcelImportCheckItemDto ci : group) {
                     // 使用本次读取的权限校验目标池
-                    validateExcelImportPermission(opterId, ci.getTargetPoolId(), permittedPools);
+                    validateExcelImportPermission(opterId, ci.getTargetPoolId(), ci.getTargetPoolName(), permittedPools);
                     ForbiddenPoolAdjustSubmitReq.AdjustItem si = new ForbiddenPoolAdjustSubmitReq.AdjustItem();
                     si.setSecurityCode(ci.getSecurityCode());
                     si.setSecurityShortName(ci.getSecurityShortName());
@@ -2290,7 +2291,7 @@ public class SecurityPoolExcelImportService {
                 List<SecurityPoolAdjustSubmitReq.AdjustItem> submitItems = new ArrayList<>();
                 for (SecurityPoolExcelImportCheckItemDto ci : group) {
                     // 使用本次读取的权限校验目标池
-                    validateExcelImportPermission(opterId, ci.getTargetPoolId(), permittedPools);
+                    validateExcelImportPermission(opterId, ci.getTargetPoolId(), ci.getTargetPoolName(), permittedPools);
                     SecurityPoolAdjustSubmitReq.AdjustItem si = new SecurityPoolAdjustSubmitReq.AdjustItem();
                     si.setSecurityCode(ci.getSecurityCode());
                     si.setSecurityShortName(ci.getSecurityShortName());
@@ -3271,10 +3272,11 @@ public class SecurityPoolExcelImportService {
      *
      * @param currentUserId 当前用户 ID
      * @param poolId 目标投资池 ID
+     * @param poolName 目标投资池名称
      */
-    private void validateExcelImportPermission(String currentUserId, Long poolId) {
+    private void validateExcelImportPermission(String currentUserId, Long poolId, String poolName) {
         // 使用当前的用户和角色权限执行校验
-        validateExcelImportPermission(currentUserId, poolId, queryExcelImportablePoolIds(currentUserId));
+        validateExcelImportPermission(currentUserId, poolId, poolName, queryExcelImportablePoolIds(currentUserId));
     }
 
     /**
@@ -3285,12 +3287,39 @@ public class SecurityPoolExcelImportService {
      *
      * @param currentUserId 当前用户 ID
      * @param poolId 目标投资池 ID
+     * @param poolName 目标投资池名称
      * @param permittedPools ID集合
      */
-    private void validateExcelImportPermission(String currentUserId, Long poolId, Set<Long> permittedPools) {
+    private void validateExcelImportPermission(String currentUserId, Long poolId, String poolName,
+                                               Set<Long> permittedPools) {
         if (!ADMIN_USER_ID.equals(currentUserId) && !permittedPools.contains(poolId)) {
-            throw new BizException("当前用户无权对该投资池进行 Excel 导入");
+            // 组装无 Excel 导入权限的错误提示，携带投资池名称和 ID
+            throw new BizException(buildExcelImportPermissionMessage(poolId, poolName));
         }
+    }
+
+    /**
+     * 组装无 Excel 导入权限的错误提示
+     *
+     * 执行顺序：
+     * 1. 同时存在投资池名称与 ID 时一并展示，缺失其一时展示可用信息
+     *
+     * @param poolId 目标投资池 ID
+     * @param poolName 目标投资池名称
+     * @return 错误提示文案
+     */
+    private String buildExcelImportPermissionMessage(Long poolId, String poolName) {
+        String cleanName = trimToEmpty(poolName);
+        if (!cleanName.isEmpty() && poolId != null) {
+            return "当前用户无权对投资池[" + cleanName + "(" + poolId + ")]进行 Excel 导入";
+        }
+        if (!cleanName.isEmpty()) {
+            return "当前用户无权对投资池[" + cleanName + "]进行 Excel 导入";
+        }
+        if (poolId != null) {
+            return "当前用户无权对投资池[" + poolId + "]进行 Excel 导入";
+        }
+        return "当前用户无权对该投资池进行 Excel 导入";
     }
 
     /**

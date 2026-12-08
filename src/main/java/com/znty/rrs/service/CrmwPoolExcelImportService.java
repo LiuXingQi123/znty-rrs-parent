@@ -173,7 +173,7 @@ public class CrmwPoolExcelImportService {
             }
             try {
                 // 校验当前用户对该 CRMW 池是否具备 Excel 导入权限
-                validateExcelImportPermission(userId, pool.getId());
+                validateExcelImportPermission(userId, pool.getId(), pool.getPoolName());
                 allowed.add(pool);
             } catch (BizException ignored) {
                 // 无权限的池不进入下拉
@@ -218,7 +218,7 @@ public class CrmwPoolExcelImportService {
         // 取得导入使用的目标 CRMW 池
         InvestmentPoolBo pool = requireTargetPool(req.getTargetPoolId());
         // 校验 Excel 导入权限
-        validateExcelImportPermission(req.getCurrentUserId().trim(), pool.getId());
+        validateExcelImportPermission(req.getCurrentUserId().trim(), pool.getId(), pool.getPoolName());
 
         List<String> originalFileNameList =
                 sysAttachmentService.parseOriginalFileNameListJson(originalFileNameListJson);
@@ -570,7 +570,7 @@ public class CrmwPoolExcelImportService {
             throw new BizException("该批次已提交，不能修改主体选择");
         }
         // 3. 校验目标池权限并确认导入行属于当前批次
-        validateExcelImportPermission(req.getCurrentUserId().trim(), parsePoolId(batch.getFld004()));
+        validateExcelImportPermission(req.getCurrentUserId().trim(), parsePoolId(batch.getFld004()), batch.getFld005());
         SysImpTmpDetlBo selection = crmwPoolExcelImportMapper.queryItemById(batch.getImpId(), req.getItemId());
         if (selection == null) {
             throw new BizException("导入明细不存在或不属于当前批次");
@@ -681,7 +681,7 @@ public class CrmwPoolExcelImportService {
         // 解析目标池 ID，并加载启用叶子 CRMW 池
         InvestmentPoolBo pool = requireTargetPool(parsePoolId(batch.getFld004()));
         // 校验 Excel 导入权限
-        validateExcelImportPermission(opterId, pool.getId());
+        validateExcelImportPermission(opterId, pool.getId(), pool.getPoolName());
 
         boolean inbound = "in".equals(batch.getFld001());
         String adjustMode = inbound ? AdjustMode.IN.getCode() : AdjustMode.OUT.getCode();
@@ -992,7 +992,7 @@ public class CrmwPoolExcelImportService {
         // 解析目标池 ID，并加载启用叶子 CRMW 池
         InvestmentPoolBo pool = requireTargetPool(parsePoolId(batch.getFld004()));
         // 校验 Excel 导入权限
-        validateExcelImportPermission(opterId, pool.getId());
+        validateExcelImportPermission(opterId, pool.getId(), pool.getPoolName());
 
         // 3. 检查各调整项的实际目标池权限，再按来源导入行分组
         Set<Long> permittedPoolIds = new HashSet<>();
@@ -1005,7 +1005,7 @@ public class CrmwPoolExcelImportService {
             }
             if (permittedPoolIds.add(targetPoolId)) {
                 // 同一批次内每个实际目标池只复核一次
-                validateExcelImportPermission(opterId, targetPoolId);
+                validateExcelImportPermission(opterId, targetPoolId, ci.getTargetPoolName());
             }
             groupMap.computeIfAbsent(ci.getSourceItemId(), key -> new ArrayList<>()).add(ci);
         }
@@ -2004,8 +2004,9 @@ public class CrmwPoolExcelImportService {
      *
      * @param currentUserId 当前用户 ID
      * @param poolId 投资池 ID
+     * @param poolName 投资池名称
      */
-    private void validateExcelImportPermission(String currentUserId, Long poolId) {
+    private void validateExcelImportPermission(String currentUserId, Long poolId, String poolName) {
         if (ADMIN_USER_ID.equals(currentUserId)) {
             return;
         }
@@ -2036,7 +2037,32 @@ public class CrmwPoolExcelImportService {
                 return;
             }
         }
-        throw new BizException("当前用户无权对该投资池进行 Excel 导入");
+        // 组装无 Excel 导入权限的错误提示，携带投资池名称和 ID
+        throw new BizException(buildExcelImportPermissionMessage(poolId, poolName));
+    }
+
+    /**
+     * 组装无 Excel 导入权限的错误提示
+     *
+     * 执行顺序：
+     * 1. 同时存在投资池名称与 ID 时一并展示，缺失其一时展示可用信息
+     *
+     * @param poolId 目标投资池 ID
+     * @param poolName 目标投资池名称
+     * @return 错误提示文案
+     */
+    private String buildExcelImportPermissionMessage(Long poolId, String poolName) {
+        String cleanName = trimToEmpty(poolName);
+        if (!cleanName.isEmpty() && poolId != null) {
+            return "当前用户无权对投资池[" + cleanName + "(" + poolId + ")]进行 Excel 导入";
+        }
+        if (!cleanName.isEmpty()) {
+            return "当前用户无权对投资池[" + cleanName + "]进行 Excel 导入";
+        }
+        if (poolId != null) {
+            return "当前用户无权对投资池[" + poolId + "]进行 Excel 导入";
+        }
+        return "当前用户无权对该投资池进行 Excel 导入";
     }
 
     /**
