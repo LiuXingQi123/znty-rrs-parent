@@ -250,6 +250,12 @@ public class ForbiddenAbsPoolAdjustService {
         // 2. 新发起优先显示主档期限，主档期限为空时，正式证券和转正代码留白
         // 临时代码按北京时间当天到主档摘牌日计算，摘牌日缺失或无效时留白
         dto.setDateExistsStr(CreditBondRemainTermUtil.resolveRemainTermText(dto));
+        // 默认优先带出同发行人近 180 天内最新已审批通过调入业务的证券分析，无记录时保留主档原值
+        String latestAnalysis = securityPoolAdjustMapper.queryLatestAnalysisByIssuerWithinDays(
+                req.getSecurityCode(), SecurityPoolCheckRules.SIMPLE_INBOUND_HISTORY_DAYS);
+        if (latestAnalysis != null && !latestAnalysis.trim().isEmpty()) {
+            dto.setAnalysis(latestAnalysis);
+        }
         // 回填证券品种大类，供页面展示
         dto.setCategoryType(forbiddenAbsPoolAdjustMapper.queryCategoryTypeBySecurityType(dto.getSecurityType()));
         // 3. 关联市场实时读取 Wind，历史快照仍保留其余业务字段

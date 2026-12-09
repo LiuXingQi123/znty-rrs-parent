@@ -301,6 +301,12 @@ public class CrmwPoolAdjustService {
                 // 用最近的调库快照回填可编辑字段
                 overlayEditableFieldsFromSnapshot(master, latestSnapshot);
             }
+            // 默认优先带出同发行人近 180 天内最新已审批通过调入业务的证券分析，无记录时保留主档原值
+            String latestAnalysis = securityPoolAdjustMapper.queryLatestAnalysisByIssuerWithinDays(
+                    req.getSecurityCode(), SecurityPoolCheckRules.SIMPLE_INBOUND_HISTORY_DAYS);
+            if (latestAnalysis != null && !latestAnalysis.trim().isEmpty()) {
+                master.setAnalysis(latestAnalysis);
+            }
             dto = master;
         }
         if (dto == null) {

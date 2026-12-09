@@ -56,6 +56,7 @@ public class CrmwPoolAdjustServiceTest {
         CrmwPoolAdjustService service = AbsIdentityTestSupport.withIdentity(new CrmwPoolAdjustService());
         ReflectionTestUtils.setField(service, "crmwPoolAdjustMapper", mapper);
         ReflectionTestUtils.setField(service, "securityPoolAdjustService", securityService);
+        ReflectionTestUtils.setField(service, "securityPoolAdjustMapper", securityMapper);
         ReflectionTestUtils.setField(service, "securityMarketService", mock(SecurityMarketService.class));
 
         SecurityInfoDetailDto master = new SecurityInfoDetailDto();
