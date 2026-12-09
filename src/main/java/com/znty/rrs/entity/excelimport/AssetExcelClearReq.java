@@ -13,6 +13,13 @@ public class AssetExcelClearReq {
     /** 已勾选的目标池 ID */
     private List<Long> poolIds;
 
+    /**
+     * 是否跳过校验直接清库
+     *
+     * true=跳过校验直接清库、false=按原规则校验后清库（默认）
+     */
+    private Boolean skipValidation;
+
     /** 操作人 ID */
     private String currentUserId;
 

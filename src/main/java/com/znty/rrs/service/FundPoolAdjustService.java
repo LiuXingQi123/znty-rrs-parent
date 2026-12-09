@@ -1396,8 +1396,9 @@ public class FundPoolAdjustService {
      *
      * 执行顺序：
      * 1. 待清空成员为空时直接返回空列表，否则按顺序锁定基金主档并预加载在池、在途及池配置
-     * 2. 加载独立清空专用免审批流程，逐只展开并复核全部清空及配套出库项
-     * 3. 批量写入调库日志与自动步骤，并直接落库更新基金当前池状态
+     * 2. 加载独立清空专用免审批流程
+     * 3. 勾选跳过校验时直接组装所选池出库项，否则逐只展开并严格校验主项、配套项及报告和其他材料要求
+     * 4. 批量写入调库日志与自动步骤，并直接落库更新基金当前池状态
      *
      * @param clear 操作人及清空参数
      * @param members 按基金代码归集的当前在池成员
@@ -1426,14 +1427,24 @@ public class FundPoolAdjustService {
                 .anyMatch(config -> ApprovalStrategy.O32.getCode().equals(config.getApprovalStrategy()))) {
             throw new BizException("基金清空直通流程配置无效");
         }
-        // 3. 对所有清空主项以及展开的联动、互斥项执行严格校验
+        // 3. 勾选跳过校验时直接组装所选池出库项，否则对主项及联动/互斥项执行严格校验
+        boolean skipValidation = Boolean.TRUE.equals(clear.getSkipValidation());
         List<PreparedSubmit> prepared = new ArrayList<>();
         for (Map.Entry<String, Set<Long>> entry : members.entrySet()) {
-            // 清空必须使用仍可正常调库的主档
-            FundInfoBo fund = requireLoadedFund(entry.getKey(), lockedFunds, true);
+            // 未跳过校验时必须使用仍可正常调库的主档，跳过校验时允许直接清空退市/终止基金
+            FundInfoBo fund = requireLoadedFund(entry.getKey(), lockedFunds, !skipValidation);
             Set<Long> current = excel.currentPools(fund.getFundCode());
-            Map<Long, AssetExcelClearService.Target> targets = AssetExcelClearService.expandTargets(
-                    entry.getValue(), current, excel.relations);
+            Map<Long, AssetExcelClearService.Target> targets;
+            if (skipValidation) {
+                // 跳过校验时仅针对所选目标池直接构造出库项，不展开联动与互斥
+                targets = new LinkedHashMap<>();
+                for (Long poolId : entry.getValue()) {
+                    targets.put(poolId, new AssetExcelClearService.Target(poolId, AdjustMode.OUT.getCode(), ITEM_MANUAL));
+                }
+            } else {
+                // 未跳过校验时按池关系展开调出联动目标池
+                targets = AssetExcelClearService.expandTargets(entry.getValue(), current, excel.relations);
+            }
 
             FundPoolAdjustSubmitReq req = new FundPoolAdjustSubmitReq();
             req.setFundCode(fund.getFundCode());
@@ -1449,7 +1460,7 @@ public class FundPoolAdjustService {
             for (Map.Entry<Long, AssetExcelClearService.Target> planned : targets.entrySet()) {
                 Long poolId = planned.getKey();
                 AssetExcelClearService.Target target = planned.getValue();
-                if (AdjustMode.IN.getCode().equals(target.mode) && clear.getPoolIds().contains(poolId)) {
+                if (!skipValidation && AdjustMode.IN.getCode().equals(target.mode) && clear.getPoolIds().contains(poolId)) {
                     throw new BizException("出库互斥会向本次准备清空的投资池调入，目标池 ID：" + poolId);
                 }
                 // 从已读取的池配置核对真实目标池及权限
@@ -1457,13 +1468,15 @@ public class FundPoolAdjustService {
                 if (!allowedPools.contains(poolId)) {
                     throw new BizException("没有投资池清空或配套调整权限：" + pool.getPoolName());
                 }
-                // 独立清空使用严格规则，目标池的一般流程不参与本入口
-                List<String> failures = validatePoolAdjust(fund, pool, target.mode, current, current, excel.pools,
-                        excel.relations, null, false, excel, Collections.emptySet(), targets.keySet(),
-                        clear.getClearFundScore(), false);
-                if (!failures.isEmpty()) {
-                    throw new BizException("清空目标池失败，" + pool.getPoolName() + " / " + entry.getKey()
-                            + "：" + String.join("；", failures));
+                if (!skipValidation) {
+                    // 独立清空使用严格规则，目标池的一般流程不参与本入口
+                    List<String> failures = validatePoolAdjust(fund, pool, target.mode, current, current, excel.pools,
+                            excel.relations, null, false, excel, Collections.emptySet(), targets.keySet(),
+                            clear.getClearFundScore(), false);
+                    if (!failures.isEmpty()) {
+                        throw new BizException("清空目标池失败，" + pool.getPoolName() + " / " + entry.getKey()
+                                + "：" + String.join("；", failures));
+                    }
                 }
                 String group = "clear:" + target.sourcePoolId;
                 FundPoolAdjustSubmitReq.AdjustItem item = new FundPoolAdjustSubmitReq.AdjustItem();
@@ -1474,8 +1487,12 @@ public class FundPoolAdjustService {
                 item.setFlowId(flow.getId());
                 item.setFlowKey(flow.getFlowKey());
                 item.setFlowType(FlowType.BATCH_OUTBOUND.getCode());
-                // 清空不收报告附件，主项有报告要求时整批拦截
-                validateReportRestriction(item, pool);
+                if (skipValidation) {
+                    item.setAdjustmentNote("跳过校验直接清空目标池");
+                } else {
+                    // 清空不收报告附件，主项有报告或其他材料要求时整批拦截
+                    validateReportRestriction(item, pool);
+                }
                 items.add(item);
                 if (ITEM_MANUAL.equals(target.tag)) {
                     mains.put(group, item);
@@ -1483,8 +1500,10 @@ public class FundPoolAdjustService {
                 }
             }
             req.setItems(items);
-            // 核对基金评分、投资类型和风管审批字段
-            validateSubmitRequest(req);
+            if (!skipValidation) {
+                // 核对基金评分、投资类型和风管审批字段
+                validateSubmitRequest(req);
+            }
             prepared.add(new PreparedSubmit(req, fund, excel.pools, mains, snapshots));
         }
         // 4. 仅在全部流程均可直通后一次写日志、步骤和池状态

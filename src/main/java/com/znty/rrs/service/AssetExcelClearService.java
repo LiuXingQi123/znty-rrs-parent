@@ -108,7 +108,7 @@ public class AssetExcelClearService {
      *
      * 执行顺序：
      * 1. 校验所选投资池非空，在事务内复核池配置和当前操作人清空权限
-     * 2. 基金清空时校验评分、投资类型及风管领导审批三项必填参数
+     * 2. 未勾选跳过校验时，基金清空校验评分、投资类型及风管领导审批三项必填参数
      * 3. 分批读取所选池有效在池成员，按代码归集后委托对应资产服务执行直通清空
      *
      * @param req 所选池和操作人，基金清空时包含三项必填信息
@@ -133,7 +133,8 @@ public class AssetExcelClearService {
         Collections.sort(ids);
         List<PoolMember> members = new ArrayList<>();
         boolean fund = "fund".equals(variety);
-        if (fund) {
+        boolean skipValidation = Boolean.TRUE.equals(req.getSkipValidation());
+        if (fund && !skipValidation) {
             // 复用基金导入评分精度要求，并检查两项枚举
             FundPoolExcelImportService.parseScore(req.getClearFundScore() == null ? null : req.getClearFundScore().toPlainString());
             if (!FundInvestmentType.isValid(req.getClearFundInvestmentType())

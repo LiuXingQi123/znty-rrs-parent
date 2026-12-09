@@ -36,6 +36,13 @@ public class SecurityPoolExcelImportReq extends ExcelImportCheckReq {
     /** 清空目标池选中的池 ID */
     private List<Long> poolIds;
 
+    /**
+     * 是否跳过校验直接清库
+     *
+     * true=跳过校验直接清库、false=按原规则校验后清库（默认）
+     */
+    private Boolean skipValidation;
+
     /** 是否允许联动与互斥调整 */
     private Boolean allowLinkMutex;
 

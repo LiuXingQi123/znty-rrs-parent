@@ -1884,8 +1884,8 @@ public class SecurityPoolExcelImportService {
      *
      * 执行顺序：
      * 1. 查询所选池后再批量读取本次要处理的成员
-     * 2. 独立清空沿用单笔出库的报告要求，批量核对已有报告豁免
-     * 3. 同一实际对象和池只执行一次，优先保留直接清空主项
+     * 2. 勾选跳过校验时直接构造出库项，否则按单笔出库口径校验规则、报告与其他材料要求
+     * 3. 同一实际对象和池只执行一次，优先保留直接清空主项并直通提交出库
      *
      * @param req 所选叶子池和操作人
      * @return 已生效的调库日志 ID
@@ -1904,18 +1904,25 @@ public class SecurityPoolExcelImportService {
         Collections.sort(poolIds);
         // 1. 查询所选池后再批量读取本次要处理的成员
         investmentPoolMapper.queryExistingPoolIdList(poolIds);
-        // 批量加载清空成员和所需的单笔出库校验数据
-        List<SecurityPoolExcelImportCheckItemDto> items = checkClearTargetOutbound(poolIds, poolMap);
-        // 2. 独立清空沿用单笔出库的报告要求，批量核对已有报告豁免
-        checkClearReportRequirements(items);
-        List<String> errors = items.stream().filter(item -> !item.isCanAdjust())
-                .map(item -> item.getTargetPoolName() + " / " + item.getSecurityCode() + "："
-                        + String.join("、", item.getFailReasons() == null
-                                ? Collections.singletonList("校验不通过") : item.getFailReasons()))
-                .distinct().collect(Collectors.toList());
-        if (!errors.isEmpty()) {
-            throw new BizException("清空目标池失败（" + errors.size() + " 项）："
-                    + String.join("；", errors.subList(0, Math.min(errors.size(), 10))));
+        boolean skipValidation = Boolean.TRUE.equals(req.getSkipValidation());
+        List<SecurityPoolExcelImportCheckItemDto> items;
+        if (skipValidation) {
+            // 2. 勾选跳过校验时，直接加载所选池在池成员构造出库项，不执行任何规则或报告校验
+            items = buildDirectClearOutboundItems(poolIds, poolMap);
+        } else {
+            // 2. 未勾选跳过校验时，按单笔出库口径执行全部规则和报告/其他材料校验
+            items = checkClearTargetOutbound(poolIds, poolMap);
+            // 独立清空沿用单笔出库的报告和其他材料要求，批量核对已有报告豁免
+            checkClearReportRequirements(items);
+            List<String> errors = items.stream().filter(item -> !item.isCanAdjust())
+                    .map(item -> item.getTargetPoolName() + " / " + item.getSecurityCode() + "："
+                            + String.join("、", item.getFailReasons() == null
+                                    ? Collections.singletonList("校验不通过") : item.getFailReasons()))
+                    .distinct().collect(Collectors.toList());
+            if (!errors.isEmpty()) {
+                throw new BizException("清空目标池失败（" + errors.size() + " 项）："
+                        + String.join("；", errors.subList(0, Math.min(errors.size(), 10))));
+            }
         }
 
         // 3. 同一实际对象和池只执行一次，优先保留直接清空主项
@@ -1937,11 +1944,59 @@ public class SecurityPoolExcelImportService {
     }
 
     /**
-     * 按单笔出库口径核对报告必填以及六个月历史报告豁免
+     * 跳过校验直接根据目标池当前生效成员构造清空调出项
      *
      * 执行顺序：
-     * 1. 按ID 列表列表查询投资池
-     * 2. 按单笔出库口径核对报告必填以及六个月历史报告豁免
+     * 1. 批量读取所选目标池当前生效的在池主体和证券成员
+     * 2. 按所选池顺序直接组装可调整的清空调出项，不执行任何规则、联动互斥或报告校验
+     *
+     * @param clearPoolIds 待清空目标池 ID 列表
+     * @param poolMap 已加载的目标池配置映射
+     * @return 可直接提交的清空调出明细列表
+     */
+    private List<SecurityPoolExcelImportCheckItemDto> buildDirectClearOutboundItems(
+            List<Long> clearPoolIds, Map<Long, InvestmentPoolBo> poolMap) {
+        List<SecurityPoolExcelImportCheckItemDto> clearItems = new ArrayList<>();
+        // 1. 批量读取待清空池的当前成员并按池归集
+        Map<Long, List<PoolMemberDto>> membersByPool = securityPoolExcelImportMapper.queryPoolMemberList(clearPoolIds)
+                .stream().collect(Collectors.groupingBy(PoolMemberDto::getTargetPoolId));
+        // 2. 按所选池顺序直接构造清空调出项，默认标记可调整
+        for (Long poolId : clearPoolIds) {
+            InvestmentPoolBo pool = poolMap.get(poolId);
+            for (PoolMemberDto member : membersByPool.getOrDefault(poolId, Collections.emptyList())) {
+                // 判断字符串是否为 null 或空白
+                if (isBlank(member.getSecurityCode())) {
+                    throw new BizException("投资池[" + pool.getPoolName() + "]存在缺少代码的在池成员");
+                }
+                String code = member.getSecurityCode().trim();
+                SecurityPoolExcelImportCheckItemDto item = new SecurityPoolExcelImportCheckItemDto();
+                item.setSecurityCode(code);
+                item.setSourceSecurityCode(code);
+                item.setSecurityShortName(member.getSecurityShortName());
+                item.setSecurityType(member.getSecurityType());
+                item.setTargetPoolId(pool.getId());
+                item.setTargetPoolName(pool.getPoolName());
+                item.setPoolType(pool.getPoolType());
+                item.setAdjustMode(AdjustMode.OUT.getCode());
+                item.setItemTag(ItemType.CLEAR.getCode());
+                item.setAdjustType(AdjustType.CLEAR_POOL.getCode());
+                item.setAdjustGroupKey("clear_" + pool.getId() + "_" + code);
+                item.setCanAdjust(true);
+                item.setAdjustNote("跳过校验直接清空目标池");
+                item.setFailReasons(Collections.emptyList());
+                clearItems.add(item);
+            }
+        }
+        return clearItems;
+    }
+
+    /**
+     * 按单笔出库口径核对调出研究报告必填（含六个月豁免）与调出其他材料必填（无豁免）
+     *
+     * 执行顺序：
+     * 1. 一次查询涉及的调出目标池，分别筛出要求调出研究报告和要求调出其他材料的池集合
+     * 2. 校验调出研究报告要求，同主体六个月内已有带报告入池记录时豁免
+     * 3. 校验调出其他材料要求，不走六个月豁免，配置非 none 时拦截提示单笔处理
      *
      * @param items 已勾选的校验项
      */

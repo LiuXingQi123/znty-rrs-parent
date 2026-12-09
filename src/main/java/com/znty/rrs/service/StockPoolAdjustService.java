@@ -1806,8 +1806,9 @@ public class StockPoolAdjustService {
      *
      * 执行顺序：
      * 1. 待清空成员为空时直接返回空列表，否则按顺序锁定股票主档并预加载在池、在途及池配置
-     * 2. 加载独立清空专用免审批流程，逐只展开并复核全部清空及配套出库项
-     * 3. 批量写入调库日志与自动步骤，并直接落库更新股票当前池状态
+     * 2. 加载独立清空专用免审批流程
+     * 3. 勾选跳过校验时直接组装所选池出库项，否则逐只展开并严格校验主项、配套项及报告和其他材料要求
+     * 4. 批量写入调库日志与自动步骤，并直接落库更新股票当前池状态
      *
      * @param clear 操作人及清空参数
      * @param members 按股票代码归集的当前在池成员
@@ -1835,14 +1836,24 @@ public class StockPoolAdjustService {
         if (snapshot == null) {
             throw new BizException("股票清空直通流程配置无效");
         }
-        // 3. 对所有清空主项以及展开的联动、互斥项执行严格校验
+        // 3. 勾选跳过校验时直接组装所选池出库项，否则对主项及联动/互斥项执行严格校验
+        boolean skipValidation = Boolean.TRUE.equals(clear.getSkipValidation());
         List<PreparedSubmit> prepared = new ArrayList<>();
         for (Map.Entry<String, Set<Long>> entry : members.entrySet()) {
-            // 清空必须使用仍可正常调库的主档
-            StockInfoDto stock = requireLoadedStock(entry.getKey(), lockedStocks, true);
+            // 未跳过校验时必须使用仍可正常调库的主档，跳过校验时允许直接清空退市股票
+            StockInfoDto stock = requireLoadedStock(entry.getKey(), lockedStocks, !skipValidation);
             Set<Long> current = excel.currentPools(stock.getStockCode());
-            Map<Long, AssetExcelClearService.Target> targets = AssetExcelClearService.expandTargets(
-                    entry.getValue(), current, excel.relations);
+            Map<Long, AssetExcelClearService.Target> targets;
+            if (skipValidation) {
+                // 跳过校验时仅针对所选目标池直接构造出库项，不展开联动与互斥
+                targets = new LinkedHashMap<>();
+                for (Long poolId : entry.getValue()) {
+                    targets.put(poolId, new AssetExcelClearService.Target(poolId, AdjustMode.OUT.getCode(), ITEM_MANUAL));
+                }
+            } else {
+                // 未跳过校验时按池关系展开调出联动目标池
+                targets = AssetExcelClearService.expandTargets(entry.getValue(), current, excel.relations);
+            }
             Set<Long> sources = new HashSet<>(current);
             targets.forEach((id, target) -> {
                 if (AdjustMode.IN.getCode().equals(target.mode)) {
@@ -1861,7 +1872,7 @@ public class StockPoolAdjustService {
             for (Map.Entry<Long, AssetExcelClearService.Target> planned : targets.entrySet()) {
                 Long poolId = planned.getKey();
                 AssetExcelClearService.Target target = planned.getValue();
-                if (AdjustMode.IN.getCode().equals(target.mode) && clear.getPoolIds().contains(poolId)) {
+                if (!skipValidation && AdjustMode.IN.getCode().equals(target.mode) && clear.getPoolIds().contains(poolId)) {
                     throw new BizException("出库互斥会向本次准备清空的投资池调入，目标池 ID：" + poolId);
                 }
                 // 从已读取的池配置核对真实目标池及权限
@@ -1869,12 +1880,14 @@ public class StockPoolAdjustService {
                 if (!allowedPools.contains(poolId)) {
                     throw new BizException("没有投资池清空或配套调整权限：" + pool.getPoolName());
                 }
-                // 独立清空使用严格规则，目标池的一般流程不参与本入口
-                List<String> failures = validatePoolAdjust(stock, pool, target.mode, current, excel.pools, excel.relations,
-                        null, false, sources, excel, Collections.emptySet(), targets.keySet());
-                if (!failures.isEmpty()) {
-                    throw new BizException("清空目标池失败，" + pool.getPoolName() + " / " + entry.getKey()
-                            + "：" + String.join("；", failures));
+                if (!skipValidation) {
+                    // 独立清空使用严格规则，目标池的一般流程不参与本入口
+                    List<String> failures = validatePoolAdjust(stock, pool, target.mode, current, excel.pools, excel.relations,
+                            null, false, sources, excel, Collections.emptySet(), targets.keySet());
+                    if (!failures.isEmpty()) {
+                        throw new BizException("清空目标池失败，" + pool.getPoolName() + " / " + entry.getKey()
+                                + "：" + String.join("；", failures));
+                    }
                 }
                 String group = "clear:" + target.sourcePoolId;
                 StockPoolAdjustSubmitReq.AdjustItem item = new StockPoolAdjustSubmitReq.AdjustItem();
@@ -1885,8 +1898,12 @@ public class StockPoolAdjustService {
                 item.setFlowId(flow.getId());
                 item.setFlowKey(flow.getFlowKey());
                 item.setFlowType(FlowType.BATCH_OUTBOUND.getCode());
-                // 清空不收报告附件，主项有报告要求时整批拦截
-                validateReportRestriction(item, pool, stock.getStockCode());
+                if (skipValidation) {
+                    item.setAdjustmentNote("跳过校验直接清空目标池");
+                } else {
+                    // 清空不收报告附件，主项有报告或其他材料要求时整批拦截
+                    validateReportRestriction(item, pool, stock.getStockCode());
+                }
                 items.add(item);
                 if (ITEM_MANUAL.equals(target.tag)) {
                     mains.put(group, item);
