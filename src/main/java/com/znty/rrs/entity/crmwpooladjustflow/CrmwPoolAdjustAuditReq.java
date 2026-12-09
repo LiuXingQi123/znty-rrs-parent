@@ -2,6 +2,7 @@ package com.znty.rrs.entity.crmwpooladjustflow;
 
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -37,6 +38,18 @@ public class CrmwPoolAdjustAuditReq {
 
     /** 证券分析，仅驳回待修改重新提交时使用；null 表示不修改 */
     private String analysis;
+
+    /** 价值投资分析，仅驳回待修改重新提交时使用；null 表示不修改 */
+    private String valueAnalysis;
+
+    /** 转股溢价率(%)，仅驳回待修改重新提交时使用 */
+    private BigDecimal convertPremiumRate;
+
+    /** 募集资金用途，仅驳回待修改重新提交时使用；null 表示不修改 */
+    private String fundUse;
+
+    /** 观察事项，仅驳回待修改重新提交时使用；null 表示不修改 */
+    private String promptReason;
 
     /** 当前处理人 ID */
     private String handlerId;

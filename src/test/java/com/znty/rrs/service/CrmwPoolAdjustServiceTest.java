@@ -330,6 +330,50 @@ public class CrmwPoolAdjustServiceTest {
                 .hasMessageContaining("入池状态写入异常");
     }
 
+    /** CRMW 单笔手工调库审批通过时应回写分析文本与转股溢价率五字段到主档，批量与 Excel 不回写 */
+    @Test
+    public void applyPoolStatusChangesShouldSyncFourAnalysisFieldsForManualAdjustOnly() {
+        CrmwPoolAdjustMapper mapper = mock(CrmwPoolAdjustMapper.class);
+        CrmwPoolAdjustService service = AbsIdentityTestSupport.withIdentity(new CrmwPoolAdjustService());
+        ReflectionTestUtils.setField(service, "crmwPoolAdjustMapper", mapper);
+
+        IpAdjustLogBo manualLog = new IpAdjustLogBo();
+        manualLog.setId(11L);
+        manualLog.setSecurityCode("CB001.SH");
+        manualLog.setCrmwScode("CRMW001.IB");
+        manualLog.setAdjustType("手工调整");
+        manualLog.setAdjustMode("调入");
+        manualLog.setTargetPoolName("CRMW池");
+
+        SecurityInfoDetailDto snapshot = new SecurityInfoDetailDto();
+        snapshot.setWindCode("CB001.SH");
+        snapshot.setValueAnalysis("价值分析");
+        snapshot.setConvertPremiumRate(new BigDecimal("12.3500"));
+        snapshot.setFundUse("募投项目");
+        snapshot.setPromptReason("关注回售条款");
+        snapshot.setAnalysis("综合证券分析");
+        when(mapper.querySecuritySnapshotDetailByAdjustLogId(11L, "CB001.SH")).thenReturn(snapshot);
+        when(mapper.addPoolStatus(manualLog)).thenReturn(1);
+
+        service.applyPoolStatusChanges(Collections.singletonList(manualLog));
+        verify(mapper).editSecurityInfoAnalysisFromSnapshot(snapshot);
+
+        // 批量调整不应覆盖主档五字段
+        CrmwPoolAdjustMapper batchMapper = mock(CrmwPoolAdjustMapper.class);
+        CrmwPoolAdjustService batchService = AbsIdentityTestSupport.withIdentity(new CrmwPoolAdjustService());
+        ReflectionTestUtils.setField(batchService, "crmwPoolAdjustMapper", batchMapper);
+        IpAdjustLogBo batchLog = new IpAdjustLogBo();
+        batchLog.setId(12L);
+        batchLog.setSecurityCode("CB001.SH");
+        batchLog.setCrmwScode("CRMW001.IB");
+        batchLog.setAdjustType("手动批量调整");
+        batchLog.setAdjustMode("调入");
+        when(batchMapper.addPoolStatus(batchLog)).thenReturn(1);
+
+        batchService.applyPoolStatusChanges(Collections.singletonList(batchLog));
+        verify(batchMapper, never()).editSecurityInfoAnalysisFromSnapshot(any());
+    }
+
     /** CRMW组合校验（调出）：组合在目标池时应通过。 */
     @Test
     public void checkCrmwOutboundCombinationShouldPassWhenComboInPool() {

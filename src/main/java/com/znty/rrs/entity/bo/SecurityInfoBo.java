@@ -279,4 +279,13 @@ public class SecurityInfoBo {
 
     /** 交易市场代码，与 Wind EXCHMARKET 一致 */
     private String market;
+
+    /** 价值投资分析 */
+    private String valueAnalysis;
+
+    /** 转股价(元) */
+    private BigDecimal convertPrice;
+
+    /** 转股溢价率(%) */
+    private BigDecimal convertPremiumRate;
 }

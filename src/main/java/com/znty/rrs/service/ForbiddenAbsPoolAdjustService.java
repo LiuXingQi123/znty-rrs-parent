@@ -1827,6 +1827,8 @@ public class ForbiddenAbsPoolAdjustService {
         current.setFundUse(changedField.getFundUse());
         current.setPromptReason(changedField.getPromptReason());
         current.setAnalysis(changedField.getAnalysis());
+        current.setValueAnalysis(changedField.getValueAnalysis());
+        current.setConvertPremiumRate(changedField.getConvertPremiumRate());
         // 担保人内评改由 AIS 按所选代码查询，不回写主档；其余不可编辑字段同样保留数据库原值
     }
 

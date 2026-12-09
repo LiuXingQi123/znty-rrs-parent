@@ -321,27 +321,40 @@ public class SecurityPoolAdjustFlowService {
     }
 
     /**
-     * 驳回待修改重新提交时，保存当前步骤所属批次的证券分析
+     * 驳回待修改重新提交时，保存当前步骤所属批次的证券分析及可编辑扩展字段
      *
      * 执行顺序：
-     * 1. 请求未传证券分析时直接跳过，否则通过流程语义校验当前操作属于修改后的重新提交
-     * 2. 校验证券分析不超过 5000 字，且本批次调库记录存在、处于驳回待修改状态，并核对处理人为原发起人或管理员
-     * 3. 更新本批次证券快照中的证券分析字段
+     * 1. 请求未传证券分析及扩展字段时直接跳过，否则通过流程语义校验当前操作属于修改后的重新提交
+     * 2. 校验证券分析、价值投资分析、募集资金用途、观察事项长度上限及批次状态和原发起人权限
+     * 3. 更新本批次证券快照中的证券分析与可编辑扩展字段
      *
-     * @param req 审批请求，未传证券分析时保持原值
+     * @param req 审批请求，未传的字段保持原值
      * @param step 已校验权限的待处理步骤
      */
     private void applyAnalysisChangesForModifySubmit(SecurityPoolAdjustAuditReq req, IpAdjustStepBo step) {
-        if (req.getAnalysis() == null) {
+        boolean hasExtraFields = req.getValueAnalysis() != null
+                || req.getConvertPremiumRate() != null
+                || req.getFundUse() != null
+                || req.getPromptReason() != null;
+        if (req.getAnalysis() == null && !hasExtraFields) {
             return;
         }
         // 1. 通过流程语义校验当前操作属于修改后的重新提交
         if (!ProcessAction.APPROVE.getCode().equals(req.getProcessAction()) || !isModifyStep(step)) {
             throw new BizException("仅驳回待修改提交时允许修改证券分析");
         }
-        // 2. 校验证券分析长度及批次记录状态和原发起人权限
-        if (req.getAnalysis().length() > 5000) {
+        // 2. 校验各字段长度及批次记录状态和原发起人权限
+        if (req.getAnalysis() != null && req.getAnalysis().length() > 5000) {
             throw new BizException("证券分析不能超过5000字");
+        }
+        if (req.getValueAnalysis() != null && req.getValueAnalysis().length() > 1000) {
+            throw new BizException("价值投资分析不能超过1000字");
+        }
+        if (req.getFundUse() != null && req.getFundUse().length() > 1000) {
+            throw new BizException("募集资金用途不能超过1000字");
+        }
+        if (req.getPromptReason() != null && req.getPromptReason().length() > 500) {
+            throw new BizException("观察事项不能超过500字");
         }
         List<IpAdjustLogBo> logs = securityPoolAdjustMapper.queryAdjustLogListForAudit(
                 step.getAdjustLogId(), step.getAdjustBatchNo());
@@ -358,9 +371,17 @@ public class SecurityPoolAdjustFlowService {
                 throw new BizException("仅发起人可修改证券分析，调库记录 ID：" + log.getId());
             }
         }
-        // 3. 更新本批次证券快照中的证券分析字段
-        securityPoolAdjustMapper.editAdjustSnapshotAnalysis(
-                step.getAdjustLogId(), step.getAdjustBatchNo(), req.getAnalysis());
+        // 3. 更新本批次证券快照中的证券分析及可编辑扩展字段
+        if (req.getAnalysis() != null) {
+            securityPoolAdjustMapper.editAdjustSnapshotAnalysis(
+                    step.getAdjustLogId(), step.getAdjustBatchNo(), req.getAnalysis());
+        }
+        if (hasExtraFields) {
+            securityPoolAdjustMapper.editAdjustSnapshotExtraFields(
+                    step.getAdjustLogId(), step.getAdjustBatchNo(),
+                    req.getValueAnalysis(), req.getConvertPremiumRate(),
+                    req.getFundUse(), req.getPromptReason());
+        }
     }
 
     /**

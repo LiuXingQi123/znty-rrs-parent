@@ -121,6 +121,21 @@ public class AdjustSecuritySnapshotCrmwBo {
     /** 证券分析 */
     private String analysis;
 
+    /** 价值投资分析 */
+    private String valueAnalysis;
+
+    /** 转股价(元) */
+    private BigDecimal convertPrice;
+
+    /** 转股溢价率(%) */
+    private BigDecimal convertPremiumRate;
+
+    /** 下一个行权日（回售/赎回） */
+    private String dateNext;
+
+    /** 摘牌日（业务到期日，格式 yyyyMMdd） */
+    private String delistDate;
+
     /** 证券期限(年) */
     private BigDecimal termYear;
 

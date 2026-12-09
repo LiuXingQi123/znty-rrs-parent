@@ -712,6 +712,9 @@
            , info_pledge_ratio = #{securityInfo.infoPledgeRatio}
            , prompt_reason = #{securityInfo.promptReason}
            , analysis = #{securityInfo.analysis}
+           , value_analysis = #{securityInfo.valueAnalysis}
+           , convert_price = #{securityInfo.convertPrice}
+           , convert_premium_rate = #{securityInfo.convertPremiumRate}
            , date_repurchase_exists = #{securityInfo.dateRepurchaseExists}
            , guarant_flag = #{securityInfo.guarantFlag}
            , guarant_type = #{securityInfo.guarantType}

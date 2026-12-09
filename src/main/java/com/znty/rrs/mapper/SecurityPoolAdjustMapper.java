@@ -219,6 +219,14 @@ public interface SecurityPoolAdjustMapper {
     int editSecurityInfoForAdjust(SecurityPoolAdjustSubmitReq req);
 
     /**
+     * 审批通过后将单笔手工调库快照中的分析文本与转股溢价率回写证券主档
+     *
+     * @param snapshot 审批通过对应的证券信息快照（仅使用 windCode、valueAnalysis、convertPremiumRate、fundUse、promptReason、analysis）
+     * @return 受影响的行数
+     */
+    int editSecurityInfoAnalysisFromSnapshot(SecurityInfoBo snapshot);
+
+    /**
      * 根据证券代码和可选目标池查询调库记录列表
      *
      * @param securityCode 证券代码
@@ -635,6 +643,24 @@ public interface SecurityPoolAdjustMapper {
     int editAdjustSnapshotAnalysis(@Param("adjustLogId") Long adjustLogId,
                                    @Param("adjustBatchNo") String adjustBatchNo,
                                    @Param("analysis") String analysis);
+
+    /**
+     * 更新驳回待修改批次的证券快照扩展字段（价值投资分析、转股溢价率、募集资金用途、观察事项）
+     *
+     * @param adjustLogId 调库日志 ID
+     * @param adjustBatchNo 调库批次号
+     * @param valueAnalysis 价值投资分析，非 null 时更新（同时按传值更新转股溢价率）
+     * @param convertPremiumRate 转股溢价率(%)
+     * @param fundUse 募集资金用途，非 null 时更新
+     * @param promptReason 观察事项，非 null 时更新
+     * @return 受影响的行数
+     */
+    int editAdjustSnapshotExtraFields(@Param("adjustLogId") Long adjustLogId,
+                                      @Param("adjustBatchNo") String adjustBatchNo,
+                                      @Param("valueAnalysis") String valueAnalysis,
+                                      @Param("convertPremiumRate") BigDecimal convertPremiumRate,
+                                      @Param("fundUse") String fundUse,
+                                      @Param("promptReason") String promptReason);
 
     /**
      * 更新指定批次或调库记录的审核状态

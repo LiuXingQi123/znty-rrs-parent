@@ -2185,6 +2185,8 @@ public class ForbiddenPoolAdjustService {
         current.setFundUse(changedField.getFundUse());
         current.setPromptReason(changedField.getPromptReason());
         current.setAnalysis(changedField.getAnalysis());
+        current.setValueAnalysis(changedField.getValueAnalysis());
+        current.setConvertPremiumRate(changedField.getConvertPremiumRate());
         current.setDateRepurchaseExists(changedField.getDateRepurchaseExists());
         current.setGuarantFlag(changedField.getGuarantFlag());
         current.setGuarantType(changedField.getGuarantType());

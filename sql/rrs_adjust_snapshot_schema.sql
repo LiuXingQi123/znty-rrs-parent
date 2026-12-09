@@ -70,6 +70,11 @@ CREATE TABLE `ip_adjust_security_snapshot`
     `fund_use`                   LONGTEXT       DEFAULT NULL COMMENT '资金募集用途',
     `prompt_reason`              LONGTEXT       DEFAULT NULL COMMENT '观察事项',
     `analysis`                   LONGTEXT       DEFAULT NULL COMMENT '证券分析，最大输入长度 5000 字，允许 NULL 或空字符串',
+    `value_analysis`             VARCHAR(1000)  DEFAULT NULL COMMENT '价值投资分析',
+    `convert_price`              DECIMAL(10, 4) DEFAULT NULL COMMENT '转股价(元)',
+    `convert_premium_rate`       DECIMAL(10, 4) DEFAULT NULL COMMENT '转股溢价率(%)',
+    `date_next`                  VARCHAR(10)    DEFAULT NULL COMMENT '下一个行权日（回售/赎回）',
+    `delist_date`                VARCHAR(10)    DEFAULT NULL COMMENT '摘牌日（业务到期日，格式 yyyyMMdd）',
 
     -- ========== 预留：与 rrs_securityinfo 对应的仍用同名同类型 ==========
     `term_year`                  DECIMAL(10, 4) DEFAULT NULL COMMENT '证券期限(年)',
@@ -153,6 +158,11 @@ CREATE TABLE `ip_adjust_security_snapshot_crmw`
     `fund_use`                   LONGTEXT       DEFAULT NULL COMMENT '资金募集用途',
     `prompt_reason`              LONGTEXT       DEFAULT NULL COMMENT '观察事项',
     `analysis`                   LONGTEXT       DEFAULT NULL COMMENT '证券分析，最大输入长度 5000 字',
+    `value_analysis`             VARCHAR(1000)  DEFAULT NULL COMMENT '价值投资分析',
+    `convert_price`              DECIMAL(10, 4) DEFAULT NULL COMMENT '转股价(元)',
+    `convert_premium_rate`       DECIMAL(10, 4) DEFAULT NULL COMMENT '转股溢价率(%)',
+    `date_next`                  VARCHAR(10)    DEFAULT NULL COMMENT '下一个行权日（回售/赎回）',
+    `delist_date`                VARCHAR(10)    DEFAULT NULL COMMENT '摘牌日（业务到期日，格式 yyyyMMdd）',
 
     -- ========== 预留：与 rrs_securityinfo 对应的仍用同名同类型 ==========
     `term_year`                  DECIMAL(10, 4) DEFAULT NULL COMMENT '证券期限(年)',

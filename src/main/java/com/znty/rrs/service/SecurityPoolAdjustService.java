@@ -659,6 +659,8 @@ public class SecurityPoolAdjustService {
         master.setFundUse(snapshot.getFundUse());
         master.setPromptReason(snapshot.getPromptReason());
         master.setAnalysis(snapshot.getAnalysis());
+        master.setValueAnalysis(snapshot.getValueAnalysis());
+        master.setConvertPremiumRate(snapshot.getConvertPremiumRate());
     }
 
     /**
@@ -3074,7 +3076,9 @@ public class SecurityPoolAdjustService {
         current.setFundUse(changedField.getFundUse());
         current.setPromptReason(changedField.getPromptReason());
         current.setAnalysis(changedField.getAnalysis());
-        // dateRepurchaseExists、guarantFlag、guarantType、absFlag 当前页面不可编辑，保留数据库原值
+        current.setValueAnalysis(changedField.getValueAnalysis());
+        current.setConvertPremiumRate(changedField.getConvertPremiumRate());
+        // convertPrice、dateNext、dateRepurchaseExists、guarantFlag、guarantType、absFlag 当前页面不可编辑，保留数据库原值
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -4435,6 +4439,49 @@ public class SecurityPoolAdjustService {
     }
 
     /**
+     * 审批通过后将单笔手工调库快照中的分析文本与转股溢价率回写证券主档
+     *
+     * 仅当同批日志包含「手工调整」时才回写，批量调整、Excel 导入及自动任务不覆盖主档；
+     * 仅更新价值投资分析、转股溢价率、募集资金用途、观察事项、证券分析五个字段，不改其他主档列
+     *
+     * 执行顺序：
+     * 1. 检查同批日志是否包含单笔手工调整，不包含则直接跳过
+     * 2. 按证券代码去重，优先取手工调整日志读取本笔快照
+     * 3. 查到快照时将分析文本与转股溢价率五个字段回写 rrs_securityinfo
+     *
+     * @param logList 已通过最终复核的调库日志集合
+     */
+    private void syncManualSnapshotAnalysisToMaster(List<IpAdjustLogBo> logList) {
+        if (logList == null || logList.isEmpty()) {
+            return;
+        }
+        boolean hasManual = false;
+        Map<String, IpAdjustLogBo> logByCode = new LinkedHashMap<>();
+        for (IpAdjustLogBo log : logList) {
+            if (log == null || log.getId() == null || !StringUtils.hasText(log.getSecurityCode())) {
+                continue;
+            }
+            boolean isManual = AdjustType.MANUAL.getCode().equals(log.getAdjustType());
+            if (isManual) {
+                hasManual = true;
+                logByCode.put(log.getSecurityCode(), log);
+            } else {
+                logByCode.putIfAbsent(log.getSecurityCode(), log);
+            }
+        }
+        if (!hasManual) {
+            return;
+        }
+        for (IpAdjustLogBo log : logByCode.values()) {
+            SecurityInfoDetailDto snapshot = securityPoolAdjustMapper
+                    .querySecuritySnapshotDetailByAdjustLogId(log.getId(), log.getSecurityCode());
+            if (snapshot != null && StringUtils.hasText(snapshot.getWindCode())) {
+                securityPoolAdjustMapper.editSecurityInfoAnalysisFromSnapshot(snapshot);
+            }
+        }
+    }
+
+    /**
      * 将已完成最终复核的调库日志应用到当前池状态
      *
      * 执行顺序：
@@ -4463,6 +4510,8 @@ public class SecurityPoolAdjustService {
         if (!ordinaryOnly) {
             absIdentityService.approveIdentities(logList);
         }
+        // 将单笔手工调库快照中的分析文本与转股溢价率五个字段回写证券主档
+        syncManualSnapshotAnalysisToMaster(logList);
 
         // 2. 与最终复核使用同一来源口径，普通手工和批量调整不受影响
         Set<String> excelBatches = collectExcelAdjustBatches(logList);

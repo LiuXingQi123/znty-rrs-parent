@@ -141,6 +141,9 @@ CREATE TABLE `rrs_securityinfo`
 
     `sec_id`                     varchar(100)    DEFAULT NULL COMMENT '证券 ID',
     `market`                     varchar(10)     DEFAULT NULL COMMENT '交易市场代码',
+    `value_analysis`             varchar(1000)   DEFAULT NULL COMMENT '价值投资分析',
+    `convert_price`              decimal(10, 4)  DEFAULT NULL COMMENT '转股价(元)',
+    `convert_premium_rate`       decimal(10, 4)  DEFAULT NULL COMMENT '转股溢价率(%)',
 
     PRIMARY KEY (`wind_code`)
 ) ENGINE = InnoDB

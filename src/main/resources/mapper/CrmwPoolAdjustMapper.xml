@@ -524,11 +524,26 @@
            , inner_guarantor_rating = #{securityInfo.innerGuarantorRating}
            , prompt_reason = #{securityInfo.promptReason}
            , analysis = #{securityInfo.analysis}
+           , value_analysis = #{securityInfo.valueAnalysis}
+           , convert_price = #{securityInfo.convertPrice}
+           , convert_premium_rate = #{securityInfo.convertPremiumRate}
            , date_repurchase_exists = #{securityInfo.dateRepurchaseExists}
            , guarant_flag = #{securityInfo.guarantFlag}
            , guarant_type = #{securityInfo.guarantType}
            , abs_flag = #{securityInfo.absFlag}
         WHERE wind_code = #{securityCode}
+    </update>
+
+    <!-- 审批通过后将单笔手工调库快照中的分析文本与转股溢价率回写证券主档 -->
+    <update id="editSecurityInfoAnalysisFromSnapshot">
+        UPDATE rrs_securityinfo
+        SET value_analysis = #{valueAnalysis}
+            , convert_premium_rate = #{convertPremiumRate}
+            , fund_use = #{fundUse}
+            , prompt_reason = #{promptReason}
+            , analysis = #{analysis}
+            , ts = NOW()
+        WHERE wind_code = #{windCode}
     </update>
 
     <!-- 新增流程步骤记录 -->
@@ -804,6 +819,40 @@
         </where>
     </update>
 
+    <!-- 更新驳回待修改批次的 CRMW 证券快照扩展字段 -->
+    <update id="editAdjustSnapshotExtraFields">
+        UPDATE ip_adjust_security_snapshot_crmw snap
+        INNER JOIN ip_adjust_log log ON log.id = snap.adjust_log_id
+        SET snap.updt_time = NOW()
+            <if test="valueAnalysis != null">
+                , snap.value_analysis = #{valueAnalysis}
+                , snap.convert_premium_rate = #{convertPremiumRate}
+            </if>
+            <if test="valueAnalysis == null and convertPremiumRate != null">
+                , snap.convert_premium_rate = #{convertPremiumRate}
+            </if>
+            <if test="fundUse != null">
+                , snap.fund_use = #{fundUse}
+            </if>
+            <if test="promptReason != null">
+                , snap.prompt_reason = #{promptReason}
+            </if>
+        <where>
+            log.is_deleted = 0
+            AND log.audit_status = '11'
+            AND log.pool_type = 'crmw'
+            AND log.crmw_scode IS NOT NULL
+            <choose>
+                <when test="adjustBatchNo != null and adjustBatchNo != ''">
+                    AND log.adjust_batch_no = #{adjustBatchNo}
+                </when>
+                <otherwise>
+                    AND log.id = #{adjustLogId}
+                </otherwise>
+            </choose>
+        </where>
+    </update>
+
     <!-- 更新指定批次或调库记录的审核状态 -->
     <update id="editAdjustLogAuditStatus">
         UPDATE ip_adjust_log
@@ -890,22 +939,24 @@
             , issue_amountplan, coupon_rate, date_inright_exists, carry_date, maturity_date, info_pledge_ratio
             , rating_bond_agency, rating_bond, rating_bondissuer, rating_outlook, guarantor, guarantor_id
             , agency_name, inner_issuer_rating, security_type, sec_typename, date_call_exists, inner_guarantor_rating
-            , date_exists, date_exists_str, fund_use, prompt_reason, analysis, term_year
-            , term_day, maturityembedded_desc, comp_type, issue_amountact, date_repurchase_exists, abs_flag
-            , guarant_flag, guarant_type, rating_bondissuer_agency, agency_nameid, bond_biz_type, abs_originator_name
-            , abs_share_ratio, expected_maturity_date, legal_maturity_date, abs_report_org, abs_custodian, company_selector
-            , extra_ind_1, extra_ind_2, extra_ind_3, is_deleted, crte_time, updt_time
+            , date_exists, date_exists_str, fund_use, prompt_reason, analysis, value_analysis
+            , convert_price, convert_premium_rate, date_next, delist_date, term_year, term_day
+            , maturityembedded_desc, comp_type, issue_amountact, date_repurchase_exists, abs_flag, guarant_flag
+            , guarant_type, rating_bondissuer_agency, agency_nameid, bond_biz_type, abs_originator_name, abs_share_ratio
+            , expected_maturity_date, legal_maturity_date, abs_report_org, abs_custodian, company_selector, extra_ind_1
+            , extra_ind_2, extra_ind_3, is_deleted, crte_time, updt_time
         ) VALUES (
             #{adjustLogId}, #{submitterId}, #{submitTime}, #{crmwName}, #{crmwScode}, #{crmwMktcode}
             , #{crmwStype}, #{windCode}, #{fullName}, #{shortName}, #{issuer}, #{issuerCode}
             , #{issueAmountplan}, #{couponRate}, #{dateInrightExists}, #{carryDate}, #{maturityDate}, #{infoPledgeRatio}
             , #{ratingBondAgency}, #{ratingBond}, #{ratingBondissuer}, #{ratingOutlook}, #{guarantor}, #{guarantorId}
             , #{agencyName}, #{innerIssuerRating}, #{securityType}, #{secTypename}, #{dateCallExists}, #{innerGuarantorRating}
-            , #{dateExists}, #{dateExistsStr}, #{fundUse}, #{promptReason}, #{analysis}, #{termYear}
-            , #{termDay}, #{maturityembeddedDesc}, #{compType}, #{issueAmountact}, #{dateRepurchaseExists}, #{absFlag}
-            , #{guarantFlag}, #{guarantType}, #{ratingBondissuerAgency}, #{agencyNameid}, #{bondBizType}, #{absOriginatorName}
-            , #{absShareRatio}, #{expectedMaturityDate}, #{legalMaturityDate}, #{absReportOrg}, #{absCustodian}, #{companySelector}
-            , #{extraInd1}, #{extraInd2}, #{extraInd3}, #{isDeleted}, #{crteTime}, #{updtTime}
+            , #{dateExists}, #{dateExistsStr}, #{fundUse}, #{promptReason}, #{analysis}, #{valueAnalysis}
+            , #{convertPrice}, #{convertPremiumRate}, #{dateNext}, #{delistDate}, #{termYear}, #{termDay}
+            , #{maturityembeddedDesc}, #{compType}, #{issueAmountact}, #{dateRepurchaseExists}, #{absFlag}, #{guarantFlag}
+            , #{guarantType}, #{ratingBondissuerAgency}, #{agencyNameid}, #{bondBizType}, #{absOriginatorName}, #{absShareRatio}
+            , #{expectedMaturityDate}, #{legalMaturityDate}, #{absReportOrg}, #{absCustodian}, #{companySelector}, #{extraInd1}
+            , #{extraInd2}, #{extraInd3}, #{isDeleted}, #{crteTime}, #{updtTime}
         )
     </insert>
 
@@ -940,6 +991,11 @@
                , snap.fund_use
                , snap.prompt_reason
                , snap.analysis
+               , snap.value_analysis
+               , snap.convert_price
+               , snap.convert_premium_rate
+               , snap.date_next
+               , snap.delist_date
                , snap.term_year
                , snap.term_day
                , snap.maturityembedded_desc
@@ -994,6 +1050,11 @@
                , snap.fund_use
                , snap.prompt_reason
                , snap.analysis
+               , snap.value_analysis
+               , snap.convert_price
+               , snap.convert_premium_rate
+               , snap.date_next
+               , snap.delist_date
                , snap.term_year
                , snap.term_day
                , snap.maturityembedded_desc
