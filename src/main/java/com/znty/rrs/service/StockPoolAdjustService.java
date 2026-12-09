@@ -393,10 +393,14 @@ public class StockPoolAdjustService {
                 throw new BizException(pool.getPoolName() + "：" + String.join("；", failures));
             }
             if (!excelImport) {
-                // 非 Excel 入口复核手工及批量主项的报告要求，已绑定来源须有效
-                String restriction = ("手工调整".equals(log.getAdjustType()) || "手动批量调整".equals(log.getAdjustType()))
+                // 非 Excel 入口复核手工及批量主项的报告与其他材料要求，已绑定来源须有效
+                boolean isManual = "手工调整".equals(log.getAdjustType()) || "手动批量调整".equals(log.getAdjustType());
+                String restriction = isManual
                         ? (AdjustMode.IN.getCode().equals(log.getAdjustMode()) ? pool.getInReportRestriction() : pool.getOutReportRestriction()) : "none";
                 sysAttachmentService.validateStockBoundReports(log.getId(), stock.getStockCode(), restriction);
+                String materialRestriction = isManual
+                        ? (AdjustMode.IN.getCode().equals(log.getAdjustMode()) ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction()) : "none";
+                sysAttachmentService.validateStockBoundMaterials(log.getId(), materialRestriction);
             }
         }
     }
@@ -739,12 +743,86 @@ public class StockPoolAdjustService {
                     disableFlowOptions(item);
                 }
             }
+            // 前端传入附件状态时，在预校验阶段对手工主项校验研报限制和其他材料限制
+            applyAttachmentRestrictionCheckFailures(req, stock.getStockCode(), poolMap, resultMap.values());
             // 同组内手工项与配套联动/互斥项双向传播阻断状态，保持校验页与提交复核一致
             propagateGroupFailures(resultMap.values());
         }
         StockAdjustCheckDto dto = new StockAdjustCheckDto();
         dto.setItems(new ArrayList<>(resultMap.values()));
         return dto;
+    }
+
+    /**
+     * 在股票调库预校验阶段对手工主项补充研报限制和其他材料限制的失败原因
+     *
+     * 执行顺序：
+     * 1. 检查请求中是否携带附件状态，未携带时保持旧口径直接跳过
+     * 2. 对手工主项按目标池方向校验研报限制（含股票归属）与其他材料限制并写入 failReasons
+     *
+     * @param req 股票调库校验请求
+     * @param stockCode 股票代码
+     * @param poolMap 投资池配置映射
+     * @param items 预校验结果集合
+     */
+    private void applyAttachmentRestrictionCheckFailures(StockAdjustCheckReq req, String stockCode,
+                                                         Map<Long, InvestmentPoolBo> poolMap,
+                                                         Collection<StockAdjustCheckDto.CheckResultItem> items) {
+        if (sysAttachmentService == null || req.getItems() == null || items == null || items.isEmpty()) {
+            return;
+        }
+        // 1. 按目标池和方向索引请求中的附件状态，未携带附件状态时直接跳过
+        boolean hasAttachmentPayload = false;
+        Map<String, StockAdjustCheckReq.CheckItem> reqItemMap = new HashMap<>();
+        for (StockAdjustCheckReq.CheckItem ci : req.getItems()) {
+            if (ci == null || ci.getTargetPoolId() == null) {
+                continue;
+            }
+            reqItemMap.put(ci.getTargetPoolId() + "_" + ci.getAdjustMode(), ci);
+            if (ci.getHasReportFile() != null || ci.getHasMaterialFile() != null
+                    || ci.getReportSourceAttachmentIds() != null || ci.getMaterialSourceAttachmentIds() != null) {
+                hasAttachmentPayload = true;
+            }
+        }
+        if (!hasAttachmentPayload) {
+            return;
+        }
+        // 2. 对手工主项按目标池方向校验研报限制（含股票归属）与其他材料限制，写入失败原因
+        for (StockAdjustCheckDto.CheckResultItem ri : items) {
+            // 仅手工主项受研报与其他材料限制约束，联动和互斥配套项跳过
+            if (!ITEM_MANUAL.equals(ri.getItemTag())) {
+                continue;
+            }
+            InvestmentPoolBo pool = poolMap.get(ri.getTargetPoolId());
+            if (pool == null) {
+                continue;
+            }
+            // 按目标池和方向匹配前端传入的附件状态并读取对应限制配置
+            StockAdjustCheckReq.CheckItem ci = reqItemMap.get(ri.getTargetPoolId() + "_" + ri.getAdjustMode());
+            boolean inbound = AdjustMode.IN.getCode().equals(ri.getAdjustMode());
+            String reportRestriction = inbound ? pool.getInReportRestriction() : pool.getOutReportRestriction();
+            String materialRestriction = inbound ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction();
+            // 汇总研报（含股票归属）与其他材料必填及报告库来源校验的未通过原因
+            List<String> failures = sysAttachmentService.collectRestrictionCheckFailures(
+                    pool,
+                    reportRestriction,
+                    false,
+                    ci != null ? ci.getHasReportFile() : Boolean.FALSE,
+                    ci != null ? ci.getReportSourceAttachmentIds() : null,
+                    stockCode,
+                    materialRestriction,
+                    ci != null ? ci.getHasMaterialFile() : Boolean.FALSE,
+                    ci != null ? ci.getMaterialSourceAttachmentIds() : null);
+            // 存在未通过原因时追加到调整说明，标记不可调整并禁用审批流程候选
+            if (!failures.isEmpty()) {
+                List<String> merged = ri.getFailReasons() == null ? new ArrayList<>() : new ArrayList<>(ri.getFailReasons());
+                merged.addAll(failures);
+                ri.setFailReasons(merged);
+                ri.setCanAdjust(false);
+                // 禁用未通过项下的全部审批流程候选
+                disableFlowOptions(ri);
+            }
+        }
     }
 
     /**
@@ -2142,30 +2220,50 @@ public class StockPoolAdjustService {
     }
 
     /**
-     * 校验投资池报告限制
+     * 校验投资池报告限制和其他材料限制
      *
      * 执行顺序：
-     * 1. 即使目标池不要求报告，已选择的研究报告也必须属于当前股票
+     * 1. 按调入或调出方向校验股票研究报告限制与报告股票归属
+     * 2. 按调入或调出方向校验其他材料限制与报告库来源
      *
-     * @param item 待提交调整项及其报告附件
-     * @param pool 目标投资池的报告限制配置
+     * @param item 待提交调整项及其报告和其他材料附件
+     * @param pool 目标投资池的限制配置
      * @param stockCode 当前股票代码，用于定位当前股票
      */
     private void validateReportRestriction(StockPoolAdjustSubmitReq.AdjustItem item, InvestmentPoolBo pool, String stockCode) {
+        // 1. 按调入或调出方向校验股票研究报告限制与报告股票归属
         String restriction = AdjustMode.IN.getCode().equals(item.getAdjustMode())
                 ? pool.getInReportRestriction() : pool.getOutReportRestriction();
-        if (restriction != null && !"none".equals(restriction) && !"any".equals(restriction) && !"internal".equals(restriction)) {
+        if (restriction != null && !restriction.isEmpty()
+                && !"none".equals(restriction) && !"any".equals(restriction) && !"internal".equals(restriction)) {
             throw new BizException("股票池报告限制配置无效：" + restriction);
         }
         // 即使目标池不要求报告，已选择的研究报告也必须属于当前股票
         sysAttachmentService.validateStockReportSources(item.getReportSourceAttachmentIds(), stockCode, "internal".equals(restriction));
-        if (!ITEM_MANUAL.equals(item.getItemTag()) || restriction == null || "none".equals(restriction)) {
-            return;
+        if (ITEM_MANUAL.equals(item.getItemTag()) && restriction != null && !restriction.isEmpty() && !"none".equals(restriction)) {
+            boolean hasManual = item.getReportFileIndexes() != null && !item.getReportFileIndexes().isEmpty();
+            boolean hasSource = item.getReportSourceAttachmentIds() != null && !item.getReportSourceAttachmentIds().isEmpty();
+            if ((!hasManual && !hasSource) || ("internal".equals(restriction) && !hasSource)) {
+                throw new BizException("投资池要求提交符合限制的股票研究报告：" + pool.getPoolName());
+            }
         }
-        boolean hasManual = item.getReportFileIndexes() != null && !item.getReportFileIndexes().isEmpty();
-        boolean hasSource = item.getReportSourceAttachmentIds() != null && !item.getReportSourceAttachmentIds().isEmpty();
-        if ((!hasManual && !hasSource) || ("internal".equals(restriction) && !hasSource)) {
-            throw new BizException("投资池要求提交符合限制的股票研究报告：" + pool.getPoolName());
+        // 2. 按调入或调出方向校验其他材料限制与报告库来源
+        String materialRestriction = AdjustMode.IN.getCode().equals(item.getAdjustMode())
+                ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction();
+        if (materialRestriction != null && !materialRestriction.isEmpty()
+                && !"none".equals(materialRestriction) && !"any".equals(materialRestriction) && !"internal".equals(materialRestriction)) {
+            throw new BizException("股票池其他材料限制配置无效：" + materialRestriction);
+        }
+        boolean hasMaterialSource = item.getMaterialSourceAttachmentIds() != null && !item.getMaterialSourceAttachmentIds().isEmpty();
+        if (hasMaterialSource) {
+            sysAttachmentService.validateCreditReportSources(item.getMaterialSourceAttachmentIds(),
+                    ITEM_MANUAL.equals(item.getItemTag()) && "internal".equals(materialRestriction));
+        }
+        if (ITEM_MANUAL.equals(item.getItemTag()) && materialRestriction != null && !materialRestriction.isEmpty() && !"none".equals(materialRestriction)) {
+            boolean hasMaterialManual = item.getMaterialFileIndexes() != null && !item.getMaterialFileIndexes().isEmpty();
+            if ((!hasMaterialManual && !hasMaterialSource) || ("internal".equals(materialRestriction) && !hasMaterialSource)) {
+                throw new BizException("投资池要求提交符合限制的股票其他材料：" + pool.getPoolName());
+            }
         }
     }
 

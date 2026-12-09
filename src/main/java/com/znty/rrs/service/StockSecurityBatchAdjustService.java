@@ -673,8 +673,12 @@ public class StockSecurityBatchAdjustService {
         item.setTargetPoolId(req.getPoolId());
         item.setTargetPoolName(req.getPoolName());
         item.setPoolType(req.getPoolType());
-        // 1. 解析批量调库中文方向
+        // 1. 解析批量调库中文方向并透传整批附件状态
         item.setAdjustMode(resolveAdjustMode(req));
+        item.setHasCreditReportFile(req.getHasCreditReportFile());
+        item.setCreditReportSourceAttachmentIds(req.getCreditReportSourceAttachmentIds());
+        item.setHasMaterialFile(req.getHasMaterialFile());
+        item.setMaterialSourceAttachmentIds(req.getMaterialSourceAttachmentIds());
 
         AdjustCheckReq checkReq = new AdjustCheckReq();
         checkReq.setSecurityCode(security.getSecurityCode());

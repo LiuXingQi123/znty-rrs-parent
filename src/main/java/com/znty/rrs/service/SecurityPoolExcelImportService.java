@@ -1955,10 +1955,17 @@ public class SecurityPoolExcelImportService {
         }
         List<Long> poolIds = outbound.stream().map(SecurityPoolExcelImportCheckItemDto::getTargetPoolId)
                 .distinct().collect(Collectors.toList());
-        Set<Long> reportPools = investmentPoolMapper.queryPoolByIdsList(poolIds).stream()
+        // 1. 一次查询涉及的调出目标池，分别筛出要求调出研究报告和要求调出其他材料的池集合
+        List<InvestmentPoolBo> loadedPools = investmentPoolMapper.queryPoolByIdsList(poolIds);
+        Set<Long> reportPools = loadedPools.stream()
                 // 判断字符串是否为 null 或空白
                 .filter(pool -> !isBlank(pool.getOutReportRestriction()) && !"none".equals(pool.getOutReportRestriction()))
                 .map(InvestmentPoolBo::getId).collect(Collectors.toSet());
+        Set<Long> materialPools = loadedPools.stream()
+                // 判断字符串是否为 null 或空白
+                .filter(pool -> !isBlank(pool.getOutMaterialRestriction()) && !"none".equals(pool.getOutMaterialRestriction()))
+                .map(InvestmentPoolBo::getId).collect(Collectors.toSet());
+        // 2. 校验调出研究报告要求（支持6个月带报告入池豁免）
         List<SecurityPoolExcelImportCheckItemDto> requiresReport = outbound.stream()
                 .filter(item -> reportPools.contains(item.getTargetPoolId())).collect(Collectors.toList());
         List<String> codes = requiresReport.stream().map(SecurityPoolExcelImportCheckItemDto::getSecurityCode)
@@ -1974,6 +1981,16 @@ public class SecurityPoolExcelImportService {
             if (!exemptCodes.contains(item.getSecurityCode().toUpperCase(Locale.ROOT))) {
                 item.setCanAdjust(false);
                 item.setFailReasons(Collections.singletonList("需提供调出研究报告，请通过单笔调库处理"));
+            }
+        }
+        // 3. 校验调出其他材料要求（不走6个月豁免，凡配置非 none 的调出池一律拦截提示单笔处理）
+        for (SecurityPoolExcelImportCheckItemDto item : outbound) {
+            if (materialPools.contains(item.getTargetPoolId())) {
+                List<String> reasons = item.isCanAdjust() || item.getFailReasons() == null
+                        ? new ArrayList<>() : new ArrayList<>(item.getFailReasons());
+                reasons.add("需提供调出其他材料，请通过单笔调库处理");
+                item.setCanAdjust(false);
+                item.setFailReasons(reasons);
             }
         }
     }

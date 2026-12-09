@@ -1515,17 +1515,55 @@ public class CrmwPoolAdjustService {
         boolean hasReport = (item.getCreditReportFileIndexes() != null && !item.getCreditReportFileIndexes().isEmpty())
                 || (item.getCreditReportSourceAttachmentIds() != null && !item.getCreditReportSourceAttachmentIds().isEmpty());
         if (!hasReport) {
-            throw new BizException("目标池[" + pool.getPoolName() + "]要求研究报告，请上传或选择报告");
+            throw new BizException("目标池[" + pool.getPoolName() + "]要求研究报告，请在研究报告处上传附件或选择报告");
         }
         // internal 要求从内部报告库选择，手工上传或外部报告不能替代
         if ("internal".equals(reportRestriction)
                 && (item.getCreditReportSourceAttachmentIds() == null || item.getCreditReportSourceAttachmentIds().isEmpty())) {
-            throw new BizException("目标池[" + pool.getPoolName() + "]要求内部研究报告，请从内部报告库选择");
+            throw new BizException("目标池[" + pool.getPoolName() + "]要求内部研究报告，请在研究报告处从内部报告库选择");
         }
         // 3. 校验报告库附件真实存在、未删除且来源分类匹配
         if (item.getCreditReportSourceAttachmentIds() != null && !item.getCreditReportSourceAttachmentIds().isEmpty()) {
             sysAttachmentService.validateCreditReportSources(item.getCreditReportSourceAttachmentIds(),
                     "internal".equals(reportRestriction));
+        }
+    }
+
+    /**
+     * 规则：其他材料必填（in_material_restriction / out_material_restriction）
+     *
+     * 按目标池配置校验其他材料附件，不走6个月入池报告豁免
+     *
+     * 执行顺序：
+     * 1. 不限制其他材料时仅校验主动引用的报告库附件有效性
+     * 2. any 要求上传附件或从报告库选择，internal 要求必须从内部报告库选择
+     * 3. 校验报告库附件真实存在、未删除且来源分类匹配
+     *
+     * @param item 当前调整项
+     * @param pool 投资池配置
+     * @param materialRestriction 目标池在当前调整方向的其他材料要求
+     */
+    private void checkMaterialRequired(CrmwPoolAdjustSubmitReq.AdjustItem item, InvestmentPoolBo pool, String materialRestriction) {
+        // 1. 不限制其他材料时仅校验主动引用的报告库附件有效性
+        boolean hasSource = item.getMaterialSourceAttachmentIds() != null && !item.getMaterialSourceAttachmentIds().isEmpty();
+        if (pool == null || materialRestriction == null || materialRestriction.isEmpty() || "none".equals(materialRestriction)) {
+            if (hasSource) {
+                sysAttachmentService.validateCreditReportSources(item.getMaterialSourceAttachmentIds(), false);
+            }
+            return;
+        }
+        // 2. 校验其他材料是否已提供，internal 必须从内部报告库选择
+        boolean hasMaterial = (item.getMaterialFileIndexes() != null && !item.getMaterialFileIndexes().isEmpty()) || hasSource;
+        if (!hasMaterial) {
+            throw new BizException("目标池[" + pool.getPoolName() + "]要求其他材料，请在其他材料处上传附件或选择报告");
+        }
+        if ("internal".equals(materialRestriction) && !hasSource) {
+            throw new BizException("目标池[" + pool.getPoolName() + "]要求其他材料必须为内部研究报告，请在其他材料处从内部报告库选择");
+        }
+        // 3. 校验报告库附件真实存在、未删除且来源分类匹配
+        if (hasSource) {
+            sysAttachmentService.validateCreditReportSources(item.getMaterialSourceAttachmentIds(),
+                    "internal".equals(materialRestriction));
         }
     }
 
@@ -1619,11 +1657,14 @@ public class CrmwPoolAdjustService {
             // 关联码项由同组手工项承担报告要求，与证券池调库一致
             if (EXCEL_IMPORT_ADJUST_TYPE.equals(req.getAdjustType())) {
                 sysAttachmentService.validateCreditReportSources(item.getCreditReportSourceAttachmentIds(), false);
+                sysAttachmentService.validateCreditReportSources(item.getMaterialSourceAttachmentIds(), false);
             } else if (!ItemType.RELATED.getCode().equals(item.getItemTag())) {
                 // 普通入口按目标池要求检查报告必填
                 checkReportRequired(item, reportPool, reportPool != null ? reportPool.getInReportRestriction() : null,
                         // 取得当前调整项的实际标的代码
                         resolveItemSecurityCode(req, item));
+                // 普通入口按目标池要求检查其他材料必填（不走6个月豁免）
+                checkMaterialRequired(item, reportPool, reportPool != null ? reportPool.getInMaterialRestriction() : null);
             }
             if (!EXCEL_IMPORT_ADJUST_TYPE.equals(req.getAdjustType())) {
                 // 普通入口阻断已在池的组合，Excel 允许重复调入后替换旧状态
@@ -1737,11 +1778,14 @@ public class CrmwPoolAdjustService {
             // 关联码项由同组手工项承担报告要求，与证券池调库一致
             if (EXCEL_IMPORT_ADJUST_TYPE.equals(req.getAdjustType())) {
                 sysAttachmentService.validateCreditReportSources(item.getCreditReportSourceAttachmentIds(), false);
+                sysAttachmentService.validateCreditReportSources(item.getMaterialSourceAttachmentIds(), false);
             } else if (!ItemType.RELATED.getCode().equals(item.getItemTag())) {
                 // 普通入口按目标池要求检查报告必填
                 checkReportRequired(item, reportPool, reportPool != null ? reportPool.getOutReportRestriction() : null,
                         // 取得当前调整项的实际标的代码
                         resolveItemSecurityCode(req, item));
+                // 普通入口按目标池要求检查其他材料必填（不走6个月豁免）
+                checkMaterialRequired(item, reportPool, reportPool != null ? reportPool.getOutMaterialRestriction() : null);
             }
             if (!EXCEL_IMPORT_ADJUST_TYPE.equals(req.getAdjustType())) {
                 // 普通入口要求组合在池，Excel 调出已不在池的组合按完成处理
@@ -2192,6 +2236,12 @@ public class CrmwPoolAdjustService {
         // 身份冲突作为不可调整原因展示，Excel 提示放行不能覆盖此结果
         applyAbsIdentityCheckFailures(shared.getSecurityInfo(), resultItems);
 
+        // 非 Excel 入口且前端传入附件状态时，在预校验阶段一并校验研报限制和其他材料限制
+        if (!excelWarningsOnly) {
+            // 补充研报限制和其他材料限制的预校验失败原因
+            applyAttachmentRestrictionCheckFailures(req, shared, resultItems);
+        }
+
         // 5. 匹配单笔候选，按入口追加已配置的批量流程
         List<AdjustCheckDto.FlowOption> flowOptions = resolveAdjustFlowOptions(req, shared, resultItems);
 
@@ -2208,6 +2258,81 @@ public class CrmwPoolAdjustService {
             }
         }
         return dto;
+    }
+
+    /**
+     * 在 CRMW 调库预校验阶段补充研报限制和其他材料限制的失败原因
+     *
+     * 执行顺序：
+     * 1. 检查请求中是否携带附件状态，未携带时保持旧口径直接跳过
+     * 2. 对非关联码项按目标池方向校验研报限制（含6个月豁免）与其他材料限制（无豁免）
+     *
+     * @param req 调库校验请求
+     * @param shared 本次校验共享数据
+     * @param resultItems 预校验结果列表
+     */
+    private void applyAttachmentRestrictionCheckFailures(AdjustCheckReq req, AdjustSharedData shared,
+                                                         List<AdjustCheckDto.CheckResultItem> resultItems) {
+        if (sysAttachmentService == null || req.getItems() == null || resultItems == null || resultItems.isEmpty()) {
+            return;
+        }
+        // 1. 按目标池和方向索引请求中的附件状态，未携带附件状态时直接跳过
+        boolean hasAttachmentPayload = false;
+        Map<String, AdjustCheckReq.CheckItem> reqItemMap = new HashMap<>();
+        for (AdjustCheckReq.CheckItem ci : req.getItems()) {
+            if (ci == null || ci.getTargetPoolId() == null) {
+                continue;
+            }
+            reqItemMap.put(ci.getTargetPoolId() + "_" + ci.getAdjustMode(), ci);
+            if (ci.getHasCreditReportFile() != null || ci.getHasMaterialFile() != null
+                    || ci.getCreditReportSourceAttachmentIds() != null || ci.getMaterialSourceAttachmentIds() != null) {
+                hasAttachmentPayload = true;
+            }
+        }
+        if (!hasAttachmentPayload) {
+            return;
+        }
+        // 2. 对非关联码项按目标池方向校验研报限制（含6个月豁免）与其他材料限制（无豁免），写入失败原因
+        for (AdjustCheckDto.CheckResultItem ri : resultItems) {
+            // 关联码项由同组手工项承担报告与其他材料要求，不重复校验
+            if (ItemType.RELATED.getCode().equals(ri.getItemTag())) {
+                continue;
+            }
+            InvestmentPoolBo pool = shared.getPoolMap().get(ri.getTargetPoolId());
+            if (pool == null) {
+                continue;
+            }
+            // 按目标池和方向匹配前端传入的附件状态，联动/互斥项未单独传附件时按未提供处理
+            AdjustCheckReq.CheckItem ci = reqItemMap.get(ri.getTargetPoolId() + "_" + ri.getAdjustMode());
+            boolean inbound = AdjustMode.IN.getCode().equals(ri.getAdjustMode());
+            String reportRestriction = inbound ? pool.getInReportRestriction() : pool.getOutReportRestriction();
+            String materialRestriction = inbound ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction();
+            // 仅研报限制支持同主体6个月内带报告入池豁免，其他材料限制不参与豁免
+            String secCode = ri.getSecurityCode() != null && !ri.getSecurityCode().isEmpty()
+                    ? ri.getSecurityCode() : req.getSecurityCode();
+            boolean reportExempt = reportRestriction != null && !reportRestriction.isEmpty()
+                    && !"none".equals(reportRestriction)
+                    && secCode != null && !secCode.isEmpty()
+                    && crmwPoolAdjustMapper.queryHasRecentInboundWithReport(secCode);
+            // 汇总研报与其他材料必填及报告库来源校验的未通过原因
+            List<String> failures = sysAttachmentService.collectRestrictionCheckFailures(
+                    pool,
+                    reportRestriction,
+                    reportExempt,
+                    ci != null ? ci.getHasCreditReportFile() : Boolean.FALSE,
+                    ci != null ? ci.getCreditReportSourceAttachmentIds() : null,
+                    null,
+                    materialRestriction,
+                    ci != null ? ci.getHasMaterialFile() : Boolean.FALSE,
+                    ci != null ? ci.getMaterialSourceAttachmentIds() : null);
+            // 存在未通过原因时追加到调整说明，并将当前项标记为不可调整
+            if (!failures.isEmpty()) {
+                List<String> merged = ri.getFailReasons() == null ? new ArrayList<>() : new ArrayList<>(ri.getFailReasons());
+                merged.addAll(failures);
+                ri.setFailReasons(merged);
+                ri.setCanAdjust(false);
+            }
+        }
     }
 
     /**

@@ -273,6 +273,10 @@ public class FundPoolAdjustFlowService {
                     ? ("调入".equals(log.getAdjustMode()) ? pool.getInReportRestriction() : pool.getOutReportRestriction())
                     : "none";
             sysAttachmentService.validateFundBoundReports(log.getId(), restriction);
+            String materialRestriction = isManual
+                    ? ("调入".equals(log.getAdjustMode()) ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction())
+                    : "none";
+            sysAttachmentService.validateFundBoundMaterials(log.getId(), materialRestriction);
         }
     }
 

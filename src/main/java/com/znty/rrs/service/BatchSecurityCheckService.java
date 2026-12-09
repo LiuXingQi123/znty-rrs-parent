@@ -95,6 +95,10 @@ public class BatchSecurityCheckService {
     @Resource
     private CreditBondGradeRuleMapper creditBondGradeRuleMapper;
 
+    /** 附件来源及研报/其他材料限制校验 */
+    @Resource
+    private SysAttachmentService sysAttachmentService;
+
     /**
      * 批量页面沿用单券规则校验本批调库项
      *
@@ -134,6 +138,8 @@ public class BatchSecurityCheckService {
             }
             AdjustCheckReq request = requests.get(index);
             AdjustCheckDto result = securityPoolCheckRules.checkBatchItem(request, false, data);
+            // 前端传入附件状态时，在批量预校验阶段补充研报限制和其他材料限制失败原因
+            applyAttachmentRestrictionCheckFailures(request, data, result.getItems());
             // 将同码 ABS 的主体冲突和同券组的选择冲突写入各条校验明细
             if (conflictingAbsCodes.contains(request.getSecurityCode())) {
                 String failure = "同一 ABS[" + request.getSecurityCode()
@@ -147,6 +153,96 @@ public class BatchSecurityCheckService {
             results.add(result);
         }
         return results;
+    }
+
+    /**
+     * 在批量证券调库预校验阶段补充研报限制和其他材料限制的失败原因
+     *
+     * 仅在调用方传入附件状态时生效，保持未传附件状态的旧调用方兼容
+     *
+     * 执行顺序：
+     * 1. 按目标池和方向索引请求中的附件状态，未传入时直接跳过
+     * 2. 识别同组命中快速材料豁免的分组
+     * 3. 对非关联码项按方向校验研报限制（含6个月豁免）与其他材料限制（无豁免）
+     *
+     * @param req 单券调库校验请求
+     * @param data 本批共用校验数据
+     * @param resultItems 单券预校验结果列表
+     */
+    private void applyAttachmentRestrictionCheckFailures(AdjustCheckReq req, BatchSecurityCheckData data,
+                                                         List<AdjustCheckDto.CheckResultItem> resultItems) {
+        if (sysAttachmentService == null || req.getItems() == null || resultItems == null || resultItems.isEmpty()) {
+            return;
+        }
+        // 1. 按目标池和方向索引请求中的附件状态，未传入附件状态时直接跳过
+        boolean hasAttachmentPayload = false;
+        Map<String, AdjustCheckReq.CheckItem> reqItemMap = new HashMap<>();
+        for (AdjustCheckReq.CheckItem ci : req.getItems()) {
+            if (ci == null || ci.getTargetPoolId() == null) {
+                continue;
+            }
+            reqItemMap.put(ci.getTargetPoolId() + "_" + ci.getAdjustMode(), ci);
+            if (ci.getHasCreditReportFile() != null || ci.getHasMaterialFile() != null
+                    || ci.getCreditReportSourceAttachmentIds() != null || ci.getMaterialSourceAttachmentIds() != null) {
+                hasAttachmentPayload = true;
+            }
+        }
+        if (!hasAttachmentPayload) {
+            return;
+        }
+        // 2. 识别同组命中快速材料豁免的分组，避免对已豁免组重复拦截
+        Set<String> exemptGroups = new HashSet<>();
+        for (AdjustCheckDto.CheckResultItem ri : resultItems) {
+            if (ItemType.MANUAL.getCode().equals(ri.getItemTag())
+                    && ri.getMaterialExemptionType() != null && !ri.getMaterialExemptionType().isEmpty()
+                    && ri.getAdjustGroupKey() != null) {
+                exemptGroups.add(ri.getAdjustGroupKey());
+            }
+        }
+        // 3. 对非关联码项按方向校验研报限制（含6个月豁免）与其他材料限制（无豁免），写入失败原因
+        for (AdjustCheckDto.CheckResultItem ri : resultItems) {
+            // 关联码项由同组手工项承担报告与其他材料要求，不重复校验
+            if (ItemType.RELATED.getCode().equals(ri.getItemTag())) {
+                continue;
+            }
+            InvestmentPoolBo pool = data.pools.get(ri.getTargetPoolId());
+            if (pool == null) {
+                continue;
+            }
+            // 按目标池和方向匹配前端传入的整批附件状态，联动/互斥项未单独传附件时按未提供处理
+            AdjustCheckReq.CheckItem ci = reqItemMap.get(ri.getTargetPoolId() + "_" + ri.getAdjustMode());
+            boolean inbound = AdjustMode.IN.getCode().equals(ri.getAdjustMode());
+            // 同组命中快速材料豁免时，研报与其他材料均免必填；未豁免时按方向读取目标池配置
+            boolean groupExempt = ri.getAdjustGroupKey() != null && exemptGroups.contains(ri.getAdjustGroupKey());
+            String reportRestriction = inbound ? pool.getInReportRestriction() : pool.getOutReportRestriction();
+            String materialRestriction = groupExempt ? null : (inbound ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction());
+            // 仅研报限制支持同主体6个月内带报告入池豁免，其他材料限制不参与豁免
+            String secCode = ri.getSecurityCode() != null && !ri.getSecurityCode().isEmpty()
+                    ? ri.getSecurityCode() : req.getSecurityCode();
+            boolean reportExempt = groupExempt || (reportRestriction != null && !reportRestriction.isEmpty()
+                    && !"none".equals(reportRestriction)
+                    && secCode != null && !secCode.isEmpty()
+                    && securityPoolAdjustMapper != null
+                    && securityPoolAdjustMapper.queryHasRecentInboundWithReport(secCode));
+            // 汇总研报与其他材料必填及报告库来源校验的未通过原因
+            List<String> failures = sysAttachmentService.collectRestrictionCheckFailures(
+                    pool,
+                    reportRestriction,
+                    reportExempt,
+                    ci != null ? ci.getHasCreditReportFile() : Boolean.FALSE,
+                    ci != null ? ci.getCreditReportSourceAttachmentIds() : null,
+                    null,
+                    materialRestriction,
+                    ci != null ? ci.getHasMaterialFile() : Boolean.FALSE,
+                    ci != null ? ci.getMaterialSourceAttachmentIds() : null);
+            // 存在未通过原因时追加到调整说明，并将当前项标记为不可调整
+            if (!failures.isEmpty()) {
+                List<String> merged = ri.getFailReasons() == null ? new ArrayList<>() : new ArrayList<>(ri.getFailReasons());
+                merged.addAll(failures);
+                ri.setFailReasons(merged);
+                ri.setCanAdjust(false);
+            }
+        }
     }
 
     /**
@@ -470,6 +566,13 @@ public class BatchSecurityCheckService {
                     && !data.reportExemptIssuers.contains(issuer)) {
                 // 保留原规则的材料豁免，缺少材料则跳过整组
                 rejectScheduledItem(item, "目标池要求研究报告且本次没有可用的报告豁免");
+                return;
+            }
+            if (!excelCompany && !ItemType.RELATED.getCode().equals(item.getItemTag()) && primary.getMaterialExemptionType() == null
+                    // 按调入或调出方向判断该池是否要求其他材料（不走6个月豁免）
+                    && requiresReport(inbound ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction())) {
+                // 定时任务无法人工上传其他材料，缺少材料则跳过整组
+                rejectScheduledItem(item, "目标池要求其他材料且定时任务无法提供其他材料");
                 return;
             }
         }

@@ -56,6 +56,18 @@ public class StockSecurityBatchAdjustSubmitReq {
     /** 整批其他材料附件在 multipart 文件数组中的下标 */
     private List<Integer> materialFileIndexes;
 
+    /** 预校验：整批是否已上传本地信评报告文件 */
+    private Boolean hasCreditReportFile;
+
+    /** 预校验：整批已从报告库选择的信评报告来源附件 ID 列表 */
+    private List<Long> creditReportSourceAttachmentIds;
+
+    /** 预校验：整批是否已上传本地其他材料文件 */
+    private Boolean hasMaterialFile;
+
+    /** 预校验：整批已从报告库选择的其他材料来源附件 ID 列表 */
+    private List<Long> materialSourceAttachmentIds;
+
     /** 已选证券列表，用于下一步校验 */
     private List<SecurityItem> securities;
 

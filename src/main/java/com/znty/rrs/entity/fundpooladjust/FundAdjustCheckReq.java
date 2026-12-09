@@ -43,5 +43,17 @@ public class FundAdjustCheckReq {
          * in=调入、out=调出
          */
         private String adjustMode;
+
+        /** 是否已上传本地基金报告文件（前端传入后在预校验阶段校验研报限制） */
+        private Boolean hasReportFile;
+
+        /** 已从报告库选择的基金报告来源附件 ID 列表 */
+        private List<Long> reportSourceAttachmentIds;
+
+        /** 是否已上传本地其他材料文件（前端传入后在预校验阶段校验其他材料限制） */
+        private Boolean hasMaterialFile;
+
+        /** 已从报告库选择的其他材料来源附件 ID 列表 */
+        private List<Long> materialSourceAttachmentIds;
     }
 }

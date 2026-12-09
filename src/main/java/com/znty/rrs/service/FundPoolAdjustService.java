@@ -386,11 +386,17 @@ public class FundPoolAdjustService {
                 throw new BizException(pool.getPoolName() + "：" + String.join("；", failures));
             }
             if (!excelImport && sysAttachmentService != null) {
-                String restriction = ("手工调整".equals(log.getAdjustType()) || "手动批量调整".equals(log.getAdjustType()))
+                boolean isManual = "手工调整".equals(log.getAdjustType()) || "手动批量调整".equals(log.getAdjustType());
+                String restriction = isManual
                         ? (AdjustMode.IN.getCode().equals(log.getAdjustMode())
                                 ? pool.getInReportRestriction() : pool.getOutReportRestriction())
                         : "none";
                 sysAttachmentService.validateFundBoundReports(log.getId(), restriction);
+                String materialRestriction = isManual
+                        ? (AdjustMode.IN.getCode().equals(log.getAdjustMode())
+                                ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction())
+                        : "none";
+                sysAttachmentService.validateFundBoundMaterials(log.getId(), materialRestriction);
             }
         }
     }
@@ -537,12 +543,85 @@ public class FundPoolAdjustService {
                     }
                 }
             }
+            // 前端传入附件状态时，在预校验阶段对手工主项校验研报限制和其他材料限制
+            applyAttachmentRestrictionCheckFailures(req, poolMap, resultMap.values());
             // 同组内手工项与配套联动/互斥项双向传播阻断状态，避免双池或联动缺失
             propagateGroupFailures(resultMap.values());
         }
         FundAdjustCheckDto dto = new FundAdjustCheckDto();
         dto.setItems(new ArrayList<>(resultMap.values()));
         return dto;
+    }
+
+    /**
+     * 在基金调库预校验阶段对手工主项补充研报限制和其他材料限制的失败原因
+     *
+     * 执行顺序：
+     * 1. 检查请求中是否携带附件状态，未携带时保持旧口径直接跳过
+     * 2. 对手工主项按目标池方向校验研报限制与其他材料限制并写入 failReasons
+     *
+     * @param req 基金调库校验请求
+     * @param poolMap 投资池配置映射
+     * @param items 预校验结果集合
+     */
+    private void applyAttachmentRestrictionCheckFailures(FundAdjustCheckReq req,
+                                                         Map<Long, InvestmentPoolBo> poolMap,
+                                                         Collection<FundAdjustCheckDto.CheckResultItem> items) {
+        if (sysAttachmentService == null || req.getItems() == null || items == null || items.isEmpty()) {
+            return;
+        }
+        // 1. 按目标池和方向索引请求中的附件状态，未携带附件状态时直接跳过
+        boolean hasAttachmentPayload = false;
+        Map<String, FundAdjustCheckReq.CheckItem> reqItemMap = new HashMap<>();
+        for (FundAdjustCheckReq.CheckItem ci : req.getItems()) {
+            if (ci == null || ci.getTargetPoolId() == null) {
+                continue;
+            }
+            reqItemMap.put(ci.getTargetPoolId() + "_" + ci.getAdjustMode(), ci);
+            if (ci.getHasReportFile() != null || ci.getHasMaterialFile() != null
+                    || ci.getReportSourceAttachmentIds() != null || ci.getMaterialSourceAttachmentIds() != null) {
+                hasAttachmentPayload = true;
+            }
+        }
+        if (!hasAttachmentPayload) {
+            return;
+        }
+        // 2. 对手工主项按目标池方向校验研报限制与其他材料限制，写入失败原因
+        for (FundAdjustCheckDto.CheckResultItem ri : items) {
+            // 仅手工主项受研报与其他材料限制约束，联动和互斥配套项跳过
+            if (!ITEM_MANUAL.equals(ri.getItemTag())) {
+                continue;
+            }
+            InvestmentPoolBo pool = poolMap.get(ri.getTargetPoolId());
+            if (pool == null) {
+                continue;
+            }
+            // 按目标池和方向匹配前端传入的附件状态并读取对应限制配置
+            FundAdjustCheckReq.CheckItem ci = reqItemMap.get(ri.getTargetPoolId() + "_" + ri.getAdjustMode());
+            boolean inbound = AdjustMode.IN.getCode().equals(ri.getAdjustMode());
+            String reportRestriction = inbound ? pool.getInReportRestriction() : pool.getOutReportRestriction();
+            String materialRestriction = inbound ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction();
+            // 汇总研报与其他材料必填及报告库来源校验的未通过原因
+            List<String> failures = sysAttachmentService.collectRestrictionCheckFailures(
+                    pool,
+                    reportRestriction,
+                    false,
+                    ci != null ? ci.getHasReportFile() : Boolean.FALSE,
+                    ci != null ? ci.getReportSourceAttachmentIds() : null,
+                    null,
+                    materialRestriction,
+                    ci != null ? ci.getHasMaterialFile() : Boolean.FALSE,
+                    ci != null ? ci.getMaterialSourceAttachmentIds() : null);
+            // 存在未通过原因时追加到调整说明，标记不可调整并禁用审批流程候选
+            if (!failures.isEmpty()) {
+                List<String> merged = ri.getFailReasons() == null ? new ArrayList<>() : new ArrayList<>(ri.getFailReasons());
+                merged.addAll(failures);
+                ri.setFailReasons(merged);
+                ri.setCanAdjust(false);
+                // 禁用未通过项下的全部审批流程候选
+                disableFlowOptions(ri);
+            }
+        }
     }
 
     /**
@@ -1765,15 +1844,16 @@ public class FundPoolAdjustService {
     }
 
     /**
-     * 校验投资池报告限制
+     * 校验投资池报告限制和其他材料限制
      *
      * 执行顺序：
      * 1. 手工调整项按调入或调出方向读取报告限制，没有报告限制时直接通过
      * 2. 需要报告时，检查已上传报告或已选择报告库附件
      * 3. 要求内部报告时校验内部库来源，其他报告限制下检查已选择的报告库附件是否有效
+     * 4. 按调入或调出方向校验其他材料限制与报告库来源
      *
-     * @param item 待提交调整项及其报告附件
-     * @param pool 目标投资池的报告限制配置
+     * @param item 待提交调整项及其报告和其他材料附件
+     * @param pool 目标投资池的限制配置
      */
     private void validateReportRestriction(FundPoolAdjustSubmitReq.AdjustItem item, InvestmentPoolBo pool) {
         // 1. 主动引用报告库附件时无论是否必填均核验来源有效
@@ -1784,28 +1864,57 @@ public class FundPoolAdjustService {
             if (hasSource) {
                 sysAttachmentService.validateCreditReportSources(item.getReportSourceAttachmentIds(), false);
             }
-            return;
+        } else {
+            String restriction = AdjustMode.IN.getCode().equals(item.getAdjustMode())
+                    ? pool.getInReportRestriction() : pool.getOutReportRestriction();
+            if (restriction == null || restriction.isEmpty() || "none".equals(restriction)) {
+                if (hasSource) {
+                    sysAttachmentService.validateCreditReportSources(item.getReportSourceAttachmentIds(), false);
+                }
+            } else {
+                // 2. 需要报告时，检查已上传报告或已选择报告库附件
+                if (!hasManual && !hasSource) {
+                    throw new BizException("投资池要求提交基金报告：" + pool.getPoolName());
+                }
+                // 3. 要求内部报告时校验内部库来源，其他报告限制下检查已选择的报告库附件是否有效
+                if ("internal".equals(restriction)) {
+                    if (!hasSource) {
+                        throw new BizException("投资池要求选择有效的内部基金报告：" + pool.getPoolName());
+                    }
+                    sysAttachmentService.validateCreditReportSources(item.getReportSourceAttachmentIds(), true);
+                } else if (hasSource) {
+                    sysAttachmentService.validateCreditReportSources(item.getReportSourceAttachmentIds(), false);
+                }
+            }
         }
-        String restriction = AdjustMode.IN.getCode().equals(item.getAdjustMode())
-                ? pool.getInReportRestriction() : pool.getOutReportRestriction();
-        if (restriction == null || "none".equals(restriction)) {
-            if (hasSource) {
-                sysAttachmentService.validateCreditReportSources(item.getReportSourceAttachmentIds(), false);
+        // 4. 校验其他材料限制（按调入或调出方向读取配置，主动引用报告库时同样核验来源）
+        boolean hasMaterialManual = item.getMaterialFileIndexes() != null && !item.getMaterialFileIndexes().isEmpty();
+        boolean hasMaterialSource = item.getMaterialSourceAttachmentIds() != null
+                && !item.getMaterialSourceAttachmentIds().isEmpty();
+        if (!ITEM_MANUAL.equals(item.getItemTag())) {
+            if (hasMaterialSource) {
+                sysAttachmentService.validateCreditReportSources(item.getMaterialSourceAttachmentIds(), false);
             }
             return;
         }
-        // 2. 需要报告时，检查已上传报告或已选择报告库附件
-        if (!hasManual && !hasSource) {
-            throw new BizException("投资池要求提交基金报告：" + pool.getPoolName());
-        }
-        // 3. 要求内部报告时校验内部库来源，其他报告限制下检查已选择的报告库附件是否有效
-        if ("internal".equals(restriction)) {
-            if (!hasSource) {
-                throw new BizException("投资池要求选择有效的内部基金报告：" + pool.getPoolName());
+        String materialRestriction = AdjustMode.IN.getCode().equals(item.getAdjustMode())
+                ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction();
+        if (materialRestriction == null || materialRestriction.isEmpty() || "none".equals(materialRestriction)) {
+            if (hasMaterialSource) {
+                sysAttachmentService.validateCreditReportSources(item.getMaterialSourceAttachmentIds(), false);
             }
-            sysAttachmentService.validateCreditReportSources(item.getReportSourceAttachmentIds(), true);
-        } else if (hasSource) {
-            sysAttachmentService.validateCreditReportSources(item.getReportSourceAttachmentIds(), false);
+            return;
+        }
+        if (!hasMaterialManual && !hasMaterialSource) {
+            throw new BizException("投资池要求提交基金其他材料：" + pool.getPoolName());
+        }
+        if ("internal".equals(materialRestriction)) {
+            if (!hasMaterialSource) {
+                throw new BizException("投资池要求选择有效的内部研究报告作为其他材料：" + pool.getPoolName());
+            }
+            sysAttachmentService.validateCreditReportSources(item.getMaterialSourceAttachmentIds(), true);
+        } else if (hasMaterialSource) {
+            sysAttachmentService.validateCreditReportSources(item.getMaterialSourceAttachmentIds(), false);
         }
     }
 

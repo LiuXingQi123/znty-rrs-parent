@@ -241,9 +241,13 @@ public class StockPoolAdjustFlowService {
             if (pool == null) {
                 throw new BizException("目标投资池不存在或已删除");
             }
-            String restriction = ("手工调整".equals(log.getAdjustType()) || "手动批量调整".equals(log.getAdjustType()))
+            boolean isManual = "手工调整".equals(log.getAdjustType()) || "手动批量调整".equals(log.getAdjustType());
+            String restriction = isManual
                     ? ("调入".equals(log.getAdjustMode()) ? pool.getInReportRestriction() : pool.getOutReportRestriction()) : "none";
             sysAttachmentService.validateStockBoundReports(log.getId(), log.getStockCode(), restriction);
+            String materialRestriction = isManual
+                    ? ("调入".equals(log.getAdjustMode()) ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction()) : "none";
+            sysAttachmentService.validateStockBoundMaterials(log.getId(), materialRestriction);
         }
     }
 

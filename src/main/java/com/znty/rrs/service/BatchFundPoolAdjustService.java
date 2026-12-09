@@ -472,8 +472,12 @@ public class BatchFundPoolAdjustService {
         checkReq.setFundScore(batch.getFundScore());
         FundAdjustCheckReq.CheckItem item = new FundAdjustCheckReq.CheckItem();
         item.setTargetPoolId(batch.getPoolId());
-        // 基金单笔使用中文枚举方向
+        // 基金单笔使用中文枚举方向并透传整批附件状态
         item.setAdjustMode(resolveAdjustMode(batch.getDirection()));
+        item.setHasReportFile(batch.getHasReportFile());
+        item.setReportSourceAttachmentIds(batch.getReportSourceAttachmentIds());
+        item.setHasMaterialFile(batch.getHasMaterialFile());
+        item.setMaterialSourceAttachmentIds(batch.getMaterialSourceAttachmentIds());
         checkReq.setItems(Collections.singletonList(item));
         return checkReq;
     }

@@ -706,8 +706,12 @@ public class BatchCrmwPoolAdjustService {
         item.setTargetPoolId(req.getPoolId());
         item.setTargetPoolName(req.getPoolName());
         item.setPoolType(req.getPoolType());
-        // 解析批量调库中文方向
+        // 解析批量调库中文方向并透传整批附件状态
         item.setAdjustMode(resolveAdjustMode(req));
+        item.setHasCreditReportFile(req.getHasCreditReportFile());
+        item.setCreditReportSourceAttachmentIds(req.getCreditReportSourceAttachmentIds());
+        item.setHasMaterialFile(req.getHasMaterialFile());
+        item.setMaterialSourceAttachmentIds(req.getMaterialSourceAttachmentIds());
 
         // 2. 带入凭证、标的及本次所选评级主体
         AdjustCheckReq checkReq = new AdjustCheckReq();

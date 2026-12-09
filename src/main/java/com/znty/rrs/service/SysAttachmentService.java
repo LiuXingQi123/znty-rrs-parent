@@ -10,6 +10,7 @@ import com.znty.rrs.common.enums.AuditStatus;
 
 import com.znty.rrs.exception.BizException;
 import com.znty.rrs.mapper.SysAttachmentMapper;
+import com.znty.rrs.entity.bo.InvestmentPoolBo;
 import com.znty.rrs.entity.bo.SysAttachmentBo;
 import com.znty.rrs.entity.bo.FundAdjustLogBo;
 import com.znty.rrs.entity.sysattachment.SysAttachmentDto;
@@ -604,6 +605,60 @@ public class SysAttachmentService {
     }
 
     /**
+     * 复核股票调库已绑定的其他材料是否满足目标池要求
+     *
+     * 执行顺序：
+     * 1. 检查其他材料限制配置属于允许的取值
+     * 2. 读取股票调库附件，区分手工上传与报告库来源并核对来源有效
+     * 3. 按目标池限制确认已有其他材料，要求内部研究报告时须存在有效的内部报告库附件
+     *
+     * @param logId 当前股票调库日志 ID
+     * @param restriction 目标池其他材料限制，none=不限制，any=任意一份其他材料，internal=必须是内部研究报告
+     */
+    public void validateStockBoundMaterials(Long logId, String restriction) {
+        // 1. 检查其他材料限制配置属于允许的取值
+        if (restriction != null && !restriction.isEmpty()
+                && !"none".equals(restriction) && !"any".equals(restriction) && !"internal".equals(restriction)) {
+            throw new BizException("股票池其他材料限制配置无效：" + restriction);
+        }
+        // 2. 读取股票调库附件，区分手工上传与报告库来源并核对来源有效
+        boolean hasMaterial = false;
+        boolean hasInternal = false;
+        List<Long> sourceIds = new ArrayList<>();
+        List<Long> internalSourceIds = new ArrayList<>();
+        List<SysAttachmentBo> attachments = sysAttachmentMapper.queryStockAdjustAttachmentList(logId);
+        if (attachments != null) {
+            for (SysAttachmentBo attachment : attachments) {
+                String category = attachment.getAttachmentCategory();
+                if (AttachmentCategory.STOCK_MATERIAL_HAND.getCode().equals(category)) {
+                    hasMaterial = true;
+                } else if (AttachmentCategory.STOCK_MATERIAL_IN.getCode().equals(category)) {
+                    hasMaterial = true;
+                    hasInternal = true;
+                    if (attachment.getSourceAttachmentId() != null) {
+                        internalSourceIds.add(attachment.getSourceAttachmentId());
+                    }
+                } else if (AttachmentCategory.STOCK_MATERIAL_OUT.getCode().equals(category)) {
+                    hasMaterial = true;
+                    if (attachment.getSourceAttachmentId() != null) {
+                        sourceIds.add(attachment.getSourceAttachmentId());
+                    }
+                }
+            }
+        }
+        if (!internalSourceIds.isEmpty()) {
+            validateCreditReportSources(internalSourceIds, true);
+        }
+        if (!sourceIds.isEmpty()) {
+            validateCreditReportSources(sourceIds, false);
+        }
+        // 3. 按目标池限制确认已有其他材料，要求内部研究报告时须存在有效的内部报告库附件
+        if (("any".equals(restriction) && !hasMaterial) || ("internal".equals(restriction) && !hasInternal)) {
+            throw new BizException("股票日志其他材料不符合投资池其他材料限制，调整日志 ID：" + logId);
+        }
+    }
+
+    /**
      * 按调库日志 ID 查询未删除的基金手工报告附件
      *
      * 执行顺序：
@@ -670,6 +725,143 @@ public class SysAttachmentService {
         if (("any".equals(restriction) && !hasReport) || ("internal".equals(restriction) && !hasInternal)) {
             throw new BizException("基金日志报告不符合投资池报告限制，调整日志 ID：" + logId);
         }
+    }
+
+    /**
+     * 复核基金调库已绑定的其他材料是否满足目标池要求
+     *
+     * 执行顺序：
+     * 1. 检查其他材料限制配置属于允许的取值
+     * 2. 读取基金调库已绑定附件，区分手工上传与报告库来源
+     * 3. 核对引用的报告库来源附件仍有效，再按目标池限制确认是否满足要求
+     *
+     * @param logId 当前基金调库日志 ID
+     * @param restriction 目标池其他材料限制，none=不限制，any=任意一份其他材料，internal=必须是内部研究报告
+     */
+    public void validateFundBoundMaterials(Long logId, String restriction) {
+        // 1. 检查其他材料限制配置属于允许的取值
+        if (restriction != null && !restriction.isEmpty()
+                && !"none".equals(restriction) && !"any".equals(restriction) && !"internal".equals(restriction)) {
+            throw new BizException("基金池其他材料限制配置无效：" + restriction);
+        }
+        // 2. 读取基金调库已绑定附件，区分手工上传与报告库来源
+        boolean hasMaterial = false;
+        boolean hasInternal = false;
+        List<Long> sourceIds = new ArrayList<>();
+        List<Long> internalSourceIds = new ArrayList<>();
+        List<SysAttachmentBo> attachments = sysAttachmentMapper.queryFundAdjustAttachmentList(logId);
+        if (attachments != null) {
+            for (SysAttachmentBo attachment : attachments) {
+                String category = attachment.getAttachmentCategory();
+                if (AttachmentCategory.FUND_MATERIAL_HAND.getCode().equals(category)) {
+                    hasMaterial = true;
+                } else if (AttachmentCategory.FUND_MATERIAL_IN.getCode().equals(category)) {
+                    hasMaterial = true;
+                    hasInternal = true;
+                    if (attachment.getSourceAttachmentId() != null) {
+                        internalSourceIds.add(attachment.getSourceAttachmentId());
+                    }
+                } else if (AttachmentCategory.FUND_MATERIAL_OUT.getCode().equals(category)) {
+                    hasMaterial = true;
+                    if (attachment.getSourceAttachmentId() != null) {
+                        sourceIds.add(attachment.getSourceAttachmentId());
+                    }
+                }
+            }
+        }
+        // 3. 核对引用的报告库来源附件仍有效，再按目标池限制确认是否满足要求
+        if (!internalSourceIds.isEmpty()) {
+            validateCreditReportSources(internalSourceIds, true);
+        }
+        if (!sourceIds.isEmpty()) {
+            validateCreditReportSources(sourceIds, false);
+        }
+        if (("any".equals(restriction) && !hasMaterial) || ("internal".equals(restriction) && !hasInternal)) {
+            throw new BizException("基金日志其他材料不符合投资池其他材料限制，调整日志 ID：" + logId);
+        }
+    }
+
+    /**
+     * 预校验阶段按目标池研报限制和其他材料限制收集未通过原因
+     *
+     * 供各调库服务的 checkAdjust 复用，把缺少附件或报告库来源不匹配的原因直接写入调整说明，
+     * 避免用户到最终提交阶段才收到弹窗报错
+     *
+     * 执行顺序：
+     * 1. 按目标池研报限制校验研究报告必填与内部报告库来源，豁免时跳过必填仅复核已引用来源
+     * 2. 按目标池其他材料限制校验其他材料必填与内部报告库来源，不走6个月豁免
+     *
+     * @param pool 目标投资池
+     * @param reportRestriction 当前调整方向的研报限制
+     * @param reportExempt 当前调库项是否命中研报必填豁免（如6个月内带报告入池或快速材料豁免）
+     * @param hasReportFile 是否已上传本地报告文件
+     * @param reportSourceIds 已选择的报告库附件 ID 列表
+     * @param stockCodeForReport 股票调库时传入股票代码用于校验报告归属，其他链路传 null
+     * @param materialRestriction 当前调整方向的其他材料限制
+     * @param hasMaterialFile 是否已上传本地其他材料文件
+     * @param materialSourceIds 已选择的其他材料报告库附件 ID 列表
+     * @return 未通过原因列表，空列表表示全部通过
+     */
+    public List<String> collectRestrictionCheckFailures(InvestmentPoolBo pool,
+                                                        String reportRestriction,
+                                                        boolean reportExempt,
+                                                        Boolean hasReportFile,
+                                                        List<Long> reportSourceIds,
+                                                        String stockCodeForReport,
+                                                        String materialRestriction,
+                                                        Boolean hasMaterialFile,
+                                                        List<Long> materialSourceIds) {
+        List<String> failures = new ArrayList<>();
+        if (pool == null) {
+            return failures;
+        }
+        String poolName = pool.getPoolName() == null ? "" : pool.getPoolName();
+        // 1. 研报限制校验：未豁免且配置非 none 时校验必填，internal 必须从内部报告库选择
+        boolean hasReportSrc = reportSourceIds != null && !reportSourceIds.isEmpty();
+        boolean hasReport = Boolean.TRUE.equals(hasReportFile) || hasReportSrc;
+        boolean needReport = !reportExempt && reportRestriction != null
+                && !reportRestriction.isEmpty() && !"none".equals(reportRestriction);
+        if (needReport) {
+            if (!hasReport) {
+                failures.add("目标池[" + poolName + "]要求研究报告，请在研究报告处上传附件或选择报告");
+            } else if ("internal".equals(reportRestriction) && !hasReportSrc) {
+                failures.add("目标池[" + poolName + "]要求内部研究报告，请在研究报告处从内部报告库选择");
+            }
+        }
+        // 已引用报告库附件时核验存在性、来源分类及股票归属，异常信息直接转为预校验失败原因
+        if (hasReportSrc) {
+            boolean internalRequired = !reportExempt && "internal".equals(reportRestriction);
+            try {
+                if (stockCodeForReport != null && !stockCodeForReport.isEmpty()) {
+                    validateStockReportSources(reportSourceIds, stockCodeForReport, internalRequired);
+                } else {
+                    validateCreditReportSources(reportSourceIds, internalRequired);
+                }
+            } catch (BizException e) {
+                failures.add(e.getMessage());
+            }
+        }
+        // 2. 其他材料限制校验（不走6个月豁免）：配置非 none 时校验必填，internal 必须从内部报告库选择
+        boolean hasMaterialSrc = materialSourceIds != null && !materialSourceIds.isEmpty();
+        boolean hasMaterial = Boolean.TRUE.equals(hasMaterialFile) || hasMaterialSrc;
+        boolean needMaterial = materialRestriction != null
+                && !materialRestriction.isEmpty() && !"none".equals(materialRestriction);
+        if (needMaterial) {
+            if (!hasMaterial) {
+                failures.add("目标池[" + poolName + "]要求其他材料，请在其他材料处上传附件或选择报告");
+            } else if ("internal".equals(materialRestriction) && !hasMaterialSrc) {
+                failures.add("目标池[" + poolName + "]要求其他材料必须为内部研究报告，请在其他材料处从内部报告库选择");
+            }
+        }
+        // 已引用报告库作为其他材料时核验存在性与来源分类，异常信息直接转为预校验失败原因
+        if (hasMaterialSrc) {
+            try {
+                validateCreditReportSources(materialSourceIds, "internal".equals(materialRestriction));
+            } catch (BizException e) {
+                failures.add(e.getMessage());
+            }
+        }
+        return failures;
     }
 
     /**

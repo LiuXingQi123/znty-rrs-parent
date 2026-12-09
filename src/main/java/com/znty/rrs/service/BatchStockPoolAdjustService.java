@@ -27,6 +27,7 @@ import com.znty.rrs.mapper.InvestmentPoolMapper;
 import com.znty.rrs.mapper.StockPoolAdjustMapper;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -156,6 +157,7 @@ public class BatchStockPoolAdjustService {
         }
         Set<String> codes = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         List<String> orderedCodes = new ArrayList<>();
+        Map<String, List<Long>> stockReportIdsMap = new HashMap<>();
         for (BatchStockAdjustReq.StockItem stock : req.getStocks()) {
             // 拒绝空代码及重复选择，防止重复生成手工主项
             String code = requireStockCode(stock == null ? null : stock.getStockCode());
@@ -163,6 +165,7 @@ public class BatchStockPoolAdjustService {
                 throw new BizException("重复选择股票：" + code);
             }
             orderedCodes.add(code);
+            stockReportIdsMap.put(code, stock == null ? null : stock.getReportSourceAttachmentIds());
         }
         // 2. 批量预加载主档、池配置和状态，避免逐只股票重复查询数据库
         Map<Long, String> fullNameMap = investmentPoolService.queryPoolFullNameMap();
@@ -176,8 +179,8 @@ public class BatchStockPoolAdjustService {
         }
         BatchStockAdjustDto dto = new BatchStockAdjustDto();
         for (String code : orderedCodes) {
-            // 3. 转换为当前股票的一条手工目标池校验请求
-            StockAdjustCheckReq checkReq = buildSingleCheckReq(req, code);
+            // 3. 转换为当前股票的一条手工目标池校验请求（带入整批附件与当前股票报告引用）
+            StockAdjustCheckReq checkReq = buildSingleCheckReq(req, code, stockReportIdsMap.get(code));
             List<StockAdjustCheckDto.CheckResultItem> rows;
             try {
                 rows = batchData != null
@@ -418,20 +421,26 @@ public class BatchStockPoolAdjustService {
      * 构造单股票的一条手工目标池校验请求
      *
      * 执行顺序：
-     * 1. 转换公开方向为单笔调库枚举
+     * 1. 转换公开方向为单笔调库枚举并透传整批附件与当前股票报告引用
      *
      * @param batch 批次
      * @param code 证券代码
+     * @param reportSourceAttachmentIds 当前股票从报告库选择的报告来源附件 ID 列表
      * @return 股票调库校验
      */
-    private StockAdjustCheckReq buildSingleCheckReq(BatchStockAdjustReq batch, String code) {
+    private StockAdjustCheckReq buildSingleCheckReq(BatchStockAdjustReq batch, String code,
+                                                    List<Long> reportSourceAttachmentIds) {
         StockAdjustCheckReq req = new StockAdjustCheckReq();
         req.setStockCode(code);
         req.setCurrentUserId(batch.getCurrentUserId());
         StockAdjustCheckReq.CheckItem item = new StockAdjustCheckReq.CheckItem();
         item.setTargetPoolId(batch.getPoolId());
-        // 转换公开方向为单笔调库枚举
+        // 转换公开方向为单笔调库枚举并透传附件状态
         item.setAdjustMode(resolveAdjustMode(batch.getDirection()));
+        item.setHasReportFile(batch.getHasReportFile());
+        item.setReportSourceAttachmentIds(reportSourceAttachmentIds);
+        item.setHasMaterialFile(batch.getHasMaterialFile());
+        item.setMaterialSourceAttachmentIds(batch.getMaterialSourceAttachmentIds());
         req.setItems(Collections.singletonList(item));
         return req;
     }

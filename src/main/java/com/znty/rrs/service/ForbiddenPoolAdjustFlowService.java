@@ -379,6 +379,12 @@ public class ForbiddenPoolAdjustFlowService {
             // 校验重新提交选择的报告库附件真实来源、分类和有效状态
             sysAttachmentService.validateCreditReportSources(
                     change.getCreditReportSourceAttachmentIds(), internalRequired);
+            String materialRestriction = targetPool == null ? null
+                    : (AdjustMode.IN.getCode().equals(adjustLog.getAdjustMode())
+                    ? targetPool.getInMaterialRestriction() : targetPool.getOutMaterialRestriction());
+            // 校验重新提交选择的其他材料报告库附件真实来源、分类和有效状态
+            sysAttachmentService.validateCreditReportSources(
+                    change.getMaterialSourceAttachmentIds(), "internal".equals(materialRestriction));
             // 删除已移除的调库记录附件
             sysAttachmentService.deleteAdjustLogAttachments(change.getAdjustLogId(), change.getDeleteAttachmentIds());
             // 绑定本地上传的信评报告附件

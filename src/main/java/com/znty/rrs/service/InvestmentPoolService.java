@@ -815,6 +815,8 @@ public class InvestmentPoolService {
         childPool.setBatchOutFlowName(parentPool.getBatchOutFlowName());
         childPool.setInReportRestriction(parentPool.getInReportRestriction());
         childPool.setOutReportRestriction(parentPool.getOutReportRestriction());
+        childPool.setInMaterialRestriction(parentPool.getInMaterialRestriction());
+        childPool.setOutMaterialRestriction(parentPool.getOutMaterialRestriction());
         childPool.setMaxCapacity(parentPool.getMaxCapacity());
         childPool.setLockFlag(parentPool.getLockFlag() == null ? 0 : parentPool.getLockFlag());
         childPool.setFrozenPeriodIn(parentPool.getFrozenPeriodIn());
@@ -933,6 +935,8 @@ public class InvestmentPoolService {
         applyFlow(pool, req);
         pool.setInReportRestriction(req.getInReportRestriction());
         pool.setOutReportRestriction(req.getOutReportRestriction());
+        pool.setInMaterialRestriction(req.getInMaterialRestriction());
+        pool.setOutMaterialRestriction(req.getOutMaterialRestriction());
         if (req.getMaxCapacity() != null) {
             pool.setMaxCapacity(req.getMaxCapacity());
         }
@@ -1271,6 +1275,8 @@ public class InvestmentPoolService {
         // 4. 复制报告、容量、冻结期及其他展示字段
         dto.setInReportRestriction(pool.getInReportRestriction());
         dto.setOutReportRestriction(pool.getOutReportRestriction());
+        dto.setInMaterialRestriction(pool.getInMaterialRestriction());
+        dto.setOutMaterialRestriction(pool.getOutMaterialRestriction());
         dto.setMaxCapacity(pool.getMaxCapacity());
         dto.setLockFlag(pool.getLockFlag() == null ? 0 : pool.getLockFlag());
         dto.setFrozenPeriodIn(pool.getFrozenPeriodIn());

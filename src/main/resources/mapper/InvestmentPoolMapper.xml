@@ -47,6 +47,8 @@
                , batch_out_flow_name
                , in_report_restriction
                , out_report_restriction
+               , in_material_restriction
+               , out_material_restriction
                , max_capacity
                , lock_flag
                , frozen_period_in
@@ -130,6 +132,8 @@
                , batch_out_flow_name
                , in_report_restriction
                , out_report_restriction
+               , in_material_restriction
+               , out_material_restriction
                , max_capacity
                , lock_flag
                , frozen_period_in
@@ -202,6 +206,8 @@
                , batch_out_flow_name
                , in_report_restriction
                , out_report_restriction
+               , in_material_restriction
+               , out_material_restriction
                , max_capacity
                , lock_flag
                , frozen_period_in
@@ -243,17 +249,17 @@
             , variety_codes, hs_pool_name, in_flow_id, in_flow_key, in_flow_name, out_flow_id
             , out_flow_key, out_flow_name, simple_in_flow_id, simple_in_flow_key, simple_in_flow_name, simple_out_flow_id
             , simple_out_flow_key, simple_out_flow_name, batch_in_flow_id, batch_in_flow_key, batch_in_flow_name, batch_out_flow_id
-            , batch_out_flow_key, batch_out_flow_name, in_report_restriction, out_report_restriction, max_capacity, lock_flag
-            , frozen_period_in, outer_sort, inner_sort, description, status, is_deleted
-            , crte_time, updt_time
+            , batch_out_flow_key, batch_out_flow_name, in_report_restriction, out_report_restriction, in_material_restriction, out_material_restriction
+            , max_capacity, lock_flag, frozen_period_in, outer_sort, inner_sort, description
+            , status, is_deleted, crte_time, updt_time
         ) VALUES (
             #{parentId}, #{poolCode}, #{poolName}, #{poolType}, #{poolLevel}, #{marketCodes}
             , #{varietyCodes}, #{hsPoolName}, #{inFlowId}, #{inFlowKey}, #{inFlowName}, #{outFlowId}
             , #{outFlowKey}, #{outFlowName}, #{simpleInFlowId}, #{simpleInFlowKey}, #{simpleInFlowName}, #{simpleOutFlowId}
             , #{simpleOutFlowKey}, #{simpleOutFlowName}, #{batchInFlowId}, #{batchInFlowKey}, #{batchInFlowName}, #{batchOutFlowId}
-            , #{batchOutFlowKey}, #{batchOutFlowName}, #{inReportRestriction}, #{outReportRestriction}, #{maxCapacity}, #{lockFlag}
-            , #{frozenPeriodIn}, #{outerSort}, #{innerSort}, #{description}, #{status}, #{isDeleted}
-            , #{crteTime}, #{updtTime}
+            , #{batchOutFlowKey}, #{batchOutFlowName}, #{inReportRestriction}, #{outReportRestriction}, #{inMaterialRestriction}, #{outMaterialRestriction}
+            , #{maxCapacity}, #{lockFlag}, #{frozenPeriodIn}, #{outerSort}, #{innerSort}, #{description}
+            , #{status}, #{isDeleted}, #{crteTime}, #{updtTime}
         )
     </insert>
 
@@ -320,6 +326,8 @@
             , batch_out_flow_name = #{batchOutFlowName}
             , in_report_restriction = #{inReportRestriction}
             , out_report_restriction = #{outReportRestriction}
+            , in_material_restriction = #{inMaterialRestriction}
+            , out_material_restriction = #{outMaterialRestriction}
             , max_capacity = #{maxCapacity}
             , lock_flag = #{lockFlag}
             , frozen_period_in = #{frozenPeriodIn}
@@ -338,10 +346,11 @@
             , market_codes, variety_codes, hs_pool_name, in_flow_id, in_flow_key, in_flow_name
             , out_flow_id, out_flow_key, out_flow_name, simple_in_flow_id, simple_in_flow_key, simple_in_flow_name
             , simple_out_flow_id, simple_out_flow_key, simple_out_flow_name, batch_in_flow_id, batch_in_flow_key, batch_in_flow_name
-            , batch_out_flow_id, batch_out_flow_key, batch_out_flow_name, in_report_restriction, out_report_restriction, max_capacity
-            , lock_flag, frozen_period_in, grade_astrict, industry_code, industry_exponent, fund_rate_limit
-            , open_day_adjust, outer_sort, inner_sort, description, status, is_deleted
-            , crte_time, updt_time, opter_id, opt_time, oprt_type
+            , batch_out_flow_id, batch_out_flow_key, batch_out_flow_name, in_report_restriction, out_report_restriction, in_material_restriction
+            , out_material_restriction, max_capacity, lock_flag, frozen_period_in, grade_astrict, industry_code
+            , industry_exponent, fund_rate_limit, open_day_adjust, outer_sort, inner_sort, description
+            , status, is_deleted, crte_time, updt_time, opter_id, opt_time
+            , oprt_type
         )
         SELECT id
                , parent_id
@@ -372,6 +381,8 @@
                , batch_out_flow_name
                , in_report_restriction
                , out_report_restriction
+               , in_material_restriction
+               , out_material_restriction
                , max_capacity
                , lock_flag
                , frozen_period_in
@@ -401,10 +412,11 @@
             , market_codes, variety_codes, hs_pool_name, in_flow_id, in_flow_key, in_flow_name
             , out_flow_id, out_flow_key, out_flow_name, simple_in_flow_id, simple_in_flow_key, simple_in_flow_name
             , simple_out_flow_id, simple_out_flow_key, simple_out_flow_name, batch_in_flow_id, batch_in_flow_key, batch_in_flow_name
-            , batch_out_flow_id, batch_out_flow_key, batch_out_flow_name, in_report_restriction, out_report_restriction, max_capacity
-            , lock_flag, frozen_period_in, grade_astrict, industry_code, industry_exponent, fund_rate_limit
-            , open_day_adjust, outer_sort, inner_sort, description, status, is_deleted
-            , crte_time, updt_time, opter_id, opt_time, oprt_type
+            , batch_out_flow_id, batch_out_flow_key, batch_out_flow_name, in_report_restriction, out_report_restriction, in_material_restriction
+            , out_material_restriction, max_capacity, lock_flag, frozen_period_in, grade_astrict, industry_code
+            , industry_exponent, fund_rate_limit, open_day_adjust, outer_sort, inner_sort, description
+            , status, is_deleted, crte_time, updt_time, opter_id, opt_time
+            , oprt_type
         )
         SELECT id
                , parent_id
@@ -435,6 +447,8 @@
                , batch_out_flow_name
                , in_report_restriction
                , out_report_restriction
+               , in_material_restriction
+               , out_material_restriction
                , max_capacity
                , lock_flag
                , frozen_period_in

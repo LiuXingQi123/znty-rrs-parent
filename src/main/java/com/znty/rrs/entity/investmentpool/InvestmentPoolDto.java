@@ -80,6 +80,12 @@ public class InvestmentPoolDto {
     /** 调出研报限制 */
     private String outReportRestriction;
 
+    /** 调入其他材料限制 */
+    private String inMaterialRestriction;
+
+    /** 调出其他材料限制 */
+    private String outMaterialRestriction;
+
     /** 最大上限数量 */
     private Long maxCapacity;
 

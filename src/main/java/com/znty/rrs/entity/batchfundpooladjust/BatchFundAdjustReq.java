@@ -56,6 +56,18 @@ public class BatchFundAdjustReq {
     /** 已校验的完整基金调库明细 */
     private List<AdjustItem> items;
 
+    /** 预校验：整批是否已上传本地基金报告文件 */
+    private Boolean hasReportFile;
+
+    /** 预校验：整批已从报告库选择的基金报告来源附件 ID 列表 */
+    private List<Long> reportSourceAttachmentIds;
+
+    /** 预校验：整批是否已上传本地其他材料文件 */
+    private Boolean hasMaterialFile;
+
+    /** 预校验：整批已从报告库选择的其他材料来源附件 ID 列表 */
+    private List<Long> materialSourceAttachmentIds;
+
     /**
      * 单个待校验基金
      */
