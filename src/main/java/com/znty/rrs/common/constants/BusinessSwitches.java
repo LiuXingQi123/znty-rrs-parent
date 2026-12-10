@@ -33,6 +33,14 @@ public final class BusinessSwitches {
     public static final boolean SIMPLE_INBOUND_RECENT_REPORT_REQUIRED = false;
 
     /**
+     * 控制调库研报限制是否允许同主体近 6 个月内带报告入池记录豁免
+     *
+     * true 时，同发行主体近 6 个月内存在审批通过且关联有效信评报告的调入记录，可豁免本次研报必填限制
+     * false 时，不走 6 个月历史报告豁免，按目标池研报限制直接校验（与 {@link #SIMPLE_INBOUND_RECENT_REPORT_REQUIRED} 业务上通常同开同关）
+     */
+    public static final boolean RECENT_INBOUND_REPORT_EXEMPT_ENABLED = false;
+
+    /**
      * 控制临时代码进入 O32 节点时是否自动通过
      *
      * true 时，临时代码和正式代码一样自动通过

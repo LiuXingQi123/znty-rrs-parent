@@ -201,7 +201,7 @@ public class MaterialRestrictionValidationTest {
         assertThat(bothMissing.get(0)).contains("要求研究报告");
         assertThat(bothMissing.get(1)).contains("要求其他材料");
 
-        // 2. 证券池预校验：命中6个月研报豁免时仅写入其他材料失败原因并置 canAdjust=false
+        // 2. 证券池预校验：默认关闭6个月豁免开关时，研报与其他材料均写入失败原因
         SecurityPoolAdjustService service = AbsIdentityTestSupport.withIdentity(new SecurityPoolAdjustService());
         SecurityPoolAdjustMapper mapper = mock(SecurityPoolAdjustMapper.class);
         when(mapper.queryHasRecentInboundWithReport("TB001JB")).thenReturn(true);
@@ -220,6 +220,22 @@ public class MaterialRestrictionValidationTest {
         AdjustSharedData shared = new AdjustSharedData();
         shared.setPoolMap(Collections.singletonMap(10L, pool));
 
+        AdjustCheckDto.CheckResultItem riClosed = new AdjustCheckDto.CheckResultItem();
+        riClosed.setTargetPoolId(10L);
+        riClosed.setAdjustMode("调入");
+        riClosed.setItemTag("manual");
+        riClosed.setSecurityCode("TB001JB");
+        riClosed.setCanAdjust(true);
+
+        ReflectionTestUtils.invokeMethod(service, "applyAttachmentRestrictionCheckFailures",
+                req, shared, Collections.singletonList(riClosed));
+        assertThat(riClosed.isCanAdjust()).isFalse();
+        assertThat(riClosed.getFailReasons()).containsExactly(
+                "目标池[境外债五级库]要求研究报告，请在研究报告处上传附件或选择报告",
+                "目标池[境外债五级库]要求其他材料，请在其他材料处上传附件或选择报告");
+
+        // 3. 开启6个月豁免开关后：命中6个月研报豁免时仅写入其他材料失败原因并置 canAdjust=false
+        ReflectionTestUtils.setField(service, "recentInboundReportExemptEnabled", true);
         AdjustCheckDto.CheckResultItem ri = new AdjustCheckDto.CheckResultItem();
         ri.setTargetPoolId(10L);
         ri.setAdjustMode("调入");

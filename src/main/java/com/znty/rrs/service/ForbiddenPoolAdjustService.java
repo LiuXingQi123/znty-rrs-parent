@@ -1,5 +1,6 @@
 package com.znty.rrs.service;
 
+import com.znty.rrs.common.constants.BusinessSwitches;
 import com.znty.rrs.common.util.CreditBondSpecialInboundRule;
 import com.znty.rrs.common.enums.ApprovalStrategy;
 
@@ -1827,8 +1828,10 @@ public class ForbiddenPoolAdjustService {
         if (pool == null || reportRestriction == null || reportRestriction.isEmpty() || "none".equals(reportRestriction)) {
             return;
         }
-        // 1. 同主体半年内存在真实有效调入报告时允许豁免
-        if (securityCode != null && !securityCode.isEmpty() && forbiddenPoolAdjustMapper.queryHasRecentInboundWithReport(securityCode)) {
+        // 1. 同主体半年内存在真实有效调入报告时允许豁免（受开关控制）
+        if (BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED
+                && securityCode != null && !securityCode.isEmpty()
+                && forbiddenPoolAdjustMapper.queryHasRecentInboundWithReport(securityCode)) {
             return;
         }
         boolean hasReport = (item.getCreditReportFileIndexes() != null && !item.getCreditReportFileIndexes().isEmpty())
@@ -2418,10 +2421,11 @@ public class ForbiddenPoolAdjustService {
             boolean inbound = AdjustMode.IN.getCode().equals(ri.getAdjustMode());
             String reportRestriction = inbound ? pool.getInReportRestriction() : pool.getOutReportRestriction();
             String materialRestriction = inbound ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction();
-            // 仅研报限制支持同主体6个月内带报告入池豁免，其他材料限制不参与豁免
+            // 仅研报限制支持同主体6个月内带报告入池豁免（受开关控制），其他材料限制不参与豁免
             String secCode = ri.getSecurityCode() != null && !ri.getSecurityCode().isEmpty()
                     ? ri.getSecurityCode() : req.getSecurityCode();
-            boolean reportExempt = reportRestriction != null && !reportRestriction.isEmpty()
+            boolean reportExempt = BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED
+                    && reportRestriction != null && !reportRestriction.isEmpty()
                     && !"none".equals(reportRestriction)
                     && secCode != null && !secCode.isEmpty()
                     && forbiddenPoolAdjustMapper.queryHasRecentInboundWithReport(secCode);

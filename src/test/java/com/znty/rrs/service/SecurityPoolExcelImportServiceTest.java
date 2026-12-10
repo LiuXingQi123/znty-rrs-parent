@@ -169,6 +169,16 @@ public class SecurityPoolExcelImportServiceTest {
 
         when(importMapper.queryClearReportExemptCodes(Collections.singletonList("C1")))
                 .thenReturn(Collections.singletonList("C1"));
+        // 默认关闭6个月报告豁免开关时，仍拦截缺少调出报告的清空操作
+        try {
+            service.clearPools(req);
+            fail("关闭6个月报告豁免开关时应取消清空");
+        } catch (BizException e) {
+            assertTrue(e.getMessage().contains("需提供调出研究报告"));
+        }
+
+        // 开启6个月报告豁免开关后，命中豁免允许清空
+        ReflectionTestUtils.setField(service, "recentInboundReportExemptEnabled", true);
         when(batchCompanyAdjustSubmitService.submit(anyList())).thenReturn(Collections.singletonList(101L));
         assertEquals(Collections.singletonList(101L), service.clearPools(req));
     }

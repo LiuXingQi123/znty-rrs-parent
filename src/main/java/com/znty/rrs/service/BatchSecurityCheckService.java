@@ -216,10 +216,11 @@ public class BatchSecurityCheckService {
             boolean groupExempt = ri.getAdjustGroupKey() != null && exemptGroups.contains(ri.getAdjustGroupKey());
             String reportRestriction = inbound ? pool.getInReportRestriction() : pool.getOutReportRestriction();
             String materialRestriction = groupExempt ? null : (inbound ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction());
-            // 仅研报限制支持同主体6个月内带报告入池豁免，其他材料限制不参与豁免
+            // 仅研报限制支持同主体6个月内带报告入池豁免（受开关控制），其他材料限制不参与豁免
             String secCode = ri.getSecurityCode() != null && !ri.getSecurityCode().isEmpty()
                     ? ri.getSecurityCode() : req.getSecurityCode();
-            boolean reportExempt = groupExempt || (reportRestriction != null && !reportRestriction.isEmpty()
+            boolean reportExempt = groupExempt || (BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED
+                    && reportRestriction != null && !reportRestriction.isEmpty()
                     && !"none".equals(reportRestriction)
                     && secCode != null && !secCode.isEmpty()
                     && securityPoolAdjustMapper != null
@@ -968,8 +969,9 @@ public class BatchSecurityCheckService {
                 });
             }
         }
-        // 4. 定时任务涉及报告限制时加载发行主体的报告豁免信息
-        if (data.scheduled && pools.stream().anyMatch(pool -> requiresReport(pool.getInReportRestriction())
+        // 4. 定时任务涉及报告限制且启用6个月报告豁免开关时，加载发行主体的报告豁免信息
+        if (BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED && data.scheduled
+                && pools.stream().anyMatch(pool -> requiresReport(pool.getInReportRestriction())
                 // 判断池是否要求研究报告
                 || requiresReport(pool.getOutReportRestriction()))) {
             // 自动入池无法上传文件，只使用已有业务豁免

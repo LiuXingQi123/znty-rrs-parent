@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 import com.znty.rrs.common.PageResult;
+import com.znty.rrs.common.constants.BusinessSwitches;
 import com.znty.rrs.common.enums.AdjustMode;
 import com.znty.rrs.common.enums.AdjustType;
 import com.znty.rrs.common.enums.FlowType;
@@ -126,6 +127,9 @@ public class SecurityPoolExcelImportService {
 
     /** JSON 序列化/反序列化（option_json、result_json） */
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    /** 调库研报限制是否允许同主体近6个月带报告入池记录豁免 */
+    private boolean recentInboundReportExemptEnabled = BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED;
 
     /** 导入校验结果明细存储 */
     @Resource
@@ -2020,17 +2024,19 @@ public class SecurityPoolExcelImportService {
                 // 判断字符串是否为 null 或空白
                 .filter(pool -> !isBlank(pool.getOutMaterialRestriction()) && !"none".equals(pool.getOutMaterialRestriction()))
                 .map(InvestmentPoolBo::getId).collect(Collectors.toSet());
-        // 2. 校验调出研究报告要求（支持6个月带报告入池豁免）
+        // 2. 校验调出研究报告要求（6个月带报告入池豁免受开关控制）
         List<SecurityPoolExcelImportCheckItemDto> requiresReport = outbound.stream()
                 .filter(item -> reportPools.contains(item.getTargetPoolId())).collect(Collectors.toList());
         List<String> codes = requiresReport.stream().map(SecurityPoolExcelImportCheckItemDto::getSecurityCode)
                 .distinct().collect(Collectors.toList());
         Set<String> exemptCodes = new HashSet<>();
-        int batchSize = AutoAdjustRestrictHelper.QUERY_BATCH_SIZE;
-        for (int start = 0; start < codes.size(); start += batchSize) {
-            List<String> chunk = codes.subList(start, Math.min(start + batchSize, codes.size()));
-            securityPoolExcelImportMapper.queryClearReportExemptCodes(chunk)
-                    .forEach(code -> exemptCodes.add(code.toUpperCase(Locale.ROOT)));
+        if (recentInboundReportExemptEnabled) {
+            int batchSize = AutoAdjustRestrictHelper.QUERY_BATCH_SIZE;
+            for (int start = 0; start < codes.size(); start += batchSize) {
+                List<String> chunk = codes.subList(start, Math.min(start + batchSize, codes.size()));
+                securityPoolExcelImportMapper.queryClearReportExemptCodes(chunk)
+                        .forEach(code -> exemptCodes.add(code.toUpperCase(Locale.ROOT)));
+            }
         }
         for (SecurityPoolExcelImportCheckItemDto item : requiresReport) {
             if (!exemptCodes.contains(item.getSecurityCode().toUpperCase(Locale.ROOT))) {

@@ -1,5 +1,6 @@
 package com.znty.rrs.service;
 
+import com.znty.rrs.common.constants.BusinessSwitches;
 import com.znty.rrs.common.util.CreditBondSpecialInboundRule;
 import com.znty.rrs.common.util.CrmwBatchAdjustFlowOptionHelper;
 import com.znty.rrs.entity.securitypooladjust.RatingCompanySelectionReq;
@@ -1516,8 +1517,10 @@ public class CrmwPoolAdjustService {
         if (pool == null || reportRestriction == null || reportRestriction.isEmpty() || "none".equals(reportRestriction)) {
             return;
         }
-        // 同主体半年内有审批通过调入且真实关联有效报告时跳过本次报告校验
-        if (securityCode != null && !securityCode.isEmpty() && crmwPoolAdjustMapper.queryHasRecentInboundWithReport(securityCode)) {
+        // 同主体半年内有审批通过调入且真实关联有效报告时跳过本次报告校验（受开关控制）
+        if (BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED
+                && securityCode != null && !securityCode.isEmpty()
+                && crmwPoolAdjustMapper.queryHasRecentInboundWithReport(securityCode)) {
             return;
         }
         // 2. 检查是否已上传或选取报告，要求内部报告时必须从内部报告库选取
@@ -2318,10 +2321,11 @@ public class CrmwPoolAdjustService {
             boolean inbound = AdjustMode.IN.getCode().equals(ri.getAdjustMode());
             String reportRestriction = inbound ? pool.getInReportRestriction() : pool.getOutReportRestriction();
             String materialRestriction = inbound ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction();
-            // 仅研报限制支持同主体6个月内带报告入池豁免，其他材料限制不参与豁免
+            // 仅研报限制支持同主体6个月内带报告入池豁免（受开关控制），其他材料限制不参与豁免
             String secCode = ri.getSecurityCode() != null && !ri.getSecurityCode().isEmpty()
                     ? ri.getSecurityCode() : req.getSecurityCode();
-            boolean reportExempt = reportRestriction != null && !reportRestriction.isEmpty()
+            boolean reportExempt = BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED
+                    && reportRestriction != null && !reportRestriction.isEmpty()
                     && !"none".equals(reportRestriction)
                     && secCode != null && !secCode.isEmpty()
                     && crmwPoolAdjustMapper.queryHasRecentInboundWithReport(secCode);

@@ -149,6 +149,9 @@ public class SecurityPoolAdjustService {
     /** 信用债简易入库是否要求同发行人近180天有有效信评报告 */
     private boolean simpleInboundRecentReportRequired = BusinessSwitches.SIMPLE_INBOUND_RECENT_REPORT_REQUIRED;
 
+    /** 调库研报限制是否允许同主体近6个月带报告入池记录豁免 */
+    private boolean recentInboundReportExemptEnabled = BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED;
+
     /** ABS 跨池主体身份及已查询候选复用 */
     @Resource
     private AbsIdentityService absIdentityService;
@@ -3334,10 +3337,11 @@ public class SecurityPoolAdjustService {
             boolean groupExempt = ri.getAdjustGroupKey() != null && exemptGroups.contains(ri.getAdjustGroupKey());
             String reportRestriction = inbound ? pool.getInReportRestriction() : pool.getOutReportRestriction();
             String materialRestriction = groupExempt ? null : (inbound ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction());
-            // 仅研报限制支持同主体6个月内带报告入池豁免，其他材料限制不参与豁免
+            // 仅研报限制支持同主体6个月内带报告入池豁免（受开关控制），其他材料限制不参与豁免
             String secCode = ri.getSecurityCode() != null && !ri.getSecurityCode().isEmpty()
                     ? ri.getSecurityCode() : req.getSecurityCode();
-            boolean reportExempt = groupExempt || (reportRestriction != null && !reportRestriction.isEmpty()
+            boolean reportExempt = groupExempt || (recentInboundReportExemptEnabled
+                    && reportRestriction != null && !reportRestriction.isEmpty()
                     && !"none".equals(reportRestriction)
                     && secCode != null && !secCode.isEmpty()
                     && securityPoolAdjustMapper.queryHasRecentInboundWithReport(secCode));
@@ -5186,8 +5190,9 @@ public class SecurityPoolAdjustService {
         if (pool == null || reportRestriction == null || reportRestriction.isEmpty() || "none".equals(reportRestriction)) {
             return;
         }
-        // 1. 6个月内入池报告标记（对齐老系统 bondfileflag）：同主体半年内有审批通过调入且确有报告才跳过
-        if (securityCode != null && !securityCode.isEmpty() && securityPoolAdjustMapper.queryHasRecentInboundWithReport(securityCode)) {
+        // 1. 6个月内入池报告标记（对齐老系统 bondfileflag，受开关控制）：同主体半年内有审批通过调入且确有报告才跳过
+        if (recentInboundReportExemptEnabled && securityCode != null && !securityCode.isEmpty()
+                && securityPoolAdjustMapper.queryHasRecentInboundWithReport(securityCode)) {
             return;
         }
         boolean hasReport = (item.getCreditReportFileIndexes() != null && !item.getCreditReportFileIndexes().isEmpty())
