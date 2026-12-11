@@ -344,14 +344,14 @@
     <insert id="addSecurityInfo">
         INSERT INTO rrs_securityinfo (
             wind_code, full_name, short_name, security_type, issuer, issuer_code
-            , firstissue_date, maturity_date, delist_date, create_time, ts
+            , firstissue_date, maturity_date, delist_date, date_exists_str, create_time, ts
             , security_status, security_source, inner_issuer_rating, abs_flag, sec_id, market
             , guarant_flag, yx_flag, cj_flag, private_flag, issue_type, inright_flag
             , std_credit_flag, guarantor, guarantor_id, inner_guarantor_rating
         ) VALUES (
             #{bo.securityCode}, #{bo.securityName}, #{bo.securityName}, #{bo.securityType}, #{bo.tempCompanyNameSnapshot}, #{bo.tempCompanyCode}
             , DATE_FORMAT(#{bo.tempIssueDate}, '%Y%m%d'), DATE_FORMAT(#{bo.tempMaturityDate}, '%Y%m%d')
-            , DATE_FORMAT(#{bo.tempMaturityDate}, '%Y%m%d'), #{bo.updateTime}, #{bo.updateTime}
+            , DATE_FORMAT(#{bo.tempMaturityDate}, '%Y%m%d'), #{bo.dateExistsStr}, #{bo.updateTime}, #{bo.updateTime}
             , 'L', #{bo.securitySource}, #{bo.innerIssuerRating}, CASE WHEN #{bo.securityType} = 'abs' THEN 1 ELSE NULL END, #{bo.secId}, #{bo.securityMarket}
             , COALESCE(#{req.guarantFlag}, 0), COALESCE(#{req.yxFlag}, 0), COALESCE(#{req.cjFlag}, 0), COALESCE(#{req.privateFlag}, 0)
             , CASE WHEN #{req.privateFlag} = 1 THEN '私募' ELSE NULL END, COALESCE(#{req.inrightFlag}, 0)
@@ -368,15 +368,17 @@
            , issuer = #{tempCompanyNameSnapshot}
            , firstissue_date = DATE_FORMAT(#{tempIssueDate}, '%Y%m%d')
            , maturity_date = DATE_FORMAT(#{tempMaturityDate}, '%Y%m%d')
+           , date_exists_str = #{dateExistsStr}
            , ts = #{updateTime}
         WHERE wind_code = #{securityCode}
     </update>
 
-    <!-- 取消发行时更新临时证券主数据 -->
+    <!-- 取消发行时更新临时证券主数据，同时清空证券期限 -->
     <update id="editSecurityInfoToCancelled">
         UPDATE rrs_securityinfo
         SET delist_date = #{cancelDate}
            , end_date = #{cancelDate}
+           , date_exists_str = NULL
            , security_status = 'D'
            , ts = #{updateTime}
         WHERE wind_code = #{tempSecurityCode}

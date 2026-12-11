@@ -41,7 +41,6 @@ import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderDto;
 import com.znty.rrs.exception.BizException;
 import java.lang.reflect.Constructor;
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -3662,9 +3661,9 @@ public class SecurityPoolAdjustServiceStepTest {
         verify(mapper).queryLatestAnalysisByIssuerWithinDays("BOND1.IB", 180);
     }
 
-    /** 缺少本笔快照时，其他字段可回填最近快照，证券期限按本笔提交日计算 */
+    /** 有本笔快照时严格取快照期限（空也留白），缺少本笔快照时取主档期限 */
     @Test
-    public void queryHistoryDetailWithoutExactSnapshotShouldCalculateTermFromLog() {
+    public void queryHistoryDetailShouldUseSnapshotTermOrMasterWhenNoSnapshot() {
         SecurityPoolAdjustMapper mapper = mock(SecurityPoolAdjustMapper.class);
         SecurityPoolAdjustService service = AbsIdentityTestSupport.withIdentity(new SecurityPoolAdjustService());
         ReflectionTestUtils.setField(service, "securityPoolAdjustMapper", mapper);
@@ -3682,33 +3681,27 @@ public class SecurityPoolAdjustServiceStepTest {
         snapshot.setDateExistsStr("5年");
         when(mapper.querySecurityDetail("BOND1.IB")).thenReturn(master);
         when(mapper.queryLatestSecuritySnapshotDetailByWindCode("BOND1.IB")).thenReturn(snapshot);
-        IpAdjustLogBo log = new IpAdjustLogBo();
-        log.setSecurityCode("BOND1.IB");
-        log.setSubmitTime(Date.from(Instant.parse("2026-12-01T00:00:00Z")));
-        when(mapper.queryAdjustLogListForAudit(123L, null)).thenReturn(Collections.singletonList(log));
 
         SecurityPoolAdjustReq req = new SecurityPoolAdjustReq();
         req.setSecurityCode("BOND1.IB");
         req.setAdjustLogId(123L);
 
+        // 1. 缺少本笔快照时，其他可编辑字段可用最近快照补充，证券期限取主档
         SecurityInfoDetailDto detail = service.querySecurityDetail(req);
-
         assertThat(detail.getFullName()).isEqualTo("当前主档名称");
         assertThat(detail.getCouponRate()).isEqualTo("3.8");
-        assertThat(detail.getDateExistsStr()).isEqualTo("5天");
+        assertThat(detail.getDateExistsStr()).isEqualTo("2年");
         verify(mapper).querySecuritySnapshotDetailByAdjustLogId(123L, "BOND1.IB");
 
+        // 2. 存在本笔快照时，严格取本笔快照的期限（快照为空则留白，不回退主档）
         when(mapper.querySecuritySnapshotDetailByAdjustLogId(123L, "BOND1.IB")).thenReturn(snapshot);
         assertThat(service.querySecurityDetail(req).getDateExistsStr()).isEqualTo("5年");
 
-        snapshot.setDateExistsStr(" ");
-        when(mapper.querySecurityBoByCode("BOND1.IB")).thenReturn(master);
-        assertThat(service.querySecurityDetail(req).getDateExistsStr()).isEqualTo("5天");
-
         snapshot.setDateExistsStr(null);
-        log.setSubmitTime(null);
         assertThat(service.querySecurityDetail(req).getDateExistsStr()).isNull();
+
+        // 3. 无 adjustLogId 时无本笔快照，证券期限直接取主档
         req.setAdjustLogId(null);
-        assertThat(service.querySecurityDetail(req).getDateExistsStr()).isNull();
+        assertThat(service.querySecurityDetail(req).getDateExistsStr()).isEqualTo("2年");
     }
 }

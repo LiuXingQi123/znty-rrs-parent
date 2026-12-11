@@ -231,7 +231,7 @@ public class ForbiddenAbsPoolAdjustService {
      *
      * 执行顺序：
      * 1. ABS 禁投调整仅允许 abs_flag=1 的债券
-     * 2. 回填当前证券期限和证券品种大类（dict_security_type.category_type）
+     * 2. 回填同发行人近 180 天主体分析和证券品种大类（dict_security_type.category_type）
      * 3. 关联市场实时读取 Wind，历史快照仍保留其余业务字段
      *
      * @param req 需携带 securityCode
@@ -249,10 +249,7 @@ public class ForbiddenAbsPoolAdjustService {
         if (!Integer.valueOf(1).equals(dto.getAbsFlag())) {
             throw new BizException("非 ABS 债不允许在此调整");
         }
-        // 2. 新发起优先显示主档期限，主档期限为空时，正式证券和转正代码留白
-        // 临时代码按北京时间当天到主档摘牌日计算，摘牌日缺失或无效时留白
-        dto.setDateExistsStr(CreditBondRemainTermUtil.resolveRemainTermText(dto));
-        // 默认优先带出同发行人近 180 天内最新已审批通过调入业务的主体分析，无记录时保留主档原值
+        // 2. 默认优先带出同发行人近 180 天内最新已审批通过调入业务的主体分析，无记录时保留主档原值
         String latestAnalysis = securityPoolAdjustMapper.queryLatestAnalysisByIssuerWithinDays(
                 req.getSecurityCode(), SecurityPoolCheckRules.SIMPLE_INBOUND_HISTORY_DAYS);
         if (latestAnalysis != null && !latestAnalysis.trim().isEmpty()) {
@@ -2699,7 +2696,7 @@ public class ForbiddenAbsPoolAdjustService {
             ForbiddenAbsPoolAdjustCheckReq req, AdjustSharedData shared, List<String> matchReasons, List<String> unmatchReasons) {
         SecurityInfoBo sec = shared.getSecurityInfo();
 
-        // 1. 按新申请的期限口径判断是否不超过三年
+        // 1. 从 date_exists_str 解析证券期限并判断是否不超过 3 年
         String termText = CreditBondRemainTermUtil.resolveRemainTermText(sec);
         BigDecimal remainYears = CreditBondRemainTermUtil.parseRemainTermYears(termText);
         if (remainYears == null) {

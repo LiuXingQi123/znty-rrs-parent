@@ -5,10 +5,8 @@ import com.znty.rrs.entity.bo.SecurityInfoBo;
 import org.junit.Test;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
@@ -36,40 +34,32 @@ public class CreditBondRemainTermUtilTest {
     }
 
     @Test
-    public void temporarySecurityShouldPreferStoredTermThenUseDelistDate() {
+    public void shouldReadStoredTermWithoutRuntimeFallback() {
         SecurityInfoBo sec = new SecurityInfoBo();
         sec.setSecuritySource("temporary");
         sec.setDateExistsStr("8年");
-        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
         sec.setMaturityDate("20991231");
-        sec.setDelistDate(today.plusYears(2).plusDays(5).format(DateTimeFormatter.BASIC_ISO_DATE));
+        sec.setDelistDate("20991231");
         assertThat(CreditBondRemainTermUtil.resolveRemainTermText(sec)).isEqualTo("8年");
         sec.setDateExistsStr(" ");
-        assertThat(CreditBondRemainTermUtil.resolveRemainTermText(sec)).startsWith("2年");
-        assertThat(CreditBondRemainTermUtil.resolveRemainTermYears(sec))
-                .isGreaterThan(new BigDecimal("2")).isLessThan(new BigDecimal("3"));
+        assertThat(CreditBondRemainTermUtil.resolveRemainTermText(sec)).isNull();
+        assertThat(CreditBondRemainTermUtil.resolveRemainTermYears(sec)).isNull();
         sec.setSecuritySource("official");
         assertThat(CreditBondRemainTermUtil.resolveRemainTermText(sec)).isNull();
-        sec.setSecuritySource("temp_converted");
-        assertThat(CreditBondRemainTermUtil.resolveRemainTermText(sec)).isNull();
-        sec.setSecuritySource("temporary");
-        sec.setDelistDate("20260230");
-        assertThat(CreditBondRemainTermUtil.resolveRemainTermYears(sec)).isNull();
+        assertThat(CreditBondRemainTermUtil.resolveRemainTermText(null)).isNull();
     }
 
     @Test
-    public void historyShouldUseShanghaiSubmissionDateAndCurrentDelistDate() {
-        Date submitted = Date.from(Instant.parse("2026-12-01T16:00:00Z"));
-        SecurityInfoBo master = new SecurityInfoBo();
-        master.setDateExistsStr("8年");
-        master.setMaturityDate("20991231");
-        master.setDelistDate("20261201");
-        assertThat(CreditBondRemainTermUtil.resolveDetailRemainTermText(master, submitted)).isEqualTo("-1天");
-        assertThat(CreditBondRemainTermUtil.resolveDetailRemainTermText(master, null)).isNull();
-        master.setDelistDate(null);
-        assertThat(CreditBondRemainTermUtil.resolveDetailRemainTermText(master, submitted)).isNull();
-        master.setDelistDate("20261201Z");
-        assertThat(CreditBondRemainTermUtil.resolveDetailRemainTermText(master, submitted)).isNull();
+    public void shouldCalculateRemainTermFromTodayForTempSecurity() {
+        ZoneId shanghai = ZoneId.of("Asia/Shanghai");
+        LocalDate today = LocalDate.now(shanghai);
+        Date twoYearsLater = Date.from(today.plusYears(2).plusDays(5).atStartOfDay(shanghai).toInstant());
+        Date todayDate = Date.from(today.atStartOfDay(shanghai).toInstant());
+        Date yesterdayDate = Date.from(today.minusDays(1).atStartOfDay(shanghai).toInstant());
+        assertThat(CreditBondRemainTermUtil.calculateRemainTermFromToday(twoYearsLater)).isEqualTo("2年5天");
+        assertThat(CreditBondRemainTermUtil.calculateRemainTermFromToday(todayDate)).isEqualTo("0天");
+        assertThat(CreditBondRemainTermUtil.calculateRemainTermFromToday(yesterdayDate)).isEqualTo("-1天");
+        assertThat(CreditBondRemainTermUtil.calculateRemainTermFromToday(null)).isNull();
     }
 
     @Test

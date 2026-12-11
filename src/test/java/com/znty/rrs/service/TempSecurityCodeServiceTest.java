@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.znty.rrs.common.enums.MarketCode;
 import com.znty.rrs.common.enums.TempOprtSource;
 import com.znty.rrs.common.enums.TempStatus;
+import com.znty.rrs.common.util.CreditBondRemainTermUtil;
 import com.znty.rrs.entity.bo.AdjustSecuritySnapshotBo;
 import com.znty.rrs.entity.bo.IpAdjustLogBo;
 import com.znty.rrs.entity.bo.IpPoolStatusBo;
@@ -75,6 +76,8 @@ public class TempSecurityCodeServiceTest {
         assertThat(captor.getValue().getSecurityMarket()).isEqualTo(MarketCode.NIB.getCode());
         assertThat(captor.getValue().getTempCompanyCode()).isEqualTo("C10001");
         assertThat(captor.getValue().getSecuritySource()).isEqualTo("temporary");
+        assertThat(captor.getValue().getDateExistsStr())
+                .isEqualTo(CreditBondRemainTermUtil.calculateRemainTermFromToday(captor.getValue().getTempMaturityDate()));
     }
 
     /** 验证 CRMW 仅有流程中申请时换码并补快照，不立即出入池。 */

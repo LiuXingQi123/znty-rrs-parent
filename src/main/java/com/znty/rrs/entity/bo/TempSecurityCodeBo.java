@@ -54,6 +54,9 @@ public class TempSecurityCodeBo {
     /** 临时到期日期 */
     private Date tempMaturityDate;
 
+    /** 证券期限（展示串，写入临时证券占位主档 date_exists_str） */
+    private String dateExistsStr;
+
     /** 正式证券名称 */
     private String securityName;
 

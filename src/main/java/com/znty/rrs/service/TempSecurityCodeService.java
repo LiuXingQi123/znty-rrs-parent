@@ -8,6 +8,7 @@ import com.znty.rrs.common.enums.WindCodeChangeResult;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 import com.znty.rrs.common.PageResult;
+import com.znty.rrs.common.util.CreditBondRemainTermUtil;
 import com.znty.rrs.entity.bo.IpAdjustLogBo;
 import com.znty.rrs.entity.bo.TempSecurityCodeBo;
 import com.znty.rrs.entity.bo.SecurityInfoBo;
@@ -890,11 +891,11 @@ public class TempSecurityCodeService {
     /**
      * 新增临时证券占位主档
      *
-     * 主体内评分以提交时查到的结果为准，查不到评分时留空
+     * 主体内评分以提交时查到的结果为准，查不到评分时留空；同时按北京时间当天与临时到期日计算证券期限写入主档
      *
      * 执行顺序：
      * 1. 临时代码已被证券主档占用时拒绝新增
-     * 2. 按发行主体代码查询最新内评分
+     * 2. 按发行主体代码查询最新内评分，并按临时到期日与当天计算证券期限
      * 3. 担保债按所选担保人代码读取名称和最新内评分
      * 4. 保存临时证券占位主档
      *
@@ -919,6 +920,7 @@ public class TempSecurityCodeService {
         bo.setInnerIssuerRating(tempSecurityCodeMapper.queryCompanyInnerRating(sourceBo.getTempCompanyCode()));
         bo.setTempIssueDate(sourceBo.getTempIssueDate());
         bo.setTempMaturityDate(sourceBo.getTempMaturityDate());
+        bo.setDateExistsStr(CreditBondRemainTermUtil.calculateRemainTermFromToday(sourceBo.getTempMaturityDate()));
         bo.setUpdateTime(sourceBo.getCrteTime());
         bo.setSecuritySource("temporary");
         // 3. 担保债按所选担保人代码读取名称和最新内评分

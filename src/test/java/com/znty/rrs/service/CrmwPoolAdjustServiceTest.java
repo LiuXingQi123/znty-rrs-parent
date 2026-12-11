@@ -21,7 +21,6 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.lang.reflect.Constructor;
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -70,10 +69,6 @@ public class CrmwPoolAdjustServiceTest {
         snapshot.setDateExistsStr("5年");
         when(mapper.querySecurityDetail("BOND001")).thenReturn(master);
         when(mapper.queryLatestSecuritySnapshotDetailByWindCode("BOND001")).thenReturn(snapshot);
-        IpAdjustLogBo log = new IpAdjustLogBo();
-        log.setSecurityCode("BOND001");
-        log.setSubmitTime(Date.from(Instant.parse("2026-12-01T00:00:00Z")));
-        when(securityMapper.queryAdjustLogListForAudit(123L, null)).thenReturn(Collections.singletonList(log));
 
         CrmwPoolAdjustReq req = new CrmwPoolAdjustReq();
         req.setSecurityCode("BOND001");
@@ -87,11 +82,14 @@ public class CrmwPoolAdjustServiceTest {
         req.setAdjustLogId(123L);
         SecurityInfoDetailDto history = service.querySecurityDetail(req);
         assertThat(history.getCouponRate()).isEqualTo("3.8");
-        assertThat(history.getDateExistsStr()).isEqualTo("-5天");
+        assertThat(history.getDateExistsStr()).isEqualTo("2年");
         verify(mapper).querySecuritySnapshotDetailByAdjustLogId(123L, "BOND001");
 
         when(mapper.querySecuritySnapshotDetailByAdjustLogId(123L, "BOND001")).thenReturn(snapshot);
         assertThat(service.querySecurityDetail(req).getDateExistsStr()).isEqualTo("5年");
+
+        snapshot.setDateExistsStr(null);
+        assertThat(service.querySecurityDetail(req).getDateExistsStr()).isNull();
     }
 
     /** CRMW 标的证券应复用证券池调库的评级主体校验口径。 */

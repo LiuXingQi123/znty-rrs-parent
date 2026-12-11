@@ -273,22 +273,22 @@ public interface TempSecurityCodeMapper {
     int querySecurityInfoCount(@Param("securityCode") String securityCode);
 
     /**
-     * 新增临时证券占位主档
+     * 新增临时证券占位主档，同时写入按到期日计算的证券期限
      *
-     * @param bo 待写入主档的临时证券信息及发行主体内评分
+     * @param bo 待写入主档的临时证券信息、证券期限及发行主体内评分
      * @param req 新增请求，提供债券标记
      */
     void addSecurityInfo(@Param("bo") TempSecurityCodeBo bo, @Param("req") TempSecurityCodeReq req);
 
     /**
-     * 更新证券信息
+     * 更新证券信息，同步更新证券期限
      *
-     * @param bo 正式证券代码及用于更新主档的名称、类型、主体和日期
+     * @param bo 正式证券代码及用于更新主档的名称、类型、主体、日期和证券期限
      */
     void editSecurityInfo(TempSecurityCodeBo bo);
 
     /**
-     * 取消发行时更新临时证券主数据
+     * 取消发行时更新临时证券主数据，同时清空证券期限
      *
      * @param bo 要取消的临时证券代码、取消发行日期和更新时间
      */

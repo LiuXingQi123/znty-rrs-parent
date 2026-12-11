@@ -8,8 +8,6 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.Period;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.Date;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -18,7 +16,7 @@ import java.util.regex.Pattern;
 /**
  * 信用债剩余期限与期限档匹配工具
  *
- * 普通债和赎回期限取证券期限文本，临时代码缺少文本时按摘牌日计算，含权债还会比较以年为单位的回售期限
+ * 普通债和赎回期限直接读取证券期限文本（date_exists_str），临时代码在新增/修改到期日时按到期日与当天计算落库，含权债还会比较以年为单位的回售期限
  * 主档的总天数字段 {@code date_exists} 保留在数据和快照中，年数计算以期限文本和回售年数为准
  */
 public final class CreditBondRemainTermUtil {
@@ -47,15 +45,15 @@ public final class CreditBondRemainTermUtil {
      * 按自然日计算剩余期限并生成证券期限文本
      *
      * @param asOfDate 计算基准日期
-     * @param delistDate 摘牌日期
-     * @return 按年、月、天组成的文本，摘牌日早于基准日时带负号
+     * @param targetDate 目标日期（如到期日）
+     * @return 按年、月、天组成的文本，目标日期早于基准日时带负号
      */
-    public static String formatRemainTerm(LocalDate asOfDate, LocalDate delistDate) {
-        if (delistDate.equals(asOfDate)) {
+    public static String formatRemainTerm(LocalDate asOfDate, LocalDate targetDate) {
+        if (targetDate.equals(asOfDate)) {
             return "0天";
         }
-        boolean negative = delistDate.isBefore(asOfDate);
-        Period term = negative ? Period.between(delistDate, asOfDate) : Period.between(asOfDate, delistDate);
+        boolean negative = targetDate.isBefore(asOfDate);
+        Period term = negative ? Period.between(targetDate, asOfDate) : Period.between(asOfDate, targetDate);
         StringBuilder text = new StringBuilder(negative ? "-" : "");
         if (term.getYears() > 0) {
             text.append(term.getYears()).append("年");
@@ -70,55 +68,31 @@ public final class CreditBondRemainTermUtil {
     }
 
     /**
-     * 取新发起调库时使用的证券期限
+     * 按北京时间当天与目标日期计算证券期限文本，供临时代码新增或修改到期日落库使用
      *
-     * 1. 主档期限有值时直接使用
-     * 2. 主档期限为空时，正式证券和转正代码留白，临时代码按北京时间当天到主档摘牌日计算
+     * @param targetDate 目标日期（临时到期日）
+     * @return 证券期限文本，目标日期为空时返回 null
+     */
+    public static String calculateRemainTermFromToday(Date targetDate) {
+        if (targetDate == null) {
+            return null;
+        }
+        LocalDate endDate = targetDate.toInstant().atZone(BUSINESS_ZONE).toLocalDate();
+        return formatRemainTerm(LocalDate.now(BUSINESS_ZONE), endDate);
+    }
+
+    /**
+     * 读取证券期限文本，直接返回主档或快照上的 date_exists_str，不做实时兜底计算
      *
-     * @param sec 证券资料，含主档期限、来源和摘牌日
-     * @return 证券期限文本，计算时摘牌日缺失或无效则返回 null，页面留白
+     * @param sec 证券资料
+     * @return 证券期限文本，为空或全空白时返回 null
      */
     public static String resolveRemainTermText(SecurityInfoBo sec) {
+        if (sec == null) {
+            return null;
+        }
         String term = sec.getDateExistsStr();
-        if (term != null && !term.trim().isEmpty()) {
-            return term;
-        }
-        return "temporary".equals(sec.getSecuritySource())
-                ? calculateRemainTerm(LocalDate.now(BUSINESS_ZONE), sec.getDelistDate()) : null;
-    }
-
-    /**
-     * 按调库提交日与当前主档摘牌日计算历史详情的剩余期限
-     *
-     * @param master 当前证券主档
-     * @param submitTime 本笔调库提交时间
-     * @return 证券期限文本，缺少主档、提交时间或有效摘牌日时返回 null
-     */
-    public static String resolveDetailRemainTermText(SecurityInfoBo master, Date submitTime) {
-        if (master == null || submitTime == null) {
-            return null;
-        }
-        LocalDate submitDate = submitTime.toInstant().atZone(BUSINESS_ZONE).toLocalDate();
-        return calculateRemainTerm(submitDate, master.getDelistDate());
-    }
-
-    /**
-     * 解析主档摘牌日并按指定基准日计算期限
-     *
-     * @param asOfDate 计算基准日期
-     * @param delistDate 主档摘牌日文本
-     * @return 证券期限文本，摘牌日为空或格式无效时返回 null
-     */
-    private static String calculateRemainTerm(LocalDate asOfDate, String delistDate) {
-        if (delistDate == null || delistDate.trim().length() != 8) {
-            return null;
-        }
-        try {
-            LocalDate endDate = LocalDate.parse(delistDate.trim(), DateTimeFormatter.BASIC_ISO_DATE);
-            return formatRemainTerm(asOfDate, endDate);
-        } catch (DateTimeParseException e) {
-            return null;
-        }
+        return term != null && !term.trim().isEmpty() ? term : null;
     }
 
     /**

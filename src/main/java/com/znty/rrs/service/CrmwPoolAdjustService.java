@@ -264,10 +264,9 @@ public class CrmwPoolAdjustService {
      * 历史申请优先显示当时的证券快照，新申请以当前标的证券主档为准
      *
      * 执行顺序：
-     * 1. 校验证券代码，有调库日志 ID 时优先读取该日志的证券快照
-     * 2. 新申请读取标的证券主档，历史查询缺少本笔快照时沿用最近快照兜底
-     * 3. 新申请取当前期限，历史期限缺失时按本笔提交日和主档摘牌日计算
-     * 4. 补充新发起 ABS 的当前身份及非主体标的的市场和同券代码
+     * 1. 校验证券代码，有调库日志 ID 时优先读取该日志的证券快照（证券期限严格以快照为准）
+     * 2. 新申请或缺少本笔快照时读取标的证券主档（证券期限直接取 rrs_securityinfo），历史查询沿用最近快照兜底可编辑字段
+     * 3. 补充新发起 ABS 的当前身份及非主体标的的市场和同券代码
      *
      * @param req 标的证券代码和可选的调库日志 ID
      * @return 标的证券详情
@@ -284,8 +283,7 @@ public class CrmwPoolAdjustService {
             dto = crmwPoolAdjustMapper.querySecuritySnapshotDetailByAdjustLogId(
                     req.getAdjustLogId(), req.getSecurityCode());
         }
-        boolean hasSnapshot = dto != null;
-        // 2. 新申请读取标的证券主档，历史查询缺少本笔快照时沿用最近快照兜底
+        // 2. 新申请读取标的证券主档，历史查询缺少本笔快照时沿用最近快照兜底（证券期限直接保留主档值）
         if (dto == null) {
             SecurityInfoDetailDto master = crmwPoolAdjustMapper.querySecurityDetail(req.getSecurityCode());
             if (master == null) {
@@ -316,18 +314,7 @@ public class CrmwPoolAdjustService {
         if (CRMW_SECURITY_TYPE.equals(dto.getSecurityType())) {
             throw new BizException("标的证券不能是 CRMW 凭证");
         }
-        // 3. 新发起优先显示标的主档期限，查看或审批优先显示本笔快照期限
-        if (newAdjustment) {
-            // 主档期限为空时，正式证券和转正代码留白
-            // 临时代码按北京时间当天到主档摘牌日计算，摘牌日缺失或无效时留白
-            dto.setDateExistsStr(CreditBondRemainTermUtil.resolveRemainTermText(dto));
-        } else if (!hasSnapshot || !StringUtils.hasText(dto.getDateExistsStr())) {
-            // 本笔快照缺失或期限为空时，各类标的都按本笔调库提交日（北京时间）到当前主档摘牌日计算
-            // 没有对应日志、提交时间为空或摘牌日缺失或无效时留白
-            dto.setDateExistsStr(securityPoolAdjustService.queryHistoricalRemainTerm(req.getSecurityCode(),
-                    req.getAdjustLogId(), currentMaster, hasSnapshot));
-        }
-        // 4. 新发起的 ABS 调库补充当前身份
+        // 3. 新发起的 ABS 调库补充当前身份
         if (req.getAdjustLogId() == null && CreditBondSpecialInboundRule.isAbs(dto)) {
             dto.setAbsIdentity(absIdentityService.queryCurrentIdentity(currentMaster));
         }
@@ -3070,7 +3057,7 @@ public class CrmwPoolAdjustService {
             AdjustCheckReq req, AdjustSharedData shared, List<String> matchReasons, List<String> unmatchReasons) {
         SecurityInfoBo sec = shared.getSecurityInfo();
 
-        // 1. 按新申请的期限口径判断是否不超过三年
+        // 1. 从 date_exists_str 解析证券期限并判断是否不超过 3 年
         String termText = CreditBondRemainTermUtil.resolveRemainTermText(sec);
         BigDecimal remainYears = CreditBondRemainTermUtil.parseRemainTermYears(termText);
         if (remainYears == null) {

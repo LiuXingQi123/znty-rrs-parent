@@ -161,7 +161,7 @@ ABS 同主体证券统一按 `rrs_securityinfo.issuer_code` 关联，涵盖主�
 
 ## 证券主档差异提示
 
-ABS 申请视图 `absDetail` 的基本信息区复用 `js/security_master_diff.js` 与 `css/security_master_diff.css`，独立调用 `POST /api/v1/securityPoolAdjust/querySecurityMasterDetail`（`{ securityCode }` → `SecurityInfoDetailDto`）只读查询当前证券主档。仅用于显示差异，不调用证券池调库业务入口，不改变 ABS 原有详情取数、编辑权限、校验、提交及审批。编辑后的页面值也参与对比。ABS 新申请优先显示主档期限，临时代码期限为空时按北京时间当天与主档摘牌日计算。历史详情和审核复用证券池页面，期限规则见 [11](11-security-pool-adjust-detail.md)。
+ABS 申请视图 `absDetail` 的基本信息区复用 `js/security_master_diff.js` 与 `css/security_master_diff.css`，独立调用 `POST /api/v1/securityPoolAdjust/querySecurityMasterDetail`（`{ securityCode }` → `SecurityInfoDetailDto`）只读查询当前证券主档。仅用于显示差异，不调用证券池调库业务入口，不改变 ABS 原有详情取数、编辑权限、校验、提交及审批。编辑后的页面值也参与对比。ABS 新申请直接显示主档 `date_exists_str`。历史详情和审核复用证券池页面，期限规则见 [11](11-security-pool-adjust-detail.md)。
 
 与主档不同的字段标签以橙色突出，悬停或键盘聚焦显示页面值、主档值和本次读取时间；空值显示“（空）”，日期格式与数字小数位差异按相同内容处理，零值与空值不同。担保人主体内评分按 `innerGuarantorRating` 比较；普通/自选权益人名称与市场关联代码不参与比较。提示不覆盖表单，不进入提交参数，不改变规则依据。
 
