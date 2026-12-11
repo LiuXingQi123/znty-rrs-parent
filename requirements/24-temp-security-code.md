@@ -26,7 +26,8 @@
 | 字段 | 控件 | 匹配 |
 |---|---|---|
 | `tempSecurityCode` | el-input（`v-model.trim`，回车查询） | LIKE `xxx%` |
-| `tempSecurityName` | el-input（`v-model.trim`，回车查询） | LIKE `%xxx%` |
+| `tempSecurityFullName` | el-input（`v-model.trim`，回车查询） | LIKE `%xxx%` |
+| `tempSecurityShortName` | el-input（`v-model.trim`，回车查询） | LIKE `%xxx%` |
 | `statusList` | el-select 多选（`collapse-tags`，可清空） | `status IN (...)` |
 | `oprtSourceList` | el-select 多选（`collapse-tags`，可清空）；**默认 `['manual']`** | `oprt_source IN (...)`；取值 `manual=人工 / job=定时任务 / other=其他` |
 
@@ -34,15 +35,15 @@
 
 ### 2.2 列表查询
 
-临时证券代码按前缀匹配，临时证券名称按包含匹配。
+临时证券代码按前缀匹配，临时证券全称、临时证券简称按包含匹配。
 
 - 接口：`POST /api/v1/tempSecurityCode/queryTempSecurityCodePage`
-- 请求体：`{ tempSecurityCode, tempSecurityName, statusList, oprtSourceList, pageIndex, pageSize }`（`TempSecurityCodeReq extends PageRequest`）
+- 请求体：`{ tempSecurityCode, tempSecurityFullName, tempSecurityShortName, statusList, oprtSourceList, pageIndex, pageSize }`（`TempSecurityCodeReq extends PageRequest`）
 - 后端 `TempSecurityCodeService.queryTempSecurityCodePage`：`PageHelper.startPage(pageIndex, pageSize)` → `tempSecurityCodeMapper.queryTempSecurityCodePage(req)` → `PageInfo` → `PageResult`。
-- SQL 行为：`FROM rrs_temp_security_code t`，`LEFT JOIN dict_security_type dst_temp ON dst_temp.security_type = t.temp_security_type AND dst_temp.is_deleted = 0`（取 `tempSecurityTypeName`），`LEFT JOIN dict_security_type dst ON dst.security_type = t.security_type AND dst.is_deleted = 0`（取正式 `security_type_name`）；`<where>` 固定 `t.is_deleted=0`，再拼 `temp_security_code LIKE`、`temp_security_name LIKE`、可选 `status IN`、可选 `oprt_source IN`；排序按状态优先级 + `update_time`/`crte_time`/`id`。
+- SQL 行为：`FROM rrs_temp_security_code t`，`LEFT JOIN dict_security_type dst_temp ON dst_temp.security_type = t.temp_security_type AND dst_temp.is_deleted = 0`（取 `tempSecurityTypeName`），`LEFT JOIN dict_security_type dst ON dst.security_type = t.security_type AND dst.is_deleted = 0`（取正式 `security_type_name`）；`<where>` 固定 `t.is_deleted=0`，再拼 `temp_security_code LIKE`、`temp_security_full_name LIKE`、`temp_security_short_name LIKE`、可选 `status IN`、可选 `oprt_source IN`；排序按状态优先级 + `update_time`/`crte_time`/`id`。
 - 列表和详情统一按 `is_deleted=0` 查询有效登记，兼容过滤历史软删数据。
 - 分页：前端 `page-sizes=[10,20,50,100]`，默认 `pageSize=20`；`PageRequest` 后端 pageSize 上限 4000。
-- 表格列：序号、临时证券名称/代码/市场(el-tag)/类型(el-tag `tempSecurityTypeName`)、临时缓释凭证代码、临时关联主体(`tempCompanyNameSnapshot`)、临时发行/到期日期、状态(el-tag)、**操作来源(el-tag `oprtSource`)**、证券名称/代码/市场(el-tag)/类型(el-tag `securityTypeName`)、更新时间(`updateTime`)、操作（更新/取消发行/删除）。
+- 表格列：序号、临时证券全称/简称/代码/市场(el-tag)/类型(el-tag `tempSecurityTypeName`)、临时关联主体(`tempCompanyNameSnapshot`)、临时发行/到期日期、状态(el-tag)、**操作来源(el-tag `oprtSource`)**、证券名称/代码/市场(el-tag)/类型(el-tag `securityTypeName`)、更新时间(`updateTime`)、操作（更新/取消发行/删除）。（`tempMitigationCode` 前端隐藏但接口仍照常透传）
 
 ### 2.3 下拉选项查询
 
@@ -156,15 +157,15 @@ CRMW 按凭证、标的和日志分别留痕；重复扫描已完成事件不再
 
 | 路径 | 请求体字段 | 返回类型 | 用途 |
 |---|---|---|---|
-| `queryTempSecurityCodePage` | `tempSecurityCode?, tempSecurityName?, statusList?, oprtSourceList?, pageIndex, pageSize` | `ApiResponse<PageResult<TempSecurityCodeDto>>` | 分页查询临时代码列表；前端默认传 `oprtSourceList=['manual']` |
+| `queryTempSecurityCodePage` | `tempSecurityCode?, tempSecurityFullName?, tempSecurityShortName?, statusList?, oprtSourceList?, pageIndex, pageSize` | `ApiResponse<PageResult<TempSecurityCodeDto>>` | 分页查询临时代码列表；前端默认传 `oprtSourceList=['manual']` |
 | `queryTempSecurityCodeOptions` | `companyKeyword?`（远程搜索）/`tempCompanyCode?`（精确回显） | `ApiResponse<TempSecurityCodeDto.OptionBundle>` | 查下拉：发行主体（wind_compintroduction 最多 50 条）+ 证券类型 |
 | `queryIssuerOptionList` | `companyCode?, companyFullName?, registerNumber?` | `ApiResponse<List<IssuerOption>>` | 查询发行主体弹窗选项，最多 100 条 |
-| `addTempSecurityCode` | `tempSecurityName, tempSecurityCode, tempSecurityMarket, tempSecurityType, tempMitigationCode?, tempCompanyCode, tempIssueDate, tempMaturityDate, guarantFlag?, guarantorId?, yxFlag?, cjFlag?, privateFlag?, inrightFlag?, stdCreditFlag?` | `ApiResponse<TempSecurityCodeDto>` | 新增临时代码（status=temporary）；`guarantFlag=1` 时 `guarantorId` 必填 |
-| `editTempSecurityCodeToUpdated` | `id, tempSecurityName, tempSecurityCode, tempSecurityMarket, tempSecurityType, tempMitigationCode?, tempCompanyCode, tempIssueDate, tempMaturityDate, securityName, securityCode, securityMarket, securityType` | `ApiResponse<TempSecurityCodeDto>` | 更新为正式证券（status=updated，同步 upsert rrs_securityinfo） |
+| `addTempSecurityCode` | `tempSecurityFullName, tempSecurityShortName, tempSecurityCode, tempSecurityMarket, tempSecurityType, tempMitigationCode?, tempCompanyCode, tempIssueDate, tempMaturityDate, guarantFlag?, guarantorId?, yxFlag?, cjFlag?, privateFlag?, inrightFlag?, stdCreditFlag?` | `ApiResponse<TempSecurityCodeDto>` | 新增临时代码（status=temporary）；`guarantFlag=1` 时 `guarantorId` 必填 |
+| `editTempSecurityCodeToUpdated` | `id, tempSecurityFullName, tempSecurityShortName, tempSecurityCode, tempSecurityMarket, tempSecurityType, tempMitigationCode?, tempCompanyCode, tempIssueDate, tempMaturityDate, securityName, securityCode, securityMarket, securityType` | `ApiResponse<TempSecurityCodeDto>` | 更新为正式证券（status=updated，同步 upsert rrs_securityinfo） |
 | `editTempSecurityCodeToCancelled` | `id` | `ApiResponse<TempSecurityCodeDto>` | 取消发行（status=cancelled） |
 | `deleteTempSecurityCode` | `id` | `ApiResponse<TempSecurityCodeDto>`（实返 null） | 物理删除临时登记及对应的临时占位主档 |
 
-> `TempSecurityCodeReq extends PageRequest`，含 `id, tempSecurityName, tempSecurityCode, statusList, oprtSourceList, tempSecurityMarket, tempSecurityType, tempMitigationCode, tempCompanyCode, companyKeyword, tempIssueDate(yyyy-MM-dd), tempMaturityDate(yyyy-MM-dd), securityName, securityCode, securityMarket, securityType, operatorId`。`operatorId` **后端未使用**（无审计表），前端不传。`TempSecurityCodeDto` 含主表全字段（含 `oprtSource`）+ `tempSecurityTypeName`/`securityTypeName`（JOIN dict 得来）+ 静态内部类 `CompanyOption`/`SecurityTypeOption`/`OptionBundle`。
+> `TempSecurityCodeReq extends PageRequest`，含 `id, tempSecurityFullName, tempSecurityShortName, tempSecurityCode, statusList, oprtSourceList, tempSecurityMarket, tempSecurityType, tempMitigationCode, tempCompanyCode, companyKeyword, tempIssueDate(yyyy-MM-dd), tempMaturityDate(yyyy-MM-dd), securityName, securityCode, securityMarket, securityType, operatorId`。`operatorId` **后端未使用**（无审计表），前端不传。`TempSecurityCodeDto` 含主表全字段（含 `oprtSource`）+ `tempSecurityTypeName`/`securityTypeName`（JOIN dict 得来）+ 静态内部类 `CompanyOption`/`SecurityTypeOption`/`OptionBundle`。
 
 ---
 
@@ -174,7 +175,7 @@ CRMW 按凭证、标的和日志分别留痕；重复扫描已完成事件不再
 
 | 表 | 用途 | 关键字段/枚举 |
 |---|---|---|
-| `rrs_temp_security_code`（主表） | 临时代码 | `id, sec_id VARCHAR(100) DEFAULT NULL, temp_security_name, temp_security_code, temp_security_market, temp_security_type, temp_mitigation_code, temp_company_code, temp_company_name_snapshot, temp_issue_date DATE, temp_maturity_date DATE, security_name, security_code, security_market, security_type, update_time, status, is_deleted, oprt_source, memo, crte_time, updt_time`；`oprt_source`：manual=人工 / job=定时任务 / other=其他（仅记最近一次）；仅主键，无二级索引 |
+| `rrs_temp_security_code`（主表） | 临时代码 | `id, sec_id VARCHAR(100) DEFAULT NULL, temp_security_full_name, temp_security_short_name, temp_security_code, temp_security_market, temp_security_type, temp_mitigation_code, temp_company_code, temp_company_name_snapshot, temp_issue_date DATE, temp_maturity_date DATE, security_name, security_code, security_market, security_type, update_time, status, is_deleted, oprt_source, memo, crte_time, updt_time`；`oprt_source`：manual=人工 / job=定时任务 / other=其他（仅记最近一次）；仅主键，无二级索引 |
 | `rrs_temp_security_code_update_log`（日志表） | 替换日志 | 记录临时代码、正式代码、被替换表名、被替换记录 ID、替换状态、替换时间 |
 | `dict_security_type`（只读+校验） | 证券类型字典 | `security_type, security_type_name, category_type(bond/stock/fund/company), category_type_name, sort_order, is_deleted`；`querySecurityTypeList` 过滤 `category_type != 'company'`，`querySecurityTypeCount` 校验类型存在 |
 | `ais_inv_ods.wind_compintroduction`（跨库只读） | 发行主体 | `COMP_ID, COMP_NAME, COMP_SNAME, REGISTERNUMBER`；`queryIssuerOptionList` 最多取 100 条，`queryCompanyOptionList` 最多取 50 条，`queryCompanyByCode` 按主体代码取单条 |
@@ -218,7 +219,7 @@ CRMW 按凭证、标的和日志分别留痕；重复扫描已完成事件不再
 ## 7. 关键校验/业务规则
 
 - **新增校验** `validateAddReq`：
-  - `tempSecurityName`/`tempSecurityCode`/`tempSecurityMarket`/`tempSecurityType` 必填（`validateRequired` 空白串判定）
+  - `tempSecurityCode`/`tempSecurityMarket`/`tempSecurityType`/`tempCompanyCode`/`tempMaturityDate` 必填（`tempSecurityFullName`/`tempSecurityShortName`/`tempIssueDate` 为非必填，填写发行日期时要求到期日期晚于发行日期）
   - `tempCompanyCode` 非空（「发行主体不能为空」）
   - `tempIssueDate`/`tempMaturityDate` 必填，`tempMaturityDate` 格式为 `yyyy-MM-dd`，且 `tempMaturityDate.after(tempIssueDate)`（「到期日期必须晚于发行日期」）
   - `validateMarket(tempSecurityMarket)`：使用 `MarketCode.isValid` 校验上述 11 项市场编码，否则「临时证券市场不合法，market=...」
@@ -229,7 +230,7 @@ CRMW 按凭证、标的和日志分别留痕；重复扫描已完成事件不再
 - **主体快照** `resolveCompanyName`：`fullName` 优先，其次 `shortName`，两者皆空抛「发行主体缺少名称，companyId=...」。
 - **`rrs_securityinfo` 占位写入**：以 `securityCode` 为 `wind_code` 主键判定。市场同时写入临时代码表 `temp_security_market` 和证券表 `market`，两处均取表单选择的市场编码，`sec_id` 与登记表一致，为 `TEMP_` + 临时代码；临时代码不写 ODS，也不参与 Wind ISIN 同券关联。`issuer` 取 `tempCompanyNameSnapshot`，`issuer_code` 取 `tempCompanyCode`。表单发行/到期以 `yyyyMMdd` 写入 `firstissue_date`/`maturity_date`；起息、止息、`date_exists` 未知不写。**`security_status` 固定 `'L'`**（上市中；枚举见 `SecurityStatus`；不写则为 NULL，证券池调整 `!= 'D'` 查不到；外部无状态数据应落 `'U'`）。`create_time`/`ts` 取新增时间。转正时正式主数据已存在则不再覆盖。
 - **事务**：`addTempSecurityCode`/`editTempSecurityCodeToUpdated`/`editTempSecurityCodeToCancelled`/`deleteTempSecurityCode` 均 `@Transactional(rollbackFor = Exception.class)`。
-- **前端校验** `addRules`/`updateRules`：与后端必填项对齐（`required:true`）；日期 `value-format="yyyy-MM-dd"`；`openUpdateDialog` 回显时正式证券字段缺省取临时字段（`securityName: row.securityName || row.tempSecurityName || ''` 等）。
+- **前端校验** `addRules`/`updateRules`：与后端必填项对齐（`required:true`）；日期 `value-format="yyyy-MM-dd"`；`openUpdateDialog` 只读回显临时证券全称、简称等字段，正式证券字段默认留空待远程选券。
 
 **值得注意的不一致/风险点**：
 1. **历史软删兼容**：列表和详情过滤 `is_deleted=1` 的旧登记。

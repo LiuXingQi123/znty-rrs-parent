@@ -1707,7 +1707,7 @@ public class TempSecurityCodePersistenceTest {
                 + " JOIN rrs_temp_security_code t ON t.id=l.replace_record_id"
                 + " WHERE l.replace_table_name='rrs_temp_security_code' AND t.id=?"
                 + " AND l.temp_security_code=? AND l.security_code=?"
-                + " AND l.temp_security_name=t.temp_security_name AND l.security_name=t.security_name"
+                + " AND l.temp_security_name=COALESCE(NULLIF(t.temp_security_short_name, ''), t.temp_security_full_name) AND l.security_name=t.security_name"
                 + " AND l.temp_security_market=t.temp_security_market AND l.security_market=t.security_market"
                 + " AND l.temp_security_type=t.temp_security_type AND l.security_type=t.security_type"
                 + " AND l.replace_status='success' AND l.replace_time=t.update_time AND l.crte_time=t.update_time",
@@ -3478,7 +3478,8 @@ public class TempSecurityCodePersistenceTest {
     private TempSecurityCodeReq addReq(String code) throws Exception {
         TempSecurityCodeReq req = new TempSecurityCodeReq();
         req.setTempSecurityCode(code);
-        req.setTempSecurityName("测试临时证券");
+        req.setTempSecurityFullName("测试临时证券全称");
+        req.setTempSecurityShortName("测试临时证券");
         req.setTempSecurityMarket("NIB");
         req.setTempSecurityType("mtn");
         req.setTempCompanyCode("C10001");

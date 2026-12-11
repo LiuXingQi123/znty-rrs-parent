@@ -15,8 +15,11 @@ public class TempSecurityCodeBo {
     /** 证券 ID，新增时生成后保持固定 */
     private String secId;
 
-    /** 临时证券名称 */
-    private String tempSecurityName;
+    /** 临时证券全称 */
+    private String tempSecurityFullName;
+
+    /** 临时证券简称 */
+    private String tempSecurityShortName;
 
     /** 临时证券代码 */
     private String tempSecurityCode;

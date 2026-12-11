@@ -316,9 +316,9 @@ public class WindCodeChangeDemoDataTest {
         Timestamp originalCreateTime = Timestamp.valueOf("2026-01-01 08:00:00");
         jdbc.update("INSERT INTO rrs_securityinfo(wind_code,sec_id,short_name,security_type,security_source,security_status,create_time)"
                 + " VALUES ('A.IB','CYCLE001','循环换码测试','mtn','temporary','L',?)", originalCreateTime);
-        jdbc.update("INSERT INTO rrs_temp_security_code(sec_id,temp_security_code,temp_security_name,"
+        jdbc.update("INSERT INTO rrs_temp_security_code(sec_id,temp_security_code,temp_security_full_name,temp_security_short_name,"
                 + "temp_security_type,temp_security_market,status,is_deleted)"
-                + " VALUES ('TEMP_A.IB','A.IB','循环换码测试','mtn','NIB','temporary',0)");
+                + " VALUES ('TEMP_A.IB','A.IB','循环换码测试全称','循环换码测试','mtn','NIB','temporary',0)");
         // 通过实际的任务入口和生产 Mapper 逐条执行，以不同日期区分最新事件
         WindCodeSyncService task = createTask();
         List<String> codes = Arrays.asList("A.IB", "B.IB", "C.IB", "B.IB", "A.IB");
@@ -369,10 +369,10 @@ public class WindCodeChangeDemoDataTest {
                 + ", ('T2.IB','TEMP_T2.IB','页面临时代码','mtn','temporary','L','NIB')"
                 + ", ('A2.IB','ROUND2','预先入库的正式码','mtn','official','L','NIB')"
                 + ", ('T3.IB','ROUND3','已匹配正式标识的临时代码','mtn','temporary','L','NIB')");
-        jdbc.update("INSERT INTO rrs_temp_security_code(sec_id,temp_security_code,temp_security_name,temp_security_type,"
+        jdbc.update("INSERT INTO rrs_temp_security_code(sec_id,temp_security_code,temp_security_full_name,temp_security_short_name,temp_security_type,"
                 + "temp_security_market,security_code,status,is_deleted)"
-                + " VALUES ('TEMP_T2.IB','T2.IB','页面临时代码','mtn','NIB','A2.IB','temporary',0)"
-                + ", ('TEMP_T3.IB','T3.IB','已匹配正式标识的临时代码','mtn','NIB',NULL,'temporary',0)");
+                + " VALUES ('TEMP_T2.IB','T2.IB','页面临时代码全称','页面临时代码','mtn','NIB','A2.IB','temporary',0)"
+                + ", ('TEMP_T3.IB','T3.IB','已匹配正式标识的临时代码全称','已匹配正式标识的临时代码','mtn','NIB',NULL,'temporary',0)");
         WindCodeSyncService windTask = createTask();
 
         // 页面临时代码先由普通任务使用已入库的正式主档，另外两组先由 Wind 生成新主档

@@ -72,12 +72,41 @@ public class TempSecurityCodeServiceTest {
         ArgumentCaptor<TempSecurityCodeBo> tempCaptor = ArgumentCaptor.forClass(TempSecurityCodeBo.class);
         verify(mapper).addTempSecurityCode(tempCaptor.capture());
         assertThat(tempCaptor.getValue().getSecId()).isEqualTo(captor.getValue().getSecId());
-        assertThat(captor.getValue().getSecurityName()).isEqualTo("某基建集团临时中票");
+        assertThat(captor.getValue().getTempSecurityFullName()).isEqualTo("某基建集团有限公司临时中期票据");
+        assertThat(captor.getValue().getTempSecurityShortName()).isEqualTo("某基建集团临时中票");
         assertThat(captor.getValue().getSecurityMarket()).isEqualTo(MarketCode.NIB.getCode());
         assertThat(captor.getValue().getTempCompanyCode()).isEqualTo("C10001");
         assertThat(captor.getValue().getSecuritySource()).isEqualTo("temporary");
         assertThat(captor.getValue().getDateExistsStr())
                 .isEqualTo(CreditBondRemainTermUtil.calculateRemainTermFromToday(captor.getValue().getTempMaturityDate()));
+    }
+
+    /** 验证临时证券全称、简称和发行日期均为空时仍可正常新增 */
+    @Test
+    public void addTempSecurityCodeShouldAllowEmptyNamesAndIssueDate() throws Exception {
+        TempSecurityCodeMapper mapper = mock(TempSecurityCodeMapper.class);
+        SecurityPoolAdjustMapper adjustMapper = mock(SecurityPoolAdjustMapper.class);
+        TempSecurityCodeService service = buildService(mapper, adjustMapper);
+        TempSecurityCodeReq req = buildAddReq();
+        req.setTempSecurityFullName(null);
+        req.setTempSecurityShortName("");
+        req.setTempIssueDate(null);
+
+        TempSecurityCodeDto.CompanyOption company = new TempSecurityCodeDto.CompanyOption();
+        company.setCompanyCode("C10001");
+        company.setFullName("某基础设施建设投资集团有限公司");
+        when(mapper.queryCompanyByCode("C10001")).thenReturn(company);
+        when(mapper.querySecurityTypeCount("mtn")).thenReturn(1);
+        when(mapper.queryTempSecurityCodeCount("TMP001", null)).thenReturn(0);
+        when(mapper.querySecurityInfoCount("TMP001")).thenReturn(0);
+
+        service.addTempSecurityCode(req);
+
+        ArgumentCaptor<TempSecurityCodeBo> captor = ArgumentCaptor.forClass(TempSecurityCodeBo.class);
+        verify(mapper).addSecurityInfo(captor.capture(), eq(req));
+        assertThat(captor.getValue().getTempSecurityFullName()).isNull();
+        assertThat(captor.getValue().getTempSecurityShortName()).isEmpty();
+        assertThat(captor.getValue().getTempIssueDate()).isNull();
     }
 
     /** 验证 CRMW 仅有流程中申请时换码并补快照，不立即出入池。 */
@@ -698,7 +727,8 @@ public class TempSecurityCodeServiceTest {
     /** 构建新增请求。 */
     private TempSecurityCodeReq buildAddReq() throws Exception {
         TempSecurityCodeReq req = new TempSecurityCodeReq();
-        req.setTempSecurityName("某基建集团临时中票");
+        req.setTempSecurityFullName("某基建集团有限公司临时中期票据");
+        req.setTempSecurityShortName("某基建集团临时中票");
         req.setTempSecurityCode("TMP001");
         req.setTempSecurityMarket(MarketCode.NIB.getCode());
         req.setTempSecurityType("mtn");
@@ -720,7 +750,8 @@ public class TempSecurityCodeServiceTest {
     private TempSecurityCodeBo buildOldBo() {
         TempSecurityCodeBo bo = new TempSecurityCodeBo();
         bo.setId(1L);
-        bo.setTempSecurityName("某基建集团临时中票");
+        bo.setTempSecurityFullName("某基建集团有限公司临时中期票据");
+        bo.setTempSecurityShortName("某基建集团临时中票");
         bo.setTempSecurityCode("TMP001");
         bo.setTempSecurityMarket(MarketCode.NIB.getCode());
         bo.setTempSecurityType("mtn");

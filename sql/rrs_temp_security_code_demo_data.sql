@@ -27,17 +27,17 @@ TRUNCATE TABLE `rrs_temp_security_code_update_log`;
 -- 临时代码样例（6 条）
 -- ----------------------------------------------------------------------------
 INSERT INTO `rrs_temp_security_code` (
-    `id`, `sec_id`, `temp_security_name`, `temp_security_code`, `temp_security_market`, `temp_security_type`,
-    `temp_mitigation_code`, `temp_company_code`, `temp_company_name_snapshot`, `temp_issue_date`,
+    `id`, `sec_id`, `temp_security_full_name`, `temp_security_short_name`, `temp_security_code`, `temp_security_market`,
+    `temp_security_type`, `temp_mitigation_code`, `temp_company_code`, `temp_company_name_snapshot`, `temp_issue_date`,
     `temp_maturity_date`, `security_name`, `security_code`, `security_market`, `security_type`,
     `update_time`, `status`, `is_deleted`, `oprt_source`, `memo`, `crte_time`, `updt_time`
 ) VALUES
-(1, 'TEMP_TMP001.IB', '某交投临时中票', 'TMP001.IB', 'NIB', 'mtn', NULL, 'C10001', '某省交通投资集团有限公司', '2026-07-01', '2031-07-01', NULL, NULL, NULL, NULL, NULL, 'temporary', 0, 'manual', NULL, NOW(), NOW()),
-(2, 'TEMP_TMP002.IB', '某国贸临时资产证券化', 'TMP002.IB', 'NIB', 'abs_all', NULL, 'C10009', '某国际贸易集团有限公司', '2024-03-15', '2029-03-18', '25国贸资产证券化01', 'ABN002.IB', 'NIB', 'abs_all', '2026-06-26 10:30:00', 'updated', 0, 'manual', NULL, NOW(), NOW()),
-(3, 'TEMP_TMP003.IB', '某能源临时金融债', 'TMP003.IB', 'NIB', 'financial_bond', NULL, 'C10003', '某能源集团有限公司', '2026-08-01', '2029-08-01', NULL, NULL, NULL, NULL, '2026-06-26 11:10:00', 'cancelled', 0, 'manual', NULL, NOW(), NOW()),
-(4, 'TEMP_WCTMP001.IB', 'Wind临时换码中票', 'WCTMP001.IB', 'NIB', 'mtn', NULL, 'C10001', '某省交通投资集团有限公司', '2026-07-01', '2031-07-01', NULL, NULL, NULL, NULL, NULL, 'temporary', 0, 'manual', 'Wind待转正样例：主档已由外部映射补齐SEC_ID=S9001050，原登记身份和备注保留', NOW(), NOW()),
-(5, 'TEMP_WCTMP002.IB', 'Wind未调库临时中票', 'WCTMP002.IB', 'NIB', 'mtn', NULL, 'C10001', '某省交通投资集团有限公司', '2026-07-01', '2031-07-01', NULL, NULL, NULL, NULL, NULL, 'temporary', 0, 'manual', 'Wind待转正样例：未调库，主档已由外部映射补齐SEC_ID=S9001052', NOW(), NOW()),
-(6, 'TEMP_q26111727.IB', '反向换码临时中票', 'q26111727.IB', 'NIB', 'mtn', NULL, 'C10001', '某省交通投资集团有限公司', '2026-11-18', '2029-11-18', '反向换码中票', '102684582.IB', 'NIB', 'mtn', TIMESTAMPADD(DAY, -2, NOW()), 'updated', 0, 'manual', 'Wind反向换码演示：已由临时代码转正为102684582.IB', TIMESTAMPADD(DAY, -2, NOW()), TIMESTAMPADD(DAY, -2, NOW()));
+(1, 'TEMP_TMP001.IB', '某省交通投资集团有限公司2026年度第一期临时中期票据', '某交投临时中票', 'TMP001.IB', 'NIB', 'mtn', NULL, 'C10001', '某省交通投资集团有限公司', '2026-07-01', '2031-07-01', NULL, NULL, NULL, NULL, NULL, 'temporary', 0, 'manual', NULL, NOW(), NOW()),
+(2, 'TEMP_TMP002.IB', '某国际贸易集团有限公司2024年度临时资产支持证券', '某国贸临时资产证券化', 'TMP002.IB', 'NIB', 'abs_all', NULL, 'C10009', '某国际贸易集团有限公司', '2024-03-15', '2029-03-18', '25国贸资产证券化01', 'ABN002.IB', 'NIB', 'abs_all', '2026-06-26 10:30:00', 'updated', 0, 'manual', NULL, NOW(), NOW()),
+(3, 'TEMP_TMP003.IB', '某能源集团有限公司2026年度临时金融债券', '某能源临时金融债', 'TMP003.IB', 'NIB', 'financial_bond', NULL, 'C10003', '某能源集团有限公司', '2026-08-01', '2029-08-01', NULL, NULL, NULL, NULL, '2026-06-26 11:10:00', 'cancelled', 0, 'manual', NULL, NOW(), NOW()),
+(4, 'TEMP_WCTMP001.IB', 'Wind临时换码中期票据01', 'Wind临时换码中票', 'WCTMP001.IB', 'NIB', 'mtn', NULL, 'C10001', '某省交通投资集团有限公司', '2026-07-01', '2031-07-01', NULL, NULL, NULL, NULL, NULL, 'temporary', 0, 'manual', 'Wind待转正样例：主档已由外部映射补齐SEC_ID=S9001050，原登记身份和备注保留', NOW(), NOW()),
+(5, 'TEMP_WCTMP002.IB', 'Wind未调库临时中期票据02', 'Wind未调库临时中票', 'WCTMP002.IB', 'NIB', 'mtn', NULL, 'C10001', '某省交通投资集团有限公司', '2026-07-01', '2031-07-01', NULL, NULL, NULL, NULL, NULL, 'temporary', 0, 'manual', 'Wind待转正样例：未调库，主档已由外部映射补齐SEC_ID=S9001052', NOW(), NOW()),
+(6, 'TEMP_q26111727.IB', '反向换码临时中期票据', '反向换码临时中票', 'q26111727.IB', 'NIB', 'mtn', NULL, 'C10001', '某省交通投资集团有限公司', '2026-11-18', '2029-11-18', '反向换码中票', '102684582.IB', 'NIB', 'mtn', TIMESTAMPADD(DAY, -2, NOW()), 'updated', 0, 'manual', 'Wind反向换码演示：已由临时代码转正为102684582.IB', TIMESTAMPADD(DAY, -2, NOW()), TIMESTAMPADD(DAY, -2, NOW()));
 
 -- ----------------------------------------------------------------------------
 -- 临时代码替换日志样例（2 条）

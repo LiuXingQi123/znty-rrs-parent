@@ -11,7 +11,8 @@
     <!-- 分页查询临时代码列表 -->
     <select id="queryTempSecurityCodePage" resultType="com.znty.rrs.entity.tempsecuritycode.TempSecurityCodeDto">
         SELECT t.id
-               , t.temp_security_name
+               , t.temp_security_full_name
+               , t.temp_security_short_name
                , t.temp_security_code
                , t.temp_security_market
                , t.temp_security_type
@@ -42,8 +43,11 @@
             <if test="tempSecurityCode != null and tempSecurityCode != ''">
                 AND t.temp_security_code LIKE CONCAT(#{tempSecurityCode}, '%')
             </if>
-            <if test="tempSecurityName != null and tempSecurityName != ''">
-                AND t.temp_security_name LIKE CONCAT('%', #{tempSecurityName}, '%')
+            <if test="tempSecurityFullName != null and tempSecurityFullName != ''">
+                AND t.temp_security_full_name LIKE CONCAT('%', #{tempSecurityFullName}, '%')
+            </if>
+            <if test="tempSecurityShortName != null and tempSecurityShortName != ''">
+                AND t.temp_security_short_name LIKE CONCAT('%', #{tempSecurityShortName}, '%')
             </if>
             <if test="statusList != null and statusList.size() > 0">
                 AND t.status IN
@@ -75,7 +79,8 @@
     <select id="queryTempSecurityCodeById" resultType="com.znty.rrs.entity.bo.TempSecurityCodeBo">
         SELECT id
                , sec_id
-               , temp_security_name
+               , temp_security_full_name
+               , temp_security_short_name
                , temp_security_code
                , temp_security_market
                , temp_security_type
@@ -103,7 +108,8 @@
     <!-- 根据 ID 查询临时代码详情 -->
     <select id="queryTempSecurityCodeDetail" resultType="com.znty.rrs.entity.tempsecuritycode.TempSecurityCodeDto">
         SELECT t.id
-               , t.temp_security_name
+               , t.temp_security_full_name
+               , t.temp_security_short_name
                , t.temp_security_code
                , t.temp_security_market
                , t.temp_security_type
@@ -137,7 +143,8 @@
     <select id="queryJobReadyTempSecurityCodeList" resultType="com.znty.rrs.entity.bo.TempSecurityCodeBo">
         SELECT id
               , temp_security_code
-              , temp_security_name
+              , temp_security_full_name
+              , temp_security_short_name
               , security_code
         FROM rrs_temp_security_code
         WHERE is_deleted = 0
@@ -349,7 +356,7 @@
             , guarant_flag, yx_flag, cj_flag, private_flag, issue_type, inright_flag
             , std_credit_flag, guarantor, guarantor_id, inner_guarantor_rating
         ) VALUES (
-            #{bo.securityCode}, #{bo.securityName}, #{bo.securityName}, #{bo.securityType}, #{bo.tempCompanyNameSnapshot}, #{bo.tempCompanyCode}
+            #{bo.securityCode}, #{bo.tempSecurityFullName}, #{bo.tempSecurityShortName}, #{bo.securityType}, #{bo.tempCompanyNameSnapshot}, #{bo.tempCompanyCode}
             , DATE_FORMAT(#{bo.tempIssueDate}, '%Y%m%d'), DATE_FORMAT(#{bo.tempMaturityDate}, '%Y%m%d')
             , DATE_FORMAT(#{bo.tempMaturityDate}, '%Y%m%d'), #{bo.dateExistsStr}, #{bo.updateTime}, #{bo.updateTime}
             , 'L', #{bo.securitySource}, #{bo.innerIssuerRating}, CASE WHEN #{bo.securityType} = 'abs' THEN 1 ELSE NULL END, #{bo.secId}, #{bo.securityMarket}
@@ -409,20 +416,21 @@
     <!-- 新增临时代码 -->
     <insert id="addTempSecurityCode" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO rrs_temp_security_code (
-            temp_security_name, sec_id, temp_security_code, temp_security_market, temp_security_type, temp_mitigation_code
-            , temp_company_code, temp_company_name_snapshot, temp_issue_date, temp_maturity_date, status, is_deleted
-            , oprt_source, memo, crte_time, updt_time
+            temp_security_full_name, temp_security_short_name, sec_id, temp_security_code, temp_security_market, temp_security_type
+            , temp_mitigation_code, temp_company_code, temp_company_name_snapshot, temp_issue_date, temp_maturity_date, status
+            , is_deleted, oprt_source, memo, crte_time, updt_time
         ) VALUES (
-            #{tempSecurityName}, #{secId}, #{tempSecurityCode}, #{tempSecurityMarket}, #{tempSecurityType}, #{tempMitigationCode}
-            , #{tempCompanyCode}, #{tempCompanyNameSnapshot}, #{tempIssueDate}, #{tempMaturityDate}, #{status}, #{isDeleted}
-            , #{oprtSource}, #{memo}, #{crteTime}, #{updtTime}
+            #{tempSecurityFullName}, #{tempSecurityShortName}, #{secId}, #{tempSecurityCode}, #{tempSecurityMarket}, #{tempSecurityType}
+            , #{tempMitigationCode}, #{tempCompanyCode}, #{tempCompanyNameSnapshot}, #{tempIssueDate}, #{tempMaturityDate}, #{status}
+            , #{isDeleted}, #{oprtSource}, #{memo}, #{crteTime}, #{updtTime}
         )
     </insert>
 
     <!-- 更新临时代码为已更新：参数一律走 bo.，避免后续替换 SQL 的 id 绑定污染 WHERE -->
     <update id="editTempSecurityCodeToUpdated">
         UPDATE rrs_temp_security_code
-        SET temp_security_name = #{bo.tempSecurityName}
+        SET temp_security_full_name = #{bo.tempSecurityFullName}
+           , temp_security_short_name = #{bo.tempSecurityShortName}
            , temp_security_code = #{bo.tempSecurityCode}
            , temp_security_market = #{bo.tempSecurityMarket}
            , temp_security_type = #{bo.tempSecurityType}
@@ -939,7 +947,7 @@
             , security_market, security_type, replace_table_name, replace_record_id, replace_status
             , replace_time, crte_time
         ) VALUES (
-            #{tempSecurityName}, #{tempSecurityCode}, #{tempSecurityMarket}, #{tempSecurityType}, #{securityName}, #{securityCode}
+            COALESCE(NULLIF(#{tempSecurityShortName}, ''), #{tempSecurityFullName}), #{tempSecurityCode}, #{tempSecurityMarket}, #{tempSecurityType}, #{securityName}, #{securityCode}
             , #{securityMarket}, #{securityType}, #{replaceTableName}, #{replaceRecordId}, #{replaceStatus}
             , #{updateTime}, #{updateTime}
         )

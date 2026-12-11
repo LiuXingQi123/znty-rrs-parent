@@ -17,8 +17,11 @@ public class TempSecurityCodeReq extends PageRequest {
     /** 主键 ID */
     private Long id;
 
-    /** 临时证券名称 */
-    private String tempSecurityName;
+    /** 临时证券全称 */
+    private String tempSecurityFullName;
+
+    /** 临时证券简称 */
+    private String tempSecurityShortName;
 
     /** 临时证券代码 */
     private String tempSecurityCode;

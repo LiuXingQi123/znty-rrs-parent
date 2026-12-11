@@ -149,7 +149,8 @@ public class TempSecurityCodeService {
         }
         // 3. 准备并保存人工新增的临时代码登记
         TempSecurityCodeBo bo = new TempSecurityCodeBo();
-        bo.setTempSecurityName(req.getTempSecurityName());
+        bo.setTempSecurityFullName(req.getTempSecurityFullName());
+        bo.setTempSecurityShortName(req.getTempSecurityShortName());
         bo.setTempSecurityCode(req.getTempSecurityCode());
         bo.setSecId(TEMP_SEC_ID_PREFIX + req.getTempSecurityCode());
         bo.setTempSecurityMarket(req.getTempSecurityMarket());
@@ -413,9 +414,12 @@ public class TempSecurityCodeService {
             registration = new TempSecurityCodeBo();
             registration.setSecId(TEMP_SEC_ID_PREFIX + master.getWindCode());
             registration.setTempSecurityCode(master.getWindCode());
-            registration.setTempSecurityName(master.getShortName() == null ? master.getFullName() : master.getShortName());
+            String fullName = master.getFullName() == null ? master.getShortName() : master.getFullName();
+            String shortName = master.getShortName() == null ? master.getFullName() : master.getShortName();
+            registration.setTempSecurityFullName(fullName);
+            registration.setTempSecurityShortName(shortName);
             // 名称使用证券简称或全称，两者都没有就报错
-            validateRequired(registration.getTempSecurityName(), "Wind 旧主档缺少证券名称");
+            validateRequired(shortName, "Wind 旧主档缺少证券名称");
             registration.setTempSecurityMarket(market);
             registration.setTempSecurityType(master.getSecurityType());
             registration.setTempCompanyCode(master.getIssuerCode());
@@ -595,8 +599,9 @@ public class TempSecurityCodeService {
         TempSecurityCodeBo bo = new TempSecurityCodeBo();
         bo.setId(oldBo.getId());
         bo.setMemo(oldBo.getMemo());
-        // 旧证券的名称、代码、市场等信息继续使用原记录中的值
-        bo.setTempSecurityName(oldBo.getTempSecurityName());
+        // 旧证券的全称、简称、代码、市场等信息继续使用原记录中的值
+        bo.setTempSecurityFullName(oldBo.getTempSecurityFullName());
+        bo.setTempSecurityShortName(oldBo.getTempSecurityShortName());
         bo.setTempSecurityCode(oldBo.getTempSecurityCode());
         bo.setTempSecurityMarket(oldBo.getTempSecurityMarket());
         bo.setTempSecurityType(oldBo.getTempSecurityType());
@@ -701,13 +706,10 @@ public class TempSecurityCodeService {
      * 新增参数校验
      *
      * 执行顺序：
-     * 1. 校验临时证券名称必填
-     * 2. 校验临时证券代码必填
-     * 3. 校验临时证券市场必填
-     * 4. 校验临时证券类型必填
-     * 5. 校验临时证券市场合法性
-     * 6. 校验临时证券类型合法性
-     * 7. 校验债券标记、担保人必填和临时代码唯一性
+     * 1. 校验临时证券代码、市场、类型、发行主体和到期日期必填，填写发行日期时校验到期日期晚于发行日期
+     * 2. 校验临时证券市场合法性
+     * 3. 校验临时证券类型合法性
+     * 4. 校验债券标记、担保人必填和临时代码唯一性
      *
      * @param req 证券临时代码查询或维护请求
      */
@@ -715,31 +717,26 @@ public class TempSecurityCodeService {
         if (req == null) {
             throw new BizException("请求参数不能为空");
         }
-        // 1. 校验临时证券名称必填
-        validateRequired(req.getTempSecurityName(), "临时证券名称不能为空");
-        // 2. 校验临时证券代码必填
+        // 1. 校验临时证券代码必填
         validateRequired(req.getTempSecurityCode(), "临时证券代码不能为空");
-        // 3. 校验临时证券市场必填
+        // 校验临时证券市场必填
         validateRequired(req.getTempSecurityMarket(), "临时证券市场不能为空");
-        // 4. 校验临时证券类型必填
+        // 校验临时证券类型必填
         validateRequired(req.getTempSecurityType(), "临时证券类型不能为空");
         if (req.getTempCompanyCode() == null || req.getTempCompanyCode().trim().isEmpty()) {
             throw new BizException("发行主体不能为空");
         }
-        if (req.getTempIssueDate() == null) {
-            throw new BizException("发行日期不能为空");
-        }
         if (req.getTempMaturityDate() == null) {
             throw new BizException("到期日期不能为空");
         }
-        if (!req.getTempMaturityDate().after(req.getTempIssueDate())) {
+        if (req.getTempIssueDate() != null && !req.getTempMaturityDate().after(req.getTempIssueDate())) {
             throw new BizException("到期日期必须晚于发行日期");
         }
-        // 5. 校验临时证券市场合法性
+        // 2. 校验临时证券市场合法性
         validateMarket(req.getTempSecurityMarket(), "临时证券市场不合法");
-        // 6. 校验临时证券类型合法性
+        // 3. 校验临时证券类型合法性
         validateSecurityType(req.getTempSecurityType());
-        // 7. 校验债券标记、担保人必填和临时代码唯一性
+        // 4. 校验债券标记、担保人必填和临时代码唯一性
         if (Stream.of(req.getGuarantFlag(), req.getYxFlag(), req.getCjFlag(), req.getPrivateFlag(),
                 req.getInrightFlag(), req.getStdCreditFlag()).anyMatch(flag -> flag != null && flag != 0 && flag != 1)) {
             throw new BizException("债券标记只能为0或1");
@@ -909,7 +906,8 @@ public class TempSecurityCodeService {
             throw new BizException("临时证券代码已存在于证券主数据，tempSecurityCode=" + sourceBo.getTempSecurityCode());
         }
         TempSecurityCodeBo bo = new TempSecurityCodeBo();
-        bo.setSecurityName(sourceBo.getTempSecurityName());
+        bo.setTempSecurityFullName(sourceBo.getTempSecurityFullName());
+        bo.setTempSecurityShortName(sourceBo.getTempSecurityShortName());
         bo.setSecurityCode(sourceBo.getTempSecurityCode());
         bo.setSecId(sourceBo.getSecId());
         bo.setSecurityMarket(sourceBo.getTempSecurityMarket());
@@ -1028,7 +1026,8 @@ public class TempSecurityCodeService {
      */
     private TempSecurityCodeBo buildReplaceBo(TempSecurityCodeBo oldBo, TempSecurityCodeBo newBo) {
         TempSecurityCodeBo bo = new TempSecurityCodeBo();
-        bo.setTempSecurityName(oldBo.getTempSecurityName());
+        bo.setTempSecurityFullName(oldBo.getTempSecurityFullName());
+        bo.setTempSecurityShortName(oldBo.getTempSecurityShortName());
         bo.setTempSecurityCode(oldBo.getTempSecurityCode());
         bo.setTempSecurityMarket(oldBo.getTempSecurityMarket());
         bo.setTempSecurityType(oldBo.getTempSecurityType());

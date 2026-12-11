@@ -23,7 +23,8 @@ CREATE TABLE `rrs_temp_security_code`
 (
     `id`                         BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键 ID',
     `sec_id`                     VARCHAR(100) DEFAULT NULL            COMMENT '证券 ID',
-    `temp_security_name`         VARCHAR(200) DEFAULT NULL            COMMENT '临时证券名称',
+    `temp_security_full_name`    VARCHAR(300) DEFAULT NULL            COMMENT '临时证券全称',
+    `temp_security_short_name`   VARCHAR(100) DEFAULT NULL            COMMENT '临时证券简称',
     `temp_security_code`         VARCHAR(100) DEFAULT NULL            COMMENT '临时证券代码',
     `temp_security_market`       VARCHAR(32)  DEFAULT NULL            COMMENT '临时证券市场：SSE=上海证券交易所 / SZSE=深圳证券交易所 / NIB=银行间市场 / BSE=北京证券交易所 / COMPANY=主体 / OTC=场外市场 / QDII=其他QDII市场 / OTHER=其他',
     `temp_security_type`         VARCHAR(64)  DEFAULT NULL            COMMENT '临时证券类型编码，关联 dict_security_type.security_type',
