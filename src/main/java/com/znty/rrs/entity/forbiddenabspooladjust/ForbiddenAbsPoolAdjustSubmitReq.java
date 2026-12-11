@@ -51,6 +51,13 @@ public class ForbiddenAbsPoolAdjustSubmitReq {
     /** 调整意见 */
     private String adjustAdvice;
 
+    /**
+     * 是否放开规则
+     *
+     * true=是、false=否，未传时为 null
+     */
+    private Boolean releaseRules;
+
     /** 证券基础信息 */
     private SecurityInfoBo securityInfo;
 

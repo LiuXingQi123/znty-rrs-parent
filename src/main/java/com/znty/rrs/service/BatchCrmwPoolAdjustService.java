@@ -824,6 +824,7 @@ public class BatchCrmwPoolAdjustService {
         submitReq.setAdjustReason(req.getAdjustReason());
         // 生成写入批量调整日志的调整意见
         submitReq.setAdjustAdvice(buildBatchAdjustAdvice(req));
+        submitReq.setReleaseRules("yes".equals(req.getReleaseRules()));
         submitReq.setAdjusterId(req.getAdjusterId());
         submitReq.setAdjusterName(req.getAdjusterName());
 

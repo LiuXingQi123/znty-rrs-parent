@@ -696,6 +696,7 @@ public class BatchSecurityPoolAdjustService {
         submitReq.setAdjustReason(req.getAdjustReason());
         // 在放开主体债矩阵时将审计说明追加到调整意见
         submitReq.setAdjustAdvice(buildBatchAdjustAdvice(req));
+        submitReq.setReleaseRules("yes".equals(req.getReleaseRules()));
         submitReq.setAdjusterId(req.getAdjusterId());
         submitReq.setAdjusterName(req.getAdjusterName());
 

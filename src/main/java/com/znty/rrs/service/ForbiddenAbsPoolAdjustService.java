@@ -5688,6 +5688,7 @@ public class ForbiddenAbsPoolAdjustService {
         bo.setAdjusterName(req.getAdjusterName());
         bo.setAdjustReason(req.getAdjustReason());
         bo.setAdjustAdvice(req.getAdjustAdvice());
+        bo.setReleaseRulesFlag(req.getReleaseRules() == null ? null : (req.getReleaseRules() ? 1 : 0));
         // 4. 同一次提交共用统一提交时间，避免大批量逐条 NOW() 导致历史排序同组打散
         if (shared != null && shared.batchNoContext != null) {
             bo.setSubmitTime(shared.batchNoContext.submitTime);

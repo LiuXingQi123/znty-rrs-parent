@@ -87,6 +87,13 @@ public class IpAdjustLogBo {
     /** 调整意见 */
     private String adjustAdvice;
 
+    /**
+     * 是否放开规则
+     *
+     * 1=是、0=否
+     */
+    private Integer releaseRulesFlag;
+
     /** 提交时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date submitTime;
