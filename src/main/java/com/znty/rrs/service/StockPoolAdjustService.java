@@ -2260,8 +2260,12 @@ public class StockPoolAdjustService {
         if (ITEM_MANUAL.equals(item.getItemTag()) && restriction != null && !restriction.isEmpty() && !"none".equals(restriction)) {
             boolean hasManual = item.getReportFileIndexes() != null && !item.getReportFileIndexes().isEmpty();
             boolean hasSource = item.getReportSourceAttachmentIds() != null && !item.getReportSourceAttachmentIds().isEmpty();
-            if ((!hasManual && !hasSource) || ("internal".equals(restriction) && !hasSource)) {
-                throw new BizException("投资池要求提交符合限制的股票研究报告：" + pool.getPoolName());
+            if ("internal".equals(restriction)) {
+                if (!hasSource) {
+                    throw new BizException("目标池[" + pool.getPoolName() + "]要求内部研究报告，请在研究报告处从内部报告库选择");
+                }
+            } else if (!hasManual && !hasSource) {
+                throw new BizException("目标池[" + pool.getPoolName() + "]要求研究报告，请在研究报告处上传附件或选择报告");
             }
         }
         // 2. 按调入或调出方向校验其他材料限制与报告库来源
@@ -2278,8 +2282,12 @@ public class StockPoolAdjustService {
         }
         if (ITEM_MANUAL.equals(item.getItemTag()) && materialRestriction != null && !materialRestriction.isEmpty() && !"none".equals(materialRestriction)) {
             boolean hasMaterialManual = item.getMaterialFileIndexes() != null && !item.getMaterialFileIndexes().isEmpty();
-            if ((!hasMaterialManual && !hasMaterialSource) || ("internal".equals(materialRestriction) && !hasMaterialSource)) {
-                throw new BizException("投资池要求提交符合限制的股票其他材料：" + pool.getPoolName());
+            if ("internal".equals(materialRestriction)) {
+                if (!hasMaterialSource) {
+                    throw new BizException("目标池[" + pool.getPoolName() + "]要求其他材料必须为内部研究报告，请在其他材料处从内部报告库选择");
+                }
+            } else if (!hasMaterialManual && !hasMaterialSource) {
+                throw new BizException("目标池[" + pool.getPoolName() + "]要求其他材料，请在其他材料处上传附件或选择报告");
             }
         }
     }

@@ -822,10 +822,12 @@ public class SysAttachmentService {
         boolean needReport = !reportExempt && reportRestriction != null
                 && !reportRestriction.isEmpty() && !"none".equals(reportRestriction);
         if (needReport) {
-            if (!hasReport) {
+            if ("internal".equals(reportRestriction)) {
+                if (!hasReportSrc) {
+                    failures.add("目标池[" + poolName + "]要求内部研究报告，请在研究报告处从内部报告库选择");
+                }
+            } else if (!hasReport) {
                 failures.add("目标池[" + poolName + "]要求研究报告，请在研究报告处上传附件或选择报告");
-            } else if ("internal".equals(reportRestriction) && !hasReportSrc) {
-                failures.add("目标池[" + poolName + "]要求内部研究报告，请在研究报告处从内部报告库选择");
             }
         }
         // 已引用报告库附件时核验存在性、来源分类及股票归属，异常信息直接转为预校验失败原因
@@ -847,10 +849,12 @@ public class SysAttachmentService {
         boolean needMaterial = materialRestriction != null
                 && !materialRestriction.isEmpty() && !"none".equals(materialRestriction);
         if (needMaterial) {
-            if (!hasMaterial) {
+            if ("internal".equals(materialRestriction)) {
+                if (!hasMaterialSrc) {
+                    failures.add("目标池[" + poolName + "]要求其他材料必须为内部研究报告，请在其他材料处从内部报告库选择");
+                }
+            } else if (!hasMaterial) {
                 failures.add("目标池[" + poolName + "]要求其他材料，请在其他材料处上传附件或选择报告");
-            } else if ("internal".equals(materialRestriction) && !hasMaterialSrc) {
-                failures.add("目标池[" + poolName + "]要求其他材料必须为内部研究报告，请在其他材料处从内部报告库选择");
             }
         }
         // 已引用报告库作为其他材料时核验存在性与来源分类，异常信息直接转为预校验失败原因

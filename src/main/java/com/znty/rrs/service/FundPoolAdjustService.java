@@ -1891,18 +1891,18 @@ public class FundPoolAdjustService {
                     sysAttachmentService.validateCreditReportSources(item.getReportSourceAttachmentIds(), false);
                 }
             } else {
-                // 2. 需要报告时，检查已上传报告或已选择报告库附件
-                if (!hasManual && !hasSource) {
-                    throw new BizException("投资池要求提交基金报告：" + pool.getPoolName());
-                }
-                // 3. 要求内部报告时校验内部库来源，其他报告限制下检查已选择的报告库附件是否有效
-                if ("internal".equals(restriction)) {
+                // 2. 要求内部报告时必须从内部报告库选择，其他报告限制下检查已上传或已选择报告
+                boolean internalRequired = "internal".equals(restriction);
+                if (internalRequired) {
                     if (!hasSource) {
-                        throw new BizException("投资池要求选择有效的内部基金报告：" + pool.getPoolName());
+                        throw new BizException("目标池[" + pool.getPoolName() + "]要求内部研究报告，请在研究报告处从内部报告库选择");
                     }
-                    sysAttachmentService.validateCreditReportSources(item.getReportSourceAttachmentIds(), true);
-                } else if (hasSource) {
-                    sysAttachmentService.validateCreditReportSources(item.getReportSourceAttachmentIds(), false);
+                } else if (!hasManual && !hasSource) {
+                    throw new BizException("目标池[" + pool.getPoolName() + "]要求研究报告，请在研究报告处上传附件或选择报告");
+                }
+                // 3. 核验已选择报告库附件来源有效
+                if (hasSource) {
+                    sysAttachmentService.validateCreditReportSources(item.getReportSourceAttachmentIds(), internalRequired);
                 }
             }
         }
@@ -1924,16 +1924,16 @@ public class FundPoolAdjustService {
             }
             return;
         }
-        if (!hasMaterialManual && !hasMaterialSource) {
-            throw new BizException("投资池要求提交基金其他材料：" + pool.getPoolName());
-        }
-        if ("internal".equals(materialRestriction)) {
+        boolean materialInternalRequired = "internal".equals(materialRestriction);
+        if (materialInternalRequired) {
             if (!hasMaterialSource) {
-                throw new BizException("投资池要求选择有效的内部研究报告作为其他材料：" + pool.getPoolName());
+                throw new BizException("目标池[" + pool.getPoolName() + "]要求其他材料必须为内部研究报告，请在其他材料处从内部报告库选择");
             }
-            sysAttachmentService.validateCreditReportSources(item.getMaterialSourceAttachmentIds(), true);
-        } else if (hasMaterialSource) {
-            sysAttachmentService.validateCreditReportSources(item.getMaterialSourceAttachmentIds(), false);
+        } else if (!hasMaterialManual && !hasMaterialSource) {
+            throw new BizException("目标池[" + pool.getPoolName() + "]要求其他材料，请在其他材料处上传附件或选择报告");
+        }
+        if (hasMaterialSource) {
+            sysAttachmentService.validateCreditReportSources(item.getMaterialSourceAttachmentIds(), materialInternalRequired);
         }
     }
 

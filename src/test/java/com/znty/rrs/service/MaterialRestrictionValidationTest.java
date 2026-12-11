@@ -153,7 +153,14 @@ public class MaterialRestrictionValidationTest {
         stockItem.setAdjustMode("调入");
         assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(stockService, "validateReportRestriction", stockItem, pool, "600000.SH"))
                 .isInstanceOf(BizException.class)
-                .hasMessageContaining("股票其他材料");
+                .hasMessage("目标池[权益测试池]要求其他材料，请在其他材料处上传附件或选择报告");
+
+        StockPoolAdjustSubmitReq.AdjustItem stockOutItem = new StockPoolAdjustSubmitReq.AdjustItem();
+        stockOutItem.setItemTag("manual");
+        stockOutItem.setAdjustMode("调出");
+        assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(stockService, "validateReportRestriction", stockOutItem, pool, "600000.SH"))
+                .isInstanceOf(BizException.class)
+                .hasMessage("目标池[权益测试池]要求其他材料必须为内部研究报告，请在其他材料处从内部报告库选择");
 
         FundPoolAdjustService fundService = new FundPoolAdjustService();
         ReflectionTestUtils.setField(fundService, "sysAttachmentService", attachmentService);
@@ -163,7 +170,7 @@ public class MaterialRestrictionValidationTest {
         fundItem.setMaterialFileIndexes(Collections.singletonList(0));
         assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(fundService, "validateReportRestriction", fundItem, pool))
                 .isInstanceOf(BizException.class)
-                .hasMessageContaining("内部研究报告作为其他材料");
+                .hasMessage("目标池[权益测试池]要求其他材料必须为内部研究报告，请在其他材料处从内部报告库选择");
     }
 
     /** 股票与基金终审/重提已绑定附件复核：internal 要求内部报告库材料分类 */
@@ -201,7 +208,14 @@ public class MaterialRestrictionValidationTest {
         assertThat(bothMissing.get(0)).contains("要求研究报告");
         assertThat(bothMissing.get(1)).contains("要求其他材料");
 
-        // 2. 证券池预校验：默认关闭6个月豁免开关时，研报与其他材料均写入失败原因
+        // 2. 要求内部研究报告且未提供任何附件时，直接提示从内部报告库选择，不提示上传附件
+        List<String> internalMissing = attachmentService.collectRestrictionCheckFailures(
+                pool, "internal", false, false, null, null, "internal", false, null);
+        assertThat(internalMissing).containsExactly(
+                "目标池[境外债五级库]要求内部研究报告，请在研究报告处从内部报告库选择",
+                "目标池[境外债五级库]要求其他材料必须为内部研究报告，请在其他材料处从内部报告库选择");
+
+        // 3. 证券池预校验：默认关闭6个月豁免开关时，研报与其他材料均写入失败原因
         SecurityPoolAdjustService service = AbsIdentityTestSupport.withIdentity(new SecurityPoolAdjustService());
         SecurityPoolAdjustMapper mapper = mock(SecurityPoolAdjustMapper.class);
         when(mapper.queryHasRecentInboundWithReport("TB001JB")).thenReturn(true);
@@ -234,7 +248,7 @@ public class MaterialRestrictionValidationTest {
                 "目标池[境外债五级库]要求研究报告，请在研究报告处上传附件或选择报告",
                 "目标池[境外债五级库]要求其他材料，请在其他材料处上传附件或选择报告");
 
-        // 3. 开启6个月豁免开关后：命中6个月研报豁免时仅写入其他材料失败原因并置 canAdjust=false
+        // 4. 开启6个月豁免开关后：命中6个月研报豁免时仅写入其他材料失败原因并置 canAdjust=false
         ReflectionTestUtils.setField(service, "recentInboundReportExemptEnabled", true);
         AdjustCheckDto.CheckResultItem ri = new AdjustCheckDto.CheckResultItem();
         ri.setTargetPoolId(10L);

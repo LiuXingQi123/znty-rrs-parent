@@ -1512,15 +1512,16 @@ public class CrmwPoolAdjustService {
             return;
         }
         // 2. 检查是否已上传或选取报告，要求内部报告时必须从内部报告库选取
-        boolean hasReport = (item.getCreditReportFileIndexes() != null && !item.getCreditReportFileIndexes().isEmpty())
-                || (item.getCreditReportSourceAttachmentIds() != null && !item.getCreditReportSourceAttachmentIds().isEmpty());
-        if (!hasReport) {
-            throw new BizException("目标池[" + pool.getPoolName() + "]要求研究报告，请在研究报告处上传附件或选择报告");
-        }
-        // internal 要求从内部报告库选择，手工上传或外部报告不能替代
-        if ("internal".equals(reportRestriction)
-                && (item.getCreditReportSourceAttachmentIds() == null || item.getCreditReportSourceAttachmentIds().isEmpty())) {
-            throw new BizException("目标池[" + pool.getPoolName() + "]要求内部研究报告，请在研究报告处从内部报告库选择");
+        boolean hasSource = item.getCreditReportSourceAttachmentIds() != null && !item.getCreditReportSourceAttachmentIds().isEmpty();
+        if ("internal".equals(reportRestriction)) {
+            if (!hasSource) {
+                throw new BizException("目标池[" + pool.getPoolName() + "]要求内部研究报告，请在研究报告处从内部报告库选择");
+            }
+        } else {
+            boolean hasReport = (item.getCreditReportFileIndexes() != null && !item.getCreditReportFileIndexes().isEmpty()) || hasSource;
+            if (!hasReport) {
+                throw new BizException("目标池[" + pool.getPoolName() + "]要求研究报告，请在研究报告处上传附件或选择报告");
+            }
         }
         // 3. 校验报告库附件真实存在、未删除且来源分类匹配
         if (item.getCreditReportSourceAttachmentIds() != null && !item.getCreditReportSourceAttachmentIds().isEmpty()) {
@@ -1553,12 +1554,15 @@ public class CrmwPoolAdjustService {
             return;
         }
         // 2. 校验其他材料是否已提供，internal 必须从内部报告库选择
-        boolean hasMaterial = (item.getMaterialFileIndexes() != null && !item.getMaterialFileIndexes().isEmpty()) || hasSource;
-        if (!hasMaterial) {
-            throw new BizException("目标池[" + pool.getPoolName() + "]要求其他材料，请在其他材料处上传附件或选择报告");
-        }
-        if ("internal".equals(materialRestriction) && !hasSource) {
-            throw new BizException("目标池[" + pool.getPoolName() + "]要求其他材料必须为内部研究报告，请在其他材料处从内部报告库选择");
+        if ("internal".equals(materialRestriction)) {
+            if (!hasSource) {
+                throw new BizException("目标池[" + pool.getPoolName() + "]要求其他材料必须为内部研究报告，请在其他材料处从内部报告库选择");
+            }
+        } else {
+            boolean hasMaterial = (item.getMaterialFileIndexes() != null && !item.getMaterialFileIndexes().isEmpty()) || hasSource;
+            if (!hasMaterial) {
+                throw new BizException("目标池[" + pool.getPoolName() + "]要求其他材料，请在其他材料处上传附件或选择报告");
+            }
         }
         // 3. 校验报告库附件真实存在、未删除且来源分类匹配
         if (hasSource) {

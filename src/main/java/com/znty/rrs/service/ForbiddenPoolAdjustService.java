@@ -1834,15 +1834,17 @@ public class ForbiddenPoolAdjustService {
                 && forbiddenPoolAdjustMapper.queryHasRecentInboundWithReport(securityCode)) {
             return;
         }
-        boolean hasReport = (item.getCreditReportFileIndexes() != null && !item.getCreditReportFileIndexes().isEmpty())
-                || (item.getCreditReportSourceAttachmentIds() != null && !item.getCreditReportSourceAttachmentIds().isEmpty());
-        if (!hasReport) {
-            throw new BizException("目标池[" + pool.getPoolName() + "]要求研究报告，请在研究报告处上传附件或选择报告");
-        }
         boolean internalRequired = "internal".equals(reportRestriction);
-        if (internalRequired && (item.getCreditReportSourceAttachmentIds() == null
-                || item.getCreditReportSourceAttachmentIds().isEmpty())) {
-            throw new BizException("目标池[" + pool.getPoolName() + "]要求内部研究报告，请在研究报告处从内部报告库选择");
+        boolean hasSource = item.getCreditReportSourceAttachmentIds() != null && !item.getCreditReportSourceAttachmentIds().isEmpty();
+        if (internalRequired) {
+            if (!hasSource) {
+                throw new BizException("目标池[" + pool.getPoolName() + "]要求内部研究报告，请在研究报告处从内部报告库选择");
+            }
+        } else {
+            boolean hasReport = (item.getCreditReportFileIndexes() != null && !item.getCreditReportFileIndexes().isEmpty()) || hasSource;
+            if (!hasReport) {
+                throw new BizException("目标池[" + pool.getPoolName() + "]要求研究报告，请在研究报告处上传附件或选择报告");
+            }
         }
         // 2. 校验报告库附件真实来源、分类和有效状态
         sysAttachmentService.validateCreditReportSources(
@@ -1882,13 +1884,16 @@ public class ForbiddenPoolAdjustService {
             return;
         }
         // 3. 校验其他材料必填与内部报告库来源
-        boolean hasMaterial = (item.getMaterialFileIndexes() != null && !item.getMaterialFileIndexes().isEmpty()) || hasSource;
-        if (!hasMaterial) {
-            throw new BizException("目标池[" + pool.getPoolName() + "]要求其他材料，请在其他材料处上传附件或选择报告");
-        }
         boolean internalRequired = "internal".equals(materialRestriction);
-        if (internalRequired && !hasSource) {
-            throw new BizException("目标池[" + pool.getPoolName() + "]要求其他材料必须为内部研究报告，请在其他材料处从内部报告库选择");
+        if (internalRequired) {
+            if (!hasSource) {
+                throw new BizException("目标池[" + pool.getPoolName() + "]要求其他材料必须为内部研究报告，请在其他材料处从内部报告库选择");
+            }
+        } else {
+            boolean hasMaterial = (item.getMaterialFileIndexes() != null && !item.getMaterialFileIndexes().isEmpty()) || hasSource;
+            if (!hasMaterial) {
+                throw new BizException("目标池[" + pool.getPoolName() + "]要求其他材料，请在其他材料处上传附件或选择报告");
+            }
         }
         if (hasSource) {
             sysAttachmentService.validateCreditReportSources(item.getMaterialSourceAttachmentIds(), internalRequired);
