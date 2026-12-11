@@ -311,12 +311,12 @@
             , maturity_date, info_pledge_ratio, rating_bond_agency, rating_bond, rating_bondissuer, rating_outlook
             , guarantor, guarantor_id, agency_name, inner_issuer_rating, security_type, sec_typename
             , date_call_exists, inner_guarantor_rating, date_exists, date_exists_str, fund_use, prompt_reason
-            , analysis, value_analysis, convert_price, convert_premium_rate, date_next, delist_date
-            , term_year, term_day, maturityembedded_desc, comp_type, issue_amountact, date_repurchase_exists
-            , abs_flag, guarant_flag, guarant_type, rating_bondissuer_agency, agency_nameid, bond_biz_type
-            , abs_originator_name, abs_share_ratio, expected_maturity_date, legal_maturity_date, abs_report_org, abs_custodian
-            , company_selector, extra_ind_1, extra_ind_2, extra_ind_3, is_deleted, crte_time
-            , updt_time
+            , issuer_analysis, security_analysis, value_analysis, convert_price, convert_premium_rate, date_next
+            , delist_date, term_year, term_day, maturityembedded_desc, comp_type, issue_amountact
+            , date_repurchase_exists, abs_flag, private_flag, yx_flag, cj_flag, inright_flag
+            , std_credit_flag, guarant_flag, guarant_type, rating_bondissuer_agency, agency_nameid, bond_biz_type, abs_originator_name
+            , abs_share_ratio, expected_maturity_date, legal_maturity_date, abs_report_org, abs_custodian, company_selector
+            , extra_ind_1, extra_ind_2, extra_ind_3, is_deleted, crte_time, updt_time
         )
         SELECT #{targetAdjustLogId}
                , #{submitterId}
@@ -348,7 +348,8 @@
                , source_row.date_exists_str
                , source_row.fund_use
                , source_row.prompt_reason
-               , source_row.analysis
+               , source_row.issuer_analysis
+               , source_row.security_analysis
                , source_row.value_analysis
                , source_row.convert_price
                , source_row.convert_premium_rate
@@ -361,6 +362,11 @@
                , source_row.issue_amountact
                , source_row.date_repurchase_exists
                , source_row.abs_flag
+               , source_row.private_flag
+               , source_row.yx_flag
+               , source_row.cj_flag
+               , source_row.inright_flag
+               , source_row.std_credit_flag
                , source_row.guarant_flag
                , source_row.guarant_type
                , source_row.rating_bondissuer_agency
@@ -394,12 +400,12 @@
             , maturity_date, info_pledge_ratio, rating_bond_agency, rating_bond, rating_bondissuer, rating_outlook
             , guarantor, guarantor_id, agency_name, inner_issuer_rating, security_type, sec_typename
             , date_call_exists, inner_guarantor_rating, date_exists, date_exists_str, fund_use, prompt_reason
-            , analysis, value_analysis, convert_price, convert_premium_rate, date_next, delist_date
-            , term_year, term_day, maturityembedded_desc, comp_type, issue_amountact, date_repurchase_exists
-            , abs_flag, guarant_flag, guarant_type, rating_bondissuer_agency, agency_nameid, bond_biz_type
-            , abs_originator_name, abs_share_ratio, expected_maturity_date, legal_maturity_date, abs_report_org, abs_custodian
-            , company_selector, extra_ind_1, extra_ind_2, extra_ind_3, is_deleted, crte_time
-            , updt_time
+            , issuer_analysis, security_analysis, value_analysis, convert_price, convert_premium_rate, date_next
+            , delist_date, term_year, term_day, maturityembedded_desc, comp_type, issue_amountact
+            , date_repurchase_exists, abs_flag, private_flag, yx_flag, cj_flag, inright_flag
+            , std_credit_flag, guarant_flag, guarant_type, rating_bondissuer_agency, agency_nameid, bond_biz_type, abs_originator_name
+            , abs_share_ratio, expected_maturity_date, legal_maturity_date, abs_report_org, abs_custodian, company_selector
+            , extra_ind_1, extra_ind_2, extra_ind_3, is_deleted, crte_time, updt_time
         )
         SELECT #{targetAdjustLogId}
                , #{submitterId}
@@ -431,7 +437,8 @@
                , source_row.date_exists_str
                , source_row.fund_use
                , source_row.prompt_reason
-               , source_row.analysis
+               , source_row.issuer_analysis
+               , source_row.security_analysis
                , source_row.value_analysis
                , source_row.convert_price
                , source_row.convert_premium_rate
@@ -444,6 +451,11 @@
                , source_row.issue_amountact
                , source_row.date_repurchase_exists
                , source_row.abs_flag
+               , source_row.private_flag
+               , source_row.yx_flag
+               , source_row.cj_flag
+               , source_row.inright_flag
+               , source_row.std_credit_flag
                , source_row.guarant_flag
                , source_row.guarant_type
                , source_row.rating_bondissuer_agency
@@ -597,12 +609,13 @@
             , issue_amountplan, coupon_rate, date_inright_exists, carry_date, maturity_date, info_pledge_ratio
             , rating_bond_agency, rating_bond, rating_bondissuer, rating_outlook, guarantor, guarantor_id
             , agency_name, inner_issuer_rating, security_type, sec_typename, date_call_exists, inner_guarantor_rating
-            , date_exists, date_exists_str, fund_use, prompt_reason, analysis, value_analysis
-            , convert_price, convert_premium_rate, date_next, delist_date, term_year, term_day
-            , maturityembedded_desc, comp_type, issue_amountact, date_repurchase_exists, abs_flag, guarant_flag
-            , guarant_type, rating_bondissuer_agency, agency_nameid, bond_biz_type, abs_originator_name, abs_share_ratio
-            , expected_maturity_date, legal_maturity_date, abs_report_org, abs_custodian, company_selector, extra_ind_1
-            , extra_ind_2, extra_ind_3, is_deleted, crte_time, updt_time
+            , date_exists, date_exists_str, fund_use, prompt_reason, issuer_analysis, security_analysis
+            , value_analysis, convert_price, convert_premium_rate, date_next, delist_date, term_year
+            , term_day, maturityembedded_desc, comp_type, issue_amountact, date_repurchase_exists, abs_flag
+            , private_flag, yx_flag, cj_flag, inright_flag, std_credit_flag, guarant_flag
+            , guarant_type, rating_bondissuer_agency, agency_nameid, bond_biz_type, abs_originator_name, abs_share_ratio, expected_maturity_date
+            , legal_maturity_date, abs_report_org, abs_custodian, company_selector, extra_ind_1, extra_ind_2
+            , extra_ind_3, is_deleted, crte_time, updt_time
         )
         SELECT #{targetAdjustLogId}
                , #{submitterId}
@@ -654,7 +667,8 @@
                , source_row.date_exists_str
                , source_row.fund_use
                , source_row.prompt_reason
-               , source_row.analysis
+               , source_row.issuer_analysis
+               , source_row.security_analysis
                , source_row.value_analysis
                , source_row.convert_price
                , source_row.convert_premium_rate
@@ -667,6 +681,11 @@
                , source_row.issue_amountact
                , source_row.date_repurchase_exists
                , source_row.abs_flag
+               , source_row.private_flag
+               , source_row.yx_flag
+               , source_row.cj_flag
+               , source_row.inright_flag
+               , source_row.std_credit_flag
                , source_row.guarant_flag
                , source_row.guarant_type
                , source_row.rating_bondissuer_agency
@@ -700,12 +719,13 @@
             , issue_amountplan, coupon_rate, date_inright_exists, carry_date, maturity_date, info_pledge_ratio
             , rating_bond_agency, rating_bond, rating_bondissuer, rating_outlook, guarantor, guarantor_id
             , agency_name, inner_issuer_rating, security_type, sec_typename, date_call_exists, inner_guarantor_rating
-            , date_exists, date_exists_str, fund_use, prompt_reason, analysis, value_analysis
-            , convert_price, convert_premium_rate, date_next, delist_date, term_year, term_day
-            , maturityembedded_desc, comp_type, issue_amountact, date_repurchase_exists, abs_flag, guarant_flag
-            , guarant_type, rating_bondissuer_agency, agency_nameid, bond_biz_type, abs_originator_name, abs_share_ratio
-            , expected_maturity_date, legal_maturity_date, abs_report_org, abs_custodian, company_selector, extra_ind_1
-            , extra_ind_2, extra_ind_3, is_deleted, crte_time, updt_time
+            , date_exists, date_exists_str, fund_use, prompt_reason, issuer_analysis, security_analysis
+            , value_analysis, convert_price, convert_premium_rate, date_next, delist_date, term_year
+            , term_day, maturityembedded_desc, comp_type, issue_amountact, date_repurchase_exists, abs_flag
+            , private_flag, yx_flag, cj_flag, inright_flag, std_credit_flag, guarant_flag
+            , guarant_type, rating_bondissuer_agency, agency_nameid, bond_biz_type, abs_originator_name, abs_share_ratio, expected_maturity_date
+            , legal_maturity_date, abs_report_org, abs_custodian, company_selector, extra_ind_1, extra_ind_2
+            , extra_ind_3, is_deleted, crte_time, updt_time
         )
         SELECT #{log.id}
                , #{log.adjusterId}
@@ -741,7 +761,8 @@
                , source_row.date_exists_str
                , source_row.fund_use
                , source_row.prompt_reason
-               , source_row.analysis
+               , source_row.issuer_analysis
+               , source_row.security_analysis
                , source_row.value_analysis
                , source_row.convert_price
                , source_row.convert_premium_rate
@@ -754,6 +775,11 @@
                , source_row.issue_amountact
                , source_row.date_repurchase_exists
                , source_row.abs_flag
+               , source_row.private_flag
+               , source_row.yx_flag
+               , source_row.cj_flag
+               , source_row.inright_flag
+               , source_row.std_credit_flag
                , source_row.guarant_flag
                , source_row.guarant_type
                , source_row.rating_bondissuer_agency

@@ -479,7 +479,7 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
                     snapshot.setWindCode(log.getSecurityCode());
                     snapshot.setShortName(log.getSecurityShortName());
                     snapshot.setSecurityType(log.getSecurityType());
-                    snapshot.setAnalysis(null);
+                    snapshot.setIssuerAnalysis(null);
                     securityPoolAdjustMapper.addAdjustSecuritySnapshot(snapshot);
                 }
                 if (securityPoolAdjustMapper.addPoolStatus(log) != 1) {

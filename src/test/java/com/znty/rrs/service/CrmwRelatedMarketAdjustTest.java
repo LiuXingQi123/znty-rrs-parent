@@ -233,7 +233,7 @@ public class CrmwRelatedMarketAdjustTest {
         SecurityInfoBo edited = new SecurityInfoBo();
         edited.setWindCode("A.IB");
         edited.setShortName("名称A.IB");
-        edited.setAnalysis("本次分析");
+        edited.setIssuerAnalysis("本次分析");
         req.setSecurityInfo(edited);
         service.submitAdjustLog(req, null, new CrmwPoolAdjustService.BatchNoContext());
         assertThat(logs).extracting(IpAdjustLogBo::getSecurityCode).containsExactly("A.IB", "A.SH", "A.SZ");
@@ -248,7 +248,7 @@ public class CrmwRelatedMarketAdjustTest {
         verify(mapper, times(3)).addAdjustSecuritySnapshotCrmw(snapshots.capture());
         assertThat(snapshots.getAllValues()).extracting(AdjustSecuritySnapshotCrmwBo::getWindCode)
                 .containsExactly("A.IB", "A.SH", "A.SZ");
-        assertThat(snapshots.getAllValues()).extracting(AdjustSecuritySnapshotCrmwBo::getAnalysis).containsOnly("本次分析");
+        assertThat(snapshots.getAllValues()).extracting(AdjustSecuritySnapshotCrmwBo::getIssuerAnalysis).containsOnly("本次分析");
     }
 
     /** 直通出池只删除相同凭证下每个实际标的组合。 */

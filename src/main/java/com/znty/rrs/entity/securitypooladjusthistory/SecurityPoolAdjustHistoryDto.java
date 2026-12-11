@@ -66,6 +66,13 @@ public class SecurityPoolAdjustHistoryDto {
      */
     private Integer cjFlag;
 
+    /**
+     * 是否私募
+     *
+     * 1=是、0=否
+     */
+    private Integer privateFlag;
+
     /** 发行方式 */
     private String issueType;
 

@@ -112,9 +112,7 @@ public class SecurityPoolAdjustHistoryService {
             target.setGuarantLabel(QueryListExportHelper.yesNo(QueryListExportHelper.isOne(source.getGuarantFlag())));
             target.setYxLabel(QueryListExportHelper.yesNo(QueryListExportHelper.isOne(source.getYxFlag())));
             target.setCjLabel(QueryListExportHelper.yesNo(QueryListExportHelper.isOne(source.getCjFlag())));
-            target.setPrivateLabel(QueryListExportHelper.yesNo(
-                    QueryListExportHelper.containsPrivate(source.getIssueType())
-                            || QueryListExportHelper.containsPrivate(source.getInnerClass())));
+            target.setPrivateLabel(QueryListExportHelper.yesNo(QueryListExportHelper.isOne(source.getPrivateFlag())));
             target.setInrightLabel(QueryListExportHelper.yesNo(QueryListExportHelper.isOne(source.getInrightFlag())));
             target.setStdCreditLabel(QueryListExportHelper.yesNo(QueryListExportHelper.isOne(source.getStdCreditFlag())));
             result.add(target);

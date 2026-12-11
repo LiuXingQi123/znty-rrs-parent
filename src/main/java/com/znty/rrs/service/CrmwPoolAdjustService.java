@@ -302,11 +302,11 @@ public class CrmwPoolAdjustService {
                 // 用最近的调库快照回填可编辑字段
                 overlayEditableFieldsFromSnapshot(master, latestSnapshot);
             }
-            // 默认优先带出同发行人近 180 天内最新已审批通过调入业务的证券分析，无记录时保留主档原值
+            // 默认优先带出同发行人近 180 天内最新已审批通过调入业务的主体分析，无记录时保留主档原值
             String latestAnalysis = securityPoolAdjustMapper.queryLatestAnalysisByIssuerWithinDays(
                     req.getSecurityCode(), SecurityPoolCheckRules.SIMPLE_INBOUND_HISTORY_DAYS);
             if (latestAnalysis != null && !latestAnalysis.trim().isEmpty()) {
-                master.setAnalysis(latestAnalysis);
+                master.setIssuerAnalysis(latestAnalysis);
             }
             dto = master;
         }
@@ -373,7 +373,8 @@ public class CrmwPoolAdjustService {
         master.setDateExists(snapshot.getDateExists());
         master.setFundUse(snapshot.getFundUse());
         master.setPromptReason(snapshot.getPromptReason());
-        master.setAnalysis(snapshot.getAnalysis());
+        master.setIssuerAnalysis(snapshot.getIssuerAnalysis());
+        master.setSecurityAnalysis(snapshot.getSecurityAnalysis());
         master.setValueAnalysis(snapshot.getValueAnalysis());
         master.setConvertPremiumRate(snapshot.getConvertPremiumRate());
         master.setAbsOriginatorName(snapshot.getAbsOriginatorName());
@@ -2026,7 +2027,8 @@ public class CrmwPoolAdjustService {
         current.setDateExists(changedField.getDateExists());
         current.setFundUse(changedField.getFundUse());
         current.setPromptReason(changedField.getPromptReason());
-        current.setAnalysis(changedField.getAnalysis());
+        current.setIssuerAnalysis(changedField.getIssuerAnalysis());
+        current.setSecurityAnalysis(changedField.getSecurityAnalysis());
         current.setValueAnalysis(changedField.getValueAnalysis());
         current.setConvertPremiumRate(changedField.getConvertPremiumRate());
         // convertPrice、dateNext、dateRepurchaseExists、guarantFlag、guarantType、absFlag 当前页面不可编辑，保留数据库原值
@@ -3082,8 +3084,7 @@ public class CrmwPoolAdjustService {
         // 2. 排除永续债、私募债和 ABS 债
         boolean isPerpetual = sec.getYxFlag() != null && sec.getYxFlag() == 1;
         boolean isAbs = sec.getAbsFlag() != null && sec.getAbsFlag() == 1;
-        boolean isPrivatePlacement = (sec.getIssueType() != null && sec.getIssueType().contains("私募"))
-                || (sec.getInnerClass() != null && sec.getInnerClass().contains("私募"));
+        boolean isPrivatePlacement = CreditBondSpecialInboundRule.isPrivateBond(sec);
         if (isPerpetual) {
             unmatchReasons.add("债券为永续债，不符合白名单条件");
         } else if (isAbs) {
@@ -3614,12 +3615,12 @@ public class CrmwPoolAdjustService {
      * 审批通过后将单笔手工调库快照中的分析文本与转股溢价率回写标的证券主档
      *
      * 仅当同批日志包含「手工调整」时才回写，批量调整、Excel 导入及自动任务不覆盖主档；
-     * 仅更新价值投资分析、转股溢价率、募集资金用途、观察事项、证券分析五个字段，不改其他主档列
+     * 仅更新价值投资分析、转股溢价率、募集资金用途、观察事项、主体分析、证券分析六个字段，不改其他主档列
      *
      * 执行顺序：
      * 1. 检查同批日志是否包含单笔手工调整，不包含则直接跳过
      * 2. 按标的证券代码去重，优先取手工调整日志读取本笔 CRMW 快照
-     * 3. 查到快照时将分析文本与转股溢价率五个字段回写 rrs_securityinfo
+     * 3. 查到快照时将分析文本与转股溢价率六个字段回写 rrs_securityinfo
      *
      * @param logList 已通过最终复核的完整调库日志组
      */
@@ -3669,7 +3670,7 @@ public class CrmwPoolAdjustService {
     public void applyPoolStatusChanges(List<IpAdjustLogBo> logList) {
         // 1. 确认本次审批通过的 ABS 主体身份
         absIdentityService.processCrmwApproval(logList, true);
-        // 将单笔手工调库快照中的分析文本与转股溢价率五个字段回写标的证券主档
+        // 将单笔手工调库快照中的分析文本与转股溢价率六个字段回写标的证券主档
         syncManualSnapshotAnalysisToMaster(logList);
 
         // 2. 识别 Excel 主项批次，让配套项沿用同一落池口径

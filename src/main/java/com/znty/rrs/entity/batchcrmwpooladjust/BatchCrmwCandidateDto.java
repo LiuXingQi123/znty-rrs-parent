@@ -54,6 +54,13 @@ public class BatchCrmwCandidateDto {
      */
     private Integer cjFlag;
 
+    /**
+     * 标的证券是否私募
+     *
+     * 1=是、0=否
+     */
+    private Integer privateFlag;
+
     /** 标的证券发行方式 */
     private String issueType;
 

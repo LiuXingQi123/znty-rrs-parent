@@ -304,11 +304,11 @@ public class SecurityPoolAdjustService {
             BeanUtils.copyProperties(master, currentMaster);
             // 将快照中的「可编辑业务字段」覆盖到主档详情上
             overlayEditableFieldsFromSnapshot(master, latestSnapshot);
-            // 默认带出同发行人近 180 天内最新已审批通过调入业务的证券分析
+            // 默认带出同发行人近 180 天内最新已审批通过调入业务的主体分析
             String latestAnalysis = securityPoolAdjustMapper.queryLatestAnalysisByIssuerWithinDays(
                     req.getSecurityCode(), SecurityPoolCheckRules.SIMPLE_INBOUND_HISTORY_DAYS);
             if (latestAnalysis != null && !latestAnalysis.trim().isEmpty()) {
-                master.setAnalysis(latestAnalysis);
+                master.setIssuerAnalysis(latestAnalysis);
             }
             dto = master;
         }
@@ -661,7 +661,8 @@ public class SecurityPoolAdjustService {
         master.setDateExists(snapshot.getDateExists());
         master.setFundUse(snapshot.getFundUse());
         master.setPromptReason(snapshot.getPromptReason());
-        master.setAnalysis(snapshot.getAnalysis());
+        master.setIssuerAnalysis(snapshot.getIssuerAnalysis());
+        master.setSecurityAnalysis(snapshot.getSecurityAnalysis());
         master.setValueAnalysis(snapshot.getValueAnalysis());
         master.setConvertPremiumRate(snapshot.getConvertPremiumRate());
     }
@@ -1382,7 +1383,7 @@ public class SecurityPoolAdjustService {
                     }
                 }
                 if (needsBatchOrImportSnapshot(shared.securityInfo)) {
-                    // 仅 ABS 债与担保债生成快照，并清空证券分析字段
+                    // 仅 ABS 债与担保债生成快照，并清空主体分析字段
                     req.setSecurityInfo(copySnapshotSourceWithoutAnalysis(shared.securityInfo));
                 }
             }
@@ -1547,21 +1548,21 @@ public class SecurityPoolAdjustService {
     }
 
     /**
-     * 复制证券主档作为快照来源，并清空证券分析字段
+     * 复制证券主档作为快照来源，并清空主体分析字段
      *
      * 执行顺序：
      * 1. 拷贝证券基础信息，避免修改共享主档对象
-     * 2. 将证券分析字段置空，使批量与导入记录不计入快速入库 180 天证券分析资格
+     * 2. 将主体分析字段置空，使批量与导入记录不计入快速入库 180 天主体分析资格
      *
      * @param source 本次复核后的证券信息
-     * @return 不含证券分析字段的快照来源
+     * @return 不含主体分析字段的快照来源
      */
     private SecurityInfoBo copySnapshotSourceWithoutAnalysis(SecurityInfoBo source) {
         // 1. 拷贝证券基础信息，避免修改共享主档对象
         SecurityInfoBo copy = new SecurityInfoBo();
         BeanUtils.copyProperties(source, copy);
-        // 2. 清空证券分析字段，避免批量与导入记录参与 180 天证券分析资格判定
-        copy.setAnalysis(null);
+        // 2. 清空主体分析字段，避免批量与导入记录参与 180 天主体分析资格判定
+        copy.setIssuerAnalysis(null);
         return copy;
     }
 
@@ -1570,7 +1571,7 @@ public class SecurityPoolAdjustService {
      *
      * 执行顺序：
      * 1. 复用本批已读取的数据，复核本组证券、评级主体和调库明细
-     * 2. 统一复制证券和担保人资料作为快照来源，并清空证券分析字段
+     * 2. 统一复制证券和担保人资料作为快照来源，并清空主体分析字段
      * 3. 提交本组调库，保存快照并处理直通落池
      *
      * @param requests 本批调库请求
@@ -1586,7 +1587,7 @@ public class SecurityPoolAdjustService {
         for (SecurityPoolAdjustSubmitReq req : requests) {
             // 1. 复核本组证券、评级主体和调库明细
             SubmitSharedData shared = prepareSubmitSharedData(req, batchNoContext, batch);
-            // 2. 仅 ABS 债与担保债保存快照，且批量调整不写入证券分析字段
+            // 2. 仅 ABS 债与担保债保存快照，且批量调整不写入主体分析字段
             if (needsBatchOrImportSnapshot(shared.securityInfo)) {
                 req.setSecurityInfo(copySnapshotSourceWithoutAnalysis(shared.securityInfo));
             }
@@ -1637,7 +1638,7 @@ public class SecurityPoolAdjustService {
             }
             sharedDataList.add(shared);
             if (needsBatchOrImportSnapshot(shared.securityInfo)) {
-                // 仅 ABS 债与担保债生成快照，并清空证券分析字段
+                // 仅 ABS 债与担保债生成快照，并清空主体分析字段
                 req.setSecurityInfo(copySnapshotSourceWithoutAnalysis(shared.securityInfo));
             }
         }
@@ -1867,7 +1868,7 @@ public class SecurityPoolAdjustService {
             }
             if (req.getSecurityInfo() == null) {
                 if (needsBatchOrImportSnapshot(shared.securityInfo)) {
-                    // 仅 ABS 债与担保债生成快照，并清空证券分析字段
+                    // 仅 ABS 债与担保债生成快照，并清空主体分析字段
                     req.setSecurityInfo(copySnapshotSourceWithoutAnalysis(shared.securityInfo));
                 }
             }
@@ -3078,7 +3079,8 @@ public class SecurityPoolAdjustService {
         current.setDateExists(changedField.getDateExists());
         current.setFundUse(changedField.getFundUse());
         current.setPromptReason(changedField.getPromptReason());
-        current.setAnalysis(changedField.getAnalysis());
+        current.setIssuerAnalysis(changedField.getIssuerAnalysis());
+        current.setSecurityAnalysis(changedField.getSecurityAnalysis());
         current.setValueAnalysis(changedField.getValueAnalysis());
         current.setConvertPremiumRate(changedField.getConvertPremiumRate());
         // convertPrice、dateNext、dateRepurchaseExists、guarantFlag、guarantType、absFlag 当前页面不可编辑，保留数据库原值
@@ -3834,7 +3836,7 @@ public class SecurityPoolAdjustService {
      * 1. 当前规则唯一允许的层级为信用债一至三级，且目标池本身在准入范围内
      * 2. 同发行人债券近180天以非简易入库流程进入过信用债大库任意层级，含升库和降库
      * 3. 信评附件开关开启时，检查同发行人近 180 天实际入库的调入业务是否有信评附件
-     * 4. 检查同发行人近 180 天创建的已通过调入日志是否有有效证券分析
+     * 4. 检查同发行人近 180 天创建的已通过调入日志是否有有效主体分析
      * 5. 满足对应债券类型的附加要求
      *
      * @param req 调库校验请求
@@ -4446,12 +4448,12 @@ public class SecurityPoolAdjustService {
      * 审批通过后将单笔手工调库快照中的分析文本与转股溢价率回写证券主档
      *
      * 仅当同批日志包含「手工调整」时才回写，批量调整、Excel 导入及自动任务不覆盖主档；
-     * 仅更新价值投资分析、转股溢价率、募集资金用途、观察事项、证券分析五个字段，不改其他主档列
+     * 仅更新价值投资分析、转股溢价率、募集资金用途、观察事项、主体分析、证券分析六个字段，不改其他主档列
      *
      * 执行顺序：
      * 1. 检查同批日志是否包含单笔手工调整，不包含则直接跳过
      * 2. 按证券代码去重，优先取手工调整日志读取本笔快照
-     * 3. 查到快照时将分析文本与转股溢价率五个字段回写 rrs_securityinfo
+     * 3. 查到快照时将分析文本与转股溢价率六个字段回写 rrs_securityinfo
      *
      * @param logList 已通过最终复核的调库日志集合
      */
@@ -4514,7 +4516,7 @@ public class SecurityPoolAdjustService {
         if (!ordinaryOnly) {
             absIdentityService.approveIdentities(logList);
         }
-        // 将单笔手工调库快照中的分析文本与转股溢价率五个字段回写证券主档
+        // 将单笔手工调库快照中的分析文本与转股溢价率六个字段回写证券主档
         syncManualSnapshotAnalysisToMaster(logList);
 
         // 2. 与最终复核使用同一来源口径，普通手工和批量调整不受影响

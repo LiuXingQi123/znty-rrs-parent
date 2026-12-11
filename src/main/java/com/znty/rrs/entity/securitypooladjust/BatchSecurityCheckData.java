@@ -133,7 +133,7 @@ public class BatchSecurityCheckData {
     /** 同发行人的简易入库信评附件资格 */
     public final Set<String> recentReportIssuers = new HashSet<>();
 
-    /** 同发行人的简易入库证券分析资格 */
+    /** 同发行人的简易入库主体分析资格 */
     public final Set<String> recentAnalysisIssuers = new HashSet<>();
 
     /** 同发行人近六个月报告豁免资格 */

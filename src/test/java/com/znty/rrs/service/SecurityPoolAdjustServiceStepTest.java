@@ -1359,7 +1359,7 @@ public class SecurityPoolAdjustServiceStepTest {
         poolMap.put(6L, level5);
         SecurityInfoBo sec = new SecurityInfoBo();
         sec.setSecurityType("corporate_bond");
-        sec.setIssueType("私募债");
+        sec.setPrivateFlag(1);
         sec.setInnerIssuerRating("1");
         sec.setDateExistsStr("5年1天");
         CreditBondTermBucketBo gt5 = new CreditBondTermBucketBo();
@@ -1564,7 +1564,7 @@ public class SecurityPoolAdjustServiceStepTest {
         List<InvestmentPoolBo> pools = buildCreditBondTreeWithSpecial();
         SecurityInfoBo sec = new SecurityInfoBo();
         sec.setSecurityType("corporate_bond");
-        sec.setIssueType("私募");
+        sec.setPrivateFlag(1);
         sec.setInnerIssuerRating("2");
         sec.setDateExistsStr("5年1天");
         when(adjustMapper.querySecurityBoByCode("PPB.IB")).thenReturn(sec);
@@ -1593,7 +1593,7 @@ public class SecurityPoolAdjustServiceStepTest {
         List<InvestmentPoolBo> pools = buildCreditBondTreeWithSpecial();
         SecurityInfoBo sec = new SecurityInfoBo();
         sec.setSecurityType("corporate_bond");
-        sec.setIssueType("私募");
+        sec.setPrivateFlag(1);
         sec.setInnerIssuerRating("2");
         sec.setDateExistsStr("5年1天");
         when(adjustMapper.querySecurityBoByCode("PPB2.IB")).thenReturn(sec);
@@ -1622,7 +1622,7 @@ public class SecurityPoolAdjustServiceStepTest {
         List<InvestmentPoolBo> pools = buildCreditBondTreeWithSpecial();
         SecurityInfoBo sec = new SecurityInfoBo();
         sec.setSecurityType("corporate_bond");
-        sec.setIssueType("私募");
+        sec.setPrivateFlag(1);
         sec.setInnerIssuerRating("1");
         sec.setDateExistsStr("5年1天");
         when(adjustMapper.querySecurityBoByCode("PPB1.IB")).thenReturn(sec);
@@ -1652,7 +1652,7 @@ public class SecurityPoolAdjustServiceStepTest {
         List<InvestmentPoolBo> pools = buildCreditBondTreeWithSpecial();
         SecurityInfoBo sec = new SecurityInfoBo();
         sec.setSecurityType("corporate_bond");
-        sec.setIssueType("私募");
+        sec.setPrivateFlag(1);
         sec.setCjFlag(1);
         sec.setYxFlag(1);
         sec.setGuarantFlag(1);
@@ -3657,7 +3657,7 @@ public class SecurityPoolAdjustServiceStepTest {
 
         assertThat(detail.getCouponRate()).isEqualTo("3.2");
         assertThat(detail.getDateExistsStr()).isEqualTo("2年");
-        assertThat(detail.getAnalysis()).isEqualTo("同发行人最新证券分析内容");
+        assertThat(detail.getIssuerAnalysis()).isEqualTo("同发行人最新证券分析内容");
         verify(mapper, never()).queryLatestSecuritySnapshotDetailByWindCode("BOND1.IB");
         verify(mapper).queryLatestAnalysisByIssuerWithinDays("BOND1.IB", 180);
     }

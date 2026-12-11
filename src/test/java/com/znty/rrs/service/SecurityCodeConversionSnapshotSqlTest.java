@@ -53,14 +53,14 @@ public class SecurityCodeConversionSnapshotSqlTest {
         jdbc.execute("CREATE TABLE IF NOT EXISTS ip_grade_rule_alert(security_code VARCHAR(100),alert_status VARCHAR(10),is_deleted INT)");
         jdbc.execute("CREATE TABLE IF NOT EXISTS sys_imp_tmp(imp_id VARCHAR(100),is_deleted INT,save_rslt VARCHAR(10),template_code VARCHAR(100))");
         jdbc.execute("CREATE TABLE IF NOT EXISTS sys_imp_tmp_detl(imp_id VARCHAR(100),is_deleted INT,fld001 VARCHAR(100),fld004 VARCHAR(100))");
-        jdbc.update("INSERT INTO rrs_securityinfo(wind_code,full_name,short_name,security_type,coupon_rate,maturity_date,analysis) VALUES"
+        jdbc.update("INSERT INTO rrs_securityinfo(wind_code,full_name,short_name,security_type,coupon_rate,maturity_date,issuer_analysis) VALUES"
                 + " ('T.IB','临时全称','临时简称','mtn','1.0','20300101','临时主档'),"
                 + " ('B.IB','正式全称','正式简称','mtn','3.5','20351231','正式主档分析'),"
                 + " ('X.IB','另一标的全称','另一标的','mtn','4.2','20361231','标的主档分析')");
         jdbc.update("INSERT INTO ip_adjust_log(id,security_code,security_type,pool_type,crmw_scode,audit_status,adjuster_id,is_deleted)"
                 + " VALUES (11,'T.IB','mtn','credit_bond',NULL,'00','u1',0),(12,'X.IB','mtn','crmw','T.IB','11','u2',0)");
-        jdbc.update("INSERT INTO ip_adjust_security_snapshot(id,adjust_log_id,wind_code,analysis,is_deleted) VALUES(21,11,'T.IB','旧分析',0)");
-        jdbc.update("INSERT INTO ip_adjust_security_snapshot_crmw(id,adjust_log_id,wind_code,crmw_scode,analysis,is_deleted)"
+        jdbc.update("INSERT INTO ip_adjust_security_snapshot(id,adjust_log_id,wind_code,issuer_analysis,is_deleted) VALUES(21,11,'T.IB','旧分析',0)");
+        jdbc.update("INSERT INTO ip_adjust_security_snapshot_crmw(id,adjust_log_id,wind_code,crmw_scode,issuer_analysis,is_deleted)"
                 + " VALUES(31,12,'X.IB','T.IB','旧凭证分析',0)");
         Map<String, Object> oldOrdinary = jdbc.queryForMap("SELECT * FROM ip_adjust_security_snapshot WHERE id=21");
         Map<String, Object> oldCrmw = jdbc.queryForMap("SELECT * FROM ip_adjust_security_snapshot_crmw WHERE id=31");

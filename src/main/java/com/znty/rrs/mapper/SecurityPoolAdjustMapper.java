@@ -221,7 +221,7 @@ public interface SecurityPoolAdjustMapper {
     /**
      * 审批通过后将单笔手工调库快照中的分析文本与转股溢价率回写证券主档
      *
-     * @param snapshot 审批通过对应的证券信息快照（仅使用 windCode、valueAnalysis、convertPremiumRate、fundUse、promptReason、analysis）
+     * @param snapshot 审批通过对应的证券信息快照（仅使用 windCode、valueAnalysis、convertPremiumRate、fundUse、promptReason、issuerAnalysis、securityAnalysis）
      * @return 受影响的行数
      */
     int editSecurityInfoAnalysisFromSnapshot(SecurityInfoBo snapshot);
@@ -483,21 +483,21 @@ public interface SecurityPoolAdjustMapper {
                                                       @Param("days") int days);
 
     /**
-     * 按调入日志创建时间查询同发行人已通过的调入业务是否有有效证券分析
+     * 按调入日志创建时间查询同发行人已通过的调入业务是否有有效主体分析
      *
      * @param securityCode 证券代码
      * @param days 向前查询的天数
-     * @return 指定天数内存在同发行人已通过调入且证券分析非空的记录时返回 true
+     * @return 指定天数内存在同发行人已通过调入且主体分析非空的记录时返回 true
      */
     boolean queryIssuerHasRecentAnalysisWithinDays(@Param("securityCode") String securityCode,
                                                    @Param("days") int days);
 
     /**
-     * 按调入日志创建时间查询同发行人已通过的调入业务中最新的有效证券分析
+     * 按调入日志创建时间查询同发行人已通过的调入业务中最新的有效主体分析
      *
      * @param securityCode 证券代码
      * @param days 向前查询的天数
-     * @return 最新符合条件的证券分析内容，无匹配记录时为 null
+     * @return 最新符合条件的主体分析内容，无匹配记录时为 null
      */
     String queryLatestAnalysisByIssuerWithinDays(@Param("securityCode") String securityCode,
                                                  @Param("days") int days);
@@ -633,19 +633,19 @@ public interface SecurityPoolAdjustMapper {
                                   @Param("adjustAdvice") String adjustAdvice);
 
     /**
-     * 更新驳回待修改批次的证券快照分析，仅匹配未删除且处于驳回待修改状态的调库记录
+     * 更新驳回待修改批次的证券快照主体分析，仅匹配未删除且处于驳回待修改状态的调库记录
      *
      * @param adjustLogId 调库日志 ID
      * @param adjustBatchNo 调库批次号
-     * @param analysis 证券分析
+     * @param issuerAnalysis 主体分析
      * @return 受影响的行数
      */
     int editAdjustSnapshotAnalysis(@Param("adjustLogId") Long adjustLogId,
                                    @Param("adjustBatchNo") String adjustBatchNo,
-                                   @Param("analysis") String analysis);
+                                   @Param("issuerAnalysis") String issuerAnalysis);
 
     /**
-     * 更新驳回待修改批次的证券快照扩展字段（价值投资分析、转股溢价率、募集资金用途、观察事项）
+     * 更新驳回待修改批次的证券快照扩展字段（价值投资分析、转股溢价率、募集资金用途、观察事项、证券分析）
      *
      * @param adjustLogId 调库日志 ID
      * @param adjustBatchNo 调库批次号
@@ -653,6 +653,7 @@ public interface SecurityPoolAdjustMapper {
      * @param convertPremiumRate 转股溢价率(%)
      * @param fundUse 募集资金用途，非 null 时更新
      * @param promptReason 观察事项，非 null 时更新
+     * @param securityAnalysis 证券分析，非 null 时更新
      * @return 受影响的行数
      */
     int editAdjustSnapshotExtraFields(@Param("adjustLogId") Long adjustLogId,
@@ -660,7 +661,8 @@ public interface SecurityPoolAdjustMapper {
                                       @Param("valueAnalysis") String valueAnalysis,
                                       @Param("convertPremiumRate") BigDecimal convertPremiumRate,
                                       @Param("fundUse") String fundUse,
-                                      @Param("promptReason") String promptReason);
+                                      @Param("promptReason") String promptReason,
+                                      @Param("securityAnalysis") String securityAnalysis);
 
     /**
      * 更新指定批次或调库记录的审核状态

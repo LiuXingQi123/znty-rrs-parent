@@ -138,16 +138,6 @@ public final class QueryListExportHelper {
     }
 
     /**
-     * 判断导出字段是否含「私募」
-     *
-     * @param value 发行方式或内部分类等文本
-     * @return true=文本含「私募」，false=文本为空或不含「私募」
-     */
-    public static boolean containsPrivate(String value) {
-        return value != null && value.contains("私募");
-    }
-
-    /**
      * 转换债券主档状态为列表和导出的展示名称
      *
      * @param status 证券主档状态

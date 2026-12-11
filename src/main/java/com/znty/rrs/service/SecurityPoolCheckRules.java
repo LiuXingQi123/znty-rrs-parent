@@ -1745,8 +1745,7 @@ class SecurityPoolCheckRules {
         // 2. 排除永续债、私募债、ABS 债
         boolean isPerpetual = sec.getYxFlag() != null && sec.getYxFlag() == 1;
         boolean isAbs = sec.getAbsFlag() != null && sec.getAbsFlag() == 1;
-        boolean isPrivatePlacement = (sec.getIssueType() != null && sec.getIssueType().contains("私募"))
-                || (sec.getInnerClass() != null && sec.getInnerClass().contains("私募"));
+        boolean isPrivatePlacement = CreditBondSpecialInboundRule.isPrivateBond(sec);
         if (isPerpetual) {
             unmatchReasons.add("债券为永续债，不符合白名单条件");
         } else if (isAbs) {
@@ -1795,7 +1794,7 @@ class SecurityPoolCheckRules {
      * 1. 当前规则唯一允许的层级为信用债一至三级，且目标池本身在准入范围内
      * 2. 同发行人债券近180天以非简易入库流程进入过信用债大库任意层级，含升库和降库
      * 3. 信评附件开关开启时，检查同发行人近 180 天实际入库的调入业务是否有信评附件
-     * 4. 检查同发行人近 180 天创建的已通过调入日志是否有有效证券分析
+     * 4. 检查同发行人近 180 天创建的已通过调入日志是否有有效主体分析
      * 5. 按永续、次级、标准信用债的顺序匹配一类附加要求
      *
      * @param req 调库校验请求
@@ -1878,12 +1877,12 @@ class SecurityPoolCheckRules {
             }
         }
 
-        // 4. 证券分析按调入日志创建时间计算 180 天，快照须有有效正文
+        // 4. 主体分析按调入日志创建时间计算 180 天，快照须有有效正文
         if (batchData == null ? securityPoolAdjustMapper.queryIssuerHasRecentAnalysisWithinDays(
                 req.getSecurityCode(), SIMPLE_INBOUND_HISTORY_DAYS) : batchData.recentAnalysisIssuers.contains(issuer)) {
-            matchReasons.add("同发行人180天内已入库的调入业务有有效证券分析");
+            matchReasons.add("同发行人180天内已入库的调入业务有有效主体分析");
         } else {
-            unmatchReasons.add("同发行人180天内已入库的调入业务没有有效证券分析");
+            unmatchReasons.add("同发行人180天内已入库的调入业务没有有效主体分析");
         }
 
         // 5. 债券类型要求：按永续、次级、标准信用债的顺序匹配一类

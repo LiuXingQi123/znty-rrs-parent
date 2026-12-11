@@ -3277,9 +3277,9 @@ public class ScriptToolService {
     private List<String> buildDemoSnapshotInserts(String batchNo) {
         String columns = "wind_code, full_name, short_name, issuer, issuer_code, issue_amountplan, coupon_rate, date_inright_exists, carry_date, maturity_date, "
                 + "info_pledge_ratio, rating_bond_agency, rating_bond, rating_bondissuer, rating_outlook, guarantor, guarantor_id, agency_name, inner_issuer_rating, "
-                + "security_type, sec_typename, date_call_exists, inner_guarantor_rating, date_exists, date_exists_str, fund_use, prompt_reason, analysis, "
+                + "security_type, sec_typename, date_call_exists, inner_guarantor_rating, date_exists, date_exists_str, fund_use, prompt_reason, issuer_analysis, security_analysis, "
                 + "value_analysis, convert_price, convert_premium_rate, date_next, delist_date, "
-                + "term_year, term_day, maturityembedded_desc, comp_type, issue_amountact, date_repurchase_exists, abs_flag, guarant_flag, guarant_type, "
+                + "term_year, term_day, maturityembedded_desc, comp_type, issue_amountact, date_repurchase_exists, abs_flag, private_flag, yx_flag, cj_flag, inright_flag, std_credit_flag, guarant_flag, guarant_type, "
                 + "rating_bondissuer_agency, agency_nameid";
         // 这些是 Demo 明确选定的担保人，不从候选列表推断；ABS 沿用首次入库后固定的主体
         String selectedCode = "CASE WHEN s.abs_flag = 1 OR s.security_type = 'abs' THEN s.issuer_code "

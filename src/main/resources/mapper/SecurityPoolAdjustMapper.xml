@@ -48,7 +48,7 @@
                 AND COALESCE(si.yx_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('private')">
-                AND (si.issue_type LIKE CONCAT('%', '私募', '%') OR si.inner_class LIKE CONCAT('%', '私募', '%'))
+                AND COALESCE(si.private_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('abs')">
                 AND (COALESCE(si.abs_flag, 0) = 1 OR si.security_type = 'abs')
@@ -988,7 +988,7 @@
           )
     </select>
 
-    <!-- 按调入日志创建时间判断同发行人是否有近期有效证券分析 -->
+    <!-- 按调入日志创建时间判断同发行人是否有近期有效主体分析 -->
     <select id="queryIssuerHasRecentAnalysisWithinDays" resultType="boolean">
         SELECT COUNT(1) > 0
         FROM ip_adjust_log l
@@ -1007,13 +1007,13 @@
           AND l.audit_status = '20'
           AND l.is_deleted = 0
           AND l.crte_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
-          AND snap.analysis IS NOT NULL
-          AND TRIM(snap.analysis) != ''
+          AND snap.issuer_analysis IS NOT NULL
+          AND TRIM(snap.issuer_analysis) != ''
     </select>
 
-    <!-- 按调入日志创建时间取同发行人已通过调入业务的最新有效证券分析 -->
+    <!-- 按调入日志创建时间取同发行人已通过调入业务的最新有效主体分析 -->
     <select id="queryLatestAnalysisByIssuerWithinDays" resultType="java.lang.String">
-        SELECT snap.analysis
+        SELECT snap.issuer_analysis
         FROM ip_adjust_log l
         INNER JOIN rrs_securityinfo si ON si.wind_code = l.security_code
         INNER JOIN ip_adjust_security_snapshot snap ON snap.adjust_log_id = l.id
@@ -1030,8 +1030,8 @@
           AND l.audit_status = '20'
           AND l.is_deleted = 0
           AND l.crte_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
-          AND snap.analysis IS NOT NULL
-          AND TRIM(snap.analysis) != ''
+          AND snap.issuer_analysis IS NOT NULL
+          AND TRIM(snap.issuer_analysis) != ''
         ORDER BY l.crte_time DESC
                  , l.id DESC
                  , snap.id DESC
@@ -1204,7 +1204,8 @@
            , inner_issuer_rating = #{securityInfo.innerIssuerRating}
            , inner_guarantor_rating = #{securityInfo.innerGuarantorRating}
            , prompt_reason = #{securityInfo.promptReason}
-           , analysis = #{securityInfo.analysis}
+           , issuer_analysis = #{securityInfo.issuerAnalysis}
+           , security_analysis = #{securityInfo.securityAnalysis}
            , value_analysis = #{securityInfo.valueAnalysis}
            , convert_price = #{securityInfo.convertPrice}
            , convert_premium_rate = #{securityInfo.convertPremiumRate}
@@ -1212,6 +1213,7 @@
            , guarant_flag = #{securityInfo.guarantFlag}
            , guarant_type = #{securityInfo.guarantType}
            , abs_flag = #{securityInfo.absFlag}
+           , private_flag = #{securityInfo.privateFlag}
         WHERE wind_code = #{securityCode}
     </update>
 
@@ -1222,7 +1224,8 @@
             , convert_premium_rate = #{convertPremiumRate}
             , fund_use = #{fundUse}
             , prompt_reason = #{promptReason}
-            , analysis = #{analysis}
+            , issuer_analysis = #{issuerAnalysis}
+            , security_analysis = #{securityAnalysis}
             , ts = NOW()
         WHERE wind_code = #{windCode}
     </update>
@@ -1462,11 +1465,11 @@
         </where>
     </update>
 
-    <!-- 更新驳回待修改批次的证券快照分析 -->
+    <!-- 更新驳回待修改批次的证券快照主体分析 -->
     <update id="editAdjustSnapshotAnalysis">
         UPDATE ip_adjust_security_snapshot snap
         INNER JOIN ip_adjust_log log ON log.id = snap.adjust_log_id
-        SET snap.analysis = #{analysis}
+        SET snap.issuer_analysis = #{issuerAnalysis}
            , snap.updt_time = NOW()
         <where>
             log.is_deleted = 0
@@ -1487,6 +1490,9 @@
         UPDATE ip_adjust_security_snapshot snap
         INNER JOIN ip_adjust_log log ON log.id = snap.adjust_log_id
         SET snap.updt_time = NOW()
+            <if test="securityAnalysis != null">
+                , snap.security_analysis = #{securityAnalysis}
+            </if>
             <if test="valueAnalysis != null">
                 , snap.value_analysis = #{valueAnalysis}
                 , snap.convert_premium_rate = #{convertPremiumRate}
@@ -1597,24 +1603,24 @@
             , maturity_date, info_pledge_ratio, rating_bond_agency, rating_bond, rating_bondissuer, rating_outlook
             , guarantor, guarantor_id, agency_name, inner_issuer_rating, security_type, sec_typename
             , date_call_exists, inner_guarantor_rating, date_exists, date_exists_str, fund_use, prompt_reason
-            , analysis, value_analysis, convert_price, convert_premium_rate, date_next, delist_date
-            , term_year, term_day, maturityembedded_desc, comp_type, issue_amountact, date_repurchase_exists
-            , abs_flag, guarant_flag, guarant_type, rating_bondissuer_agency, agency_nameid, bond_biz_type
-            , abs_originator_name, abs_share_ratio, expected_maturity_date, legal_maturity_date, abs_report_org, abs_custodian
-            , company_selector, extra_ind_1, extra_ind_2, extra_ind_3, is_deleted, crte_time
-            , updt_time
+            , issuer_analysis, security_analysis, value_analysis, convert_price, convert_premium_rate, date_next
+            , delist_date, term_year, term_day, maturityembedded_desc, comp_type, issue_amountact
+            , date_repurchase_exists, abs_flag, private_flag, yx_flag, cj_flag, inright_flag
+            , std_credit_flag, guarant_flag, guarant_type, rating_bondissuer_agency, agency_nameid, bond_biz_type, abs_originator_name
+            , abs_share_ratio, expected_maturity_date, legal_maturity_date, abs_report_org, abs_custodian, company_selector
+            , extra_ind_1, extra_ind_2, extra_ind_3, is_deleted, crte_time, updt_time
         ) VALUES (
             #{adjustLogId}, #{submitterId}, #{submitTime}, #{windCode}, #{fullName}, #{shortName}
             , #{issuer}, #{issuerCode}, #{issueAmountplan}, #{couponRate}, #{dateInrightExists}, #{carryDate}
             , #{maturityDate}, #{infoPledgeRatio}, #{ratingBondAgency}, #{ratingBond}, #{ratingBondissuer}, #{ratingOutlook}
             , #{guarantor}, #{guarantorId}, #{agencyName}, #{innerIssuerRating}, #{securityType}, #{secTypename}
             , #{dateCallExists}, #{innerGuarantorRating}, #{dateExists}, #{dateExistsStr}, #{fundUse}, #{promptReason}
-            , #{analysis}, #{valueAnalysis}, #{convertPrice}, #{convertPremiumRate}, #{dateNext}, #{delistDate}
-            , #{termYear}, #{termDay}, #{maturityembeddedDesc}, #{compType}, #{issueAmountact}, #{dateRepurchaseExists}
-            , #{absFlag}, #{guarantFlag}, #{guarantType}, #{ratingBondissuerAgency}, #{agencyNameid}, #{bondBizType}
-            , #{absOriginatorName}, #{absShareRatio}, #{expectedMaturityDate}, #{legalMaturityDate}, #{absReportOrg}, #{absCustodian}
-            , #{companySelector}, #{extraInd1}, #{extraInd2}, #{extraInd3}, #{isDeleted}, #{crteTime}
-            , #{updtTime}
+            , #{issuerAnalysis}, #{securityAnalysis}, #{valueAnalysis}, #{convertPrice}, #{convertPremiumRate}, #{dateNext}
+            , #{delistDate}, #{termYear}, #{termDay}, #{maturityembeddedDesc}, #{compType}, #{issueAmountact}
+            , #{dateRepurchaseExists}, #{absFlag}, #{privateFlag}, #{yxFlag}, #{cjFlag}, #{inrightFlag}
+            , #{stdCreditFlag}, #{guarantFlag}, #{guarantType}, #{ratingBondissuerAgency}, #{agencyNameid}, #{bondBizType}, #{absOriginatorName}
+            , #{absShareRatio}, #{expectedMaturityDate}, #{legalMaturityDate}, #{absReportOrg}, #{absCustodian}, #{companySelector}
+            , #{extraInd1}, #{extraInd2}, #{extraInd3}, #{isDeleted}, #{crteTime}, #{updtTime}
         )
     </insert>
 
@@ -1648,7 +1654,8 @@
                , snap.date_exists_str
                , snap.fund_use
                , snap.prompt_reason
-               , snap.analysis
+               , snap.issuer_analysis
+               , snap.security_analysis
                , snap.value_analysis
                , snap.convert_price
                , snap.convert_premium_rate
@@ -1661,6 +1668,11 @@
                , snap.issue_amountact
                , snap.date_repurchase_exists
                , snap.abs_flag
+               , snap.private_flag
+               , snap.yx_flag
+               , snap.cj_flag
+               , snap.inright_flag
+               , snap.std_credit_flag
                , snap.guarant_flag
                , snap.guarant_type
                , snap.rating_bondissuer_agency
@@ -1707,7 +1719,8 @@
                , snap.date_exists_str
                , snap.fund_use
                , snap.prompt_reason
-               , snap.analysis
+               , snap.issuer_analysis
+               , snap.security_analysis
                , snap.value_analysis
                , snap.convert_price
                , snap.convert_premium_rate
@@ -1720,6 +1733,11 @@
                , snap.issue_amountact
                , snap.date_repurchase_exists
                , snap.abs_flag
+               , snap.private_flag
+               , snap.yx_flag
+               , snap.cj_flag
+               , snap.inright_flag
+               , snap.std_credit_flag
                , snap.guarant_flag
                , snap.guarant_type
                , snap.rating_bondissuer_agency

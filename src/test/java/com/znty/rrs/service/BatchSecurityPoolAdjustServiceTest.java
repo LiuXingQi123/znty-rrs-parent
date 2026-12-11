@@ -298,7 +298,7 @@ public class BatchSecurityPoolAdjustServiceTest {
             SecurityInfoBo master = new SecurityInfoBo();
             master.setWindCode(code);
             master.setSecurityType("mtn");
-            master.setAnalysis("主档证券分析");
+            master.setIssuerAnalysis("主档证券分析");
             masters.add(master);
 
             SecurityPoolAdjustSubmitReq.AdjustItem item = new SecurityPoolAdjustSubmitReq.AdjustItem();

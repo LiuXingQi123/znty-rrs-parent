@@ -94,15 +94,15 @@ public class SecurityPoolSimpleInboundFlowTest {
         verify(fixture.mapper, never()).queryIssuerHasRecentCreditReportWithinDays("SIMPLE001.IB", 180);
     }
 
-    /** 同发行人近期入库业务没有有效证券分析时不能走简易流程 */
+    /** 同发行人近期入库业务没有有效主体分析时不能走简易流程 */
     @Test
     public void shouldRejectWhenRecentAnalysisIsMissing() {
-        // 构建缺少有效证券分析的标准券
+        // 构建缺少有效主体分析的标准券
         Fixture fixture = createFixture("2+", "2年", 2);
         when(fixture.mapper.queryIssuerHasRecentAnalysisWithinDays("SIMPLE001.IB", 180)).thenReturn(false);
 
         assertThat(fixture.matches(2)).isFalse();
-        assertThat(fixture.unmatchReasons).anyMatch(r -> r.contains("证券分析"));
+        assertThat(fixture.unmatchReasons).anyMatch(r -> r.contains("主体分析"));
     }
 
     /** 唯一性须比较完整一至五级集合，不能先去掉四级、五级再判断。 */

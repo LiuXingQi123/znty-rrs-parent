@@ -152,8 +152,8 @@ public class SecurityPoolQueryService {
             target.setYxLabel(yesNo(isOne(source.getYxFlag())));
             // 转换是否展示文字，再判断数值标志是否为是
             target.setCjLabel(yesNo(isOne(source.getCjFlag())));
-            // 转换是否展示文字，再判断文本是否标识私募
-            target.setPrivateLabel(yesNo(containsPrivate(source.getIssueType()) || containsPrivate(source.getInnerClass())));
+            // 转换是否展示文字，再判断数值标志是否为是
+            target.setPrivateLabel(yesNo(isOne(source.getPrivateFlag())));
             // 转换是否展示文字，再判断数值标志是否为是
             target.setInrightLabel(yesNo(isOne(source.getInrightFlag())));
             // 转换是否展示文字，再判断数值标志是否为是
@@ -200,19 +200,6 @@ public class SecurityPoolQueryService {
      */
     private boolean isOne(Integer value) {
         return value != null && value == 1;
-    }
-
-    /**
-     * 判断文本是否标识私募
-     *
-     * 执行顺序：
-     * 1. 文本有值且包含「私募」时返回 true，其余情况返回 false
-     *
-     * @param value 待统一空值的文本
-     * @return true=文本含私募标识，false=文本不含私募标识
-     */
-    private boolean containsPrivate(String value) {
-        return value != null && value.contains("私募");
     }
 
     /**

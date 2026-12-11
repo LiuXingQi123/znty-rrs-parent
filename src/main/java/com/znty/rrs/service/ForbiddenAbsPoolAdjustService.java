@@ -16,6 +16,7 @@ import com.znty.rrs.common.enums.StepStatus;
 import com.znty.rrs.common.enums.AuditStatus;
 
 import com.znty.rrs.common.enums.AdjustMode;
+import com.znty.rrs.common.enums.AdjustType;
 import com.znty.rrs.common.enums.CategoryType;
 
 import com.znty.rrs.common.enums.AttachmentPurpose;
@@ -33,6 +34,7 @@ import com.znty.rrs.entity.common.SecurityMarketDto;
 
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
+import org.springframework.util.StringUtils;
 import com.znty.rrs.common.PageResult;
 import com.znty.rrs.exception.BizException;
 import com.znty.rrs.mapper.FlowMapper;
@@ -250,11 +252,11 @@ public class ForbiddenAbsPoolAdjustService {
         // 2. 新发起优先显示主档期限，主档期限为空时，正式证券和转正代码留白
         // 临时代码按北京时间当天到主档摘牌日计算，摘牌日缺失或无效时留白
         dto.setDateExistsStr(CreditBondRemainTermUtil.resolveRemainTermText(dto));
-        // 默认优先带出同发行人近 180 天内最新已审批通过调入业务的证券分析，无记录时保留主档原值
+        // 默认优先带出同发行人近 180 天内最新已审批通过调入业务的主体分析，无记录时保留主档原值
         String latestAnalysis = securityPoolAdjustMapper.queryLatestAnalysisByIssuerWithinDays(
                 req.getSecurityCode(), SecurityPoolCheckRules.SIMPLE_INBOUND_HISTORY_DAYS);
         if (latestAnalysis != null && !latestAnalysis.trim().isEmpty()) {
-            dto.setAnalysis(latestAnalysis);
+            dto.setIssuerAnalysis(latestAnalysis);
         }
         // 回填证券品种大类，供页面展示
         dto.setCategoryType(forbiddenAbsPoolAdjustMapper.queryCategoryTypeBySecurityType(dto.getSecurityType()));
@@ -1724,14 +1726,13 @@ public class ForbiddenAbsPoolAdjustService {
     }
 
     /**
-     * 保存 ABS 调库申请快照并更新可编辑的证券基础信息
+     * 保存 ABS 调库申请快照，提交阶段不回写证券主档
      *
-     * 主体身份字段在审核通过时由 {@link AbsIdentityService} 写入主档
+     * 主体身份 5 字段与分析/溢价率 6 字段均在审核通过或直通生效时写入主档
      *
      * 执行顺序：
      * 1. 合并前端传入的可编辑字段与已加载的证券信息，并使用本次校验后的主体字段
      * 2. 按实际调库证券代码保存申请快照
-     * 3. 更新证券基础信息表中本次允许修改的其他字段
      *
      * @param req 调库提交请求
      * @param shared 本次提交的共享数据
@@ -1753,12 +1754,10 @@ public class ForbiddenAbsPoolAdjustService {
         merged.setGuarantorId(shared.securityInfo.getGuarantorId());
         merged.setInnerGuarantorRating(shared.securityInfo.getInnerGuarantorRating());
         req.setSecurityInfo(merged);
-        // 2. 按每个实际调库证券保存申请快照
+        // 2. 按每个实际调库证券保存申请快照（提交阶段不改 rrs_securityinfo，审批通过/直通生效时再回写）
         absIdentityService.saveSnapshots(merged, shared.submittedLogs, req.getAdjusterId(),
                 shared.selectedRatingCompany.getRightsHolderName(),
                 shared.selectedRatingCompany.getSelfSelectedRightsHolderName());
-        // 3. 更新证券基础信息表中可编辑的其他字段
-        forbiddenAbsPoolAdjustMapper.editSecurityInfoForAdjust(req);
     }
 
     /**
@@ -1832,7 +1831,8 @@ public class ForbiddenAbsPoolAdjustService {
         current.setDateExists(changedField.getDateExists());
         current.setFundUse(changedField.getFundUse());
         current.setPromptReason(changedField.getPromptReason());
-        current.setAnalysis(changedField.getAnalysis());
+        current.setIssuerAnalysis(changedField.getIssuerAnalysis());
+        current.setSecurityAnalysis(changedField.getSecurityAnalysis());
         current.setValueAnalysis(changedField.getValueAnalysis());
         current.setConvertPremiumRate(changedField.getConvertPremiumRate());
         // 担保人内评改由 AIS 按所选代码查询，不回写主档；其余不可编辑字段同样保留数据库原值
@@ -2713,8 +2713,7 @@ public class ForbiddenAbsPoolAdjustService {
         // 2. 排除永续债、私募债、ABS 债
         boolean isPerpetual = sec.getYxFlag() != null && sec.getYxFlag() == 1;
         boolean isAbs = sec.getAbsFlag() != null && sec.getAbsFlag() == 1;
-        boolean isPrivatePlacement = (sec.getIssueType() != null && sec.getIssueType().contains("私募"))
-                || (sec.getInnerClass() != null && sec.getInnerClass().contains("私募"));
+        boolean isPrivatePlacement = CreditBondSpecialInboundRule.isPrivateBond(sec);
         if (isPerpetual) {
             unmatchReasons.add("债券为永续债，不符合白名单条件");
         } else if (isAbs) {
@@ -3731,10 +3730,51 @@ public class ForbiddenAbsPoolAdjustService {
     }
 
     /**
+     * 审批通过或直通生效后，将单笔手工调库快照中的分析文本与转股溢价率回写证券主档
+     *
+     * 仅更新价值投资分析、转股溢价率、募集资金用途、观察事项、主体分析、证券分析六个字段，不改其他主档列
+     *
+     * 执行顺序：
+     * 1. 检查同批日志是否包含单笔手工调整，不包含则直接跳过
+     * 2. 按证券代码去重，读取本笔快照并将六个字段回写 rrs_securityinfo
+     *
+     * @param logList 已通过最终复核的调库日志集合
+     */
+    private void syncManualSnapshotAnalysisToMaster(List<IpAdjustLogBo> logList) {
+        if (logList == null || logList.isEmpty()) {
+            return;
+        }
+        boolean hasManual = false;
+        Map<String, IpAdjustLogBo> logByCode = new LinkedHashMap<>();
+        for (IpAdjustLogBo log : logList) {
+            if (log == null || log.getId() == null || !StringUtils.hasText(log.getSecurityCode())) {
+                continue;
+            }
+            boolean isManual = AdjustType.MANUAL.getCode().equals(log.getAdjustType());
+            if (isManual) {
+                hasManual = true;
+                logByCode.put(log.getSecurityCode(), log);
+            } else {
+                logByCode.putIfAbsent(log.getSecurityCode(), log);
+            }
+        }
+        if (!hasManual) {
+            return;
+        }
+        for (IpAdjustLogBo log : logByCode.values()) {
+            SecurityInfoDetailDto snapshot = securityPoolAdjustMapper
+                    .querySecuritySnapshotDetailByAdjustLogId(log.getId(), log.getSecurityCode());
+            if (snapshot != null && StringUtils.hasText(snapshot.getWindCode())) {
+                securityPoolAdjustMapper.editSecurityInfoAnalysisFromSnapshot(snapshot);
+            }
+        }
+    }
+
+    /**
      * 将已完成最终复核的调库日志应用到当前池状态
      *
      * 执行顺序：
-     * 1. ABS 身份校验覆盖所有目标池
+     * 1. ABS 身份校验覆盖所有目标池，并回写单笔手工调库快照中的六个分析/溢价率字段
      * 2. 批量保存 ABS 人工结论，不给普通债逐行增加主档查询
      *
      * @param logList 已通过最终复核的调库日志集合
@@ -3742,6 +3782,8 @@ public class ForbiddenAbsPoolAdjustService {
     public void applyPoolStatusChanges(List<IpAdjustLogBo> logList) {
         // 1. ABS 身份校验覆盖所有目标池
         absIdentityService.approveIdentities(logList);
+        // 将单笔手工调库快照中的分析文本与转股溢价率六个字段回写证券主档
+        syncManualSnapshotAnalysisToMaster(logList);
 
         for (IpAdjustLogBo log : logList) {
             if (AdjustMode.IN.getCode().equals(log.getAdjustMode())) {

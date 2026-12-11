@@ -352,7 +352,7 @@ public class CrmwPoolAdjustServiceTest {
         snapshot.setConvertPremiumRate(new BigDecimal("12.3500"));
         snapshot.setFundUse("募投项目");
         snapshot.setPromptReason("关注回售条款");
-        snapshot.setAnalysis("综合证券分析");
+        snapshot.setIssuerAnalysis("综合证券分析");
         when(mapper.querySecuritySnapshotDetailByAdjustLogId(11L, "CB001.SH")).thenReturn(snapshot);
         when(mapper.addPoolStatus(manualLog)).thenReturn(1);
 

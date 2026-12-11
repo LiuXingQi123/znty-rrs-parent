@@ -552,7 +552,7 @@
           )
     </select>
 
-    <!-- 按调入日志创建时间批量查询有近期有效证券分析的发行人 -->
+    <!-- 按调入日志创建时间批量查询有近期有效主体分析的发行人 -->
     <select id="queryRecentAnalysisIssuers" resultType="java.lang.String">
         SELECT DISTINCT si.issuer_code
         FROM ip_adjust_log l
@@ -569,8 +569,8 @@
           AND l.audit_status = '20'
           AND l.is_deleted = 0
           AND l.crte_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
-          AND snap.analysis IS NOT NULL
-          AND TRIM(snap.analysis) != ''
+          AND snap.issuer_analysis IS NOT NULL
+          AND TRIM(snap.issuer_analysis) != ''
     </select>
 
     <!-- 查询满足同发行人信评报告豁免条件的主体，按调入日志创建时间筛选，起点为从当前时刻往前推六个月（近六个自然月） -->

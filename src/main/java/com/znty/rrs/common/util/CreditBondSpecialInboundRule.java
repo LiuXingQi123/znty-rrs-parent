@@ -143,17 +143,13 @@ public final class CreditBondSpecialInboundRule {
     }
 
     /**
-     * 按发行方式和内部分类识别私募债
+     * 按主数据的私募标志识别私募债
      *
      * @param sec 证券主数据
-     * @return true=任一字段含「私募」，false=证券缺失或两个字段均不含「私募」
+     * @return true=私募标志为 1，false=证券或标志缺失，或标志不为 1
      */
     public static boolean isPrivateBond(SecurityInfoBo sec) {
-        if (sec == null) {
-            return false;
-        }
-        // 发行方式、内部分类任一含「私募」即视为私募债
-        return containsPrivate(sec.getIssueType()) || containsPrivate(sec.getInnerClass());
+        return sec != null && Integer.valueOf(1).equals(sec.getPrivateFlag());
     }
 
     /**
@@ -462,15 +458,5 @@ public final class CreditBondSpecialInboundRule {
         }
         String code = sec.getInnerIssuerRating().trim();
         return "2+".equals(code) || "2".equals(code) || "2-".equals(code);
-    }
-
-    /**
-     * 检查证券分类文本是否包含「私募」
-     *
-     * @param text 发行方式或内部分类
-     * @return true=文本含「私募」，false=文本为空或不含「私募」
-     */
-    private static boolean containsPrivate(String text) {
-        return text != null && text.contains("私募");
     }
 }

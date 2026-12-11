@@ -118,8 +118,11 @@ public class AdjustSecuritySnapshotCrmwBo {
     /** 观察事项 */
     private String promptReason;
 
+    /** 主体分析 */
+    private String issuerAnalysis;
+
     /** 证券分析 */
-    private String analysis;
+    private String securityAnalysis;
 
     /** 价值投资分析 */
     private String valueAnalysis;
@@ -154,10 +157,53 @@ public class AdjustSecuritySnapshotCrmwBo {
     /** 回购剩余期限-最新（年） */
     private BigDecimal dateRepurchaseExists;
 
-    /** 是否 ABS */
+    /**
+     * 是否 ABS
+     *
+     * 1=是、0=否
+     */
     private Integer absFlag;
 
-    /** 是否担保 */
+    /**
+     * 是否私募
+     *
+     * 1=是、0=否
+     */
+    private Integer privateFlag;
+
+    /**
+     * 是否永续
+     *
+     * 1=是、0=否
+     */
+    private Integer yxFlag;
+
+    /**
+     * 是否次级
+     *
+     * 1=是、0=否
+     */
+    private Integer cjFlag;
+
+    /**
+     * 是否含权债
+     *
+     * 1=是、0=否
+     */
+    private Integer inrightFlag;
+
+    /**
+     * 是否标准信用债
+     *
+     * 1=是、0=否
+     */
+    private Integer stdCreditFlag;
+
+    /**
+     * 是否担保
+     *
+     * 1=是、0=否
+     */
     private Integer guarantFlag;
 
     /** 担保类型 */

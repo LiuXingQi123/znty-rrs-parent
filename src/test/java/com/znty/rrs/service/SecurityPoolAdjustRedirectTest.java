@@ -234,7 +234,7 @@ public class SecurityPoolAdjustRedirectTest {
         master.setInnerIssuerRating("1");
         assertThat(service.queryRedirectPoolOptions("ABS.SH", 101L))
                 .extracting(InvestmentPoolBo::getId).containsExactly(2L);
-        master.setIssueType("私募");
+        master.setPrivateFlag(1);
         assertThat(service.queryRedirectPoolOptions("ABS.SH", 101L))
                 .extracting(InvestmentPoolBo::getId).containsExactly(2L);
         master.setIssueType(null);

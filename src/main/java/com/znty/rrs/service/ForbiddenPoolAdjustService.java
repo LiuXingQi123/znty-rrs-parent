@@ -2187,7 +2187,8 @@ public class ForbiddenPoolAdjustService {
         current.setDateExists(changedField.getDateExists());
         current.setFundUse(changedField.getFundUse());
         current.setPromptReason(changedField.getPromptReason());
-        current.setAnalysis(changedField.getAnalysis());
+        current.setIssuerAnalysis(changedField.getIssuerAnalysis());
+        current.setSecurityAnalysis(changedField.getSecurityAnalysis());
         current.setValueAnalysis(changedField.getValueAnalysis());
         current.setConvertPremiumRate(changedField.getConvertPremiumRate());
         current.setDateRepurchaseExists(changedField.getDateRepurchaseExists());
@@ -3222,8 +3223,7 @@ public class ForbiddenPoolAdjustService {
         // 2. 排除永续债、私募债、ABS 债
         boolean isPerpetual = sec.getYxFlag() != null && sec.getYxFlag() == 1;
         boolean isAbs = sec.getAbsFlag() != null && sec.getAbsFlag() == 1;
-        boolean isPrivatePlacement = (sec.getIssueType() != null && sec.getIssueType().contains("私募"))
-                || (sec.getInnerClass() != null && sec.getInnerClass().contains("私募"));
+        boolean isPrivatePlacement = CreditBondSpecialInboundRule.isPrivateBond(sec);
         if (isPerpetual) {
             unmatchReasons.add("债券为永续债，不符合白名单条件");
         } else if (isAbs) {

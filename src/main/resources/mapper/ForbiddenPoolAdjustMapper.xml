@@ -666,7 +666,8 @@
            , inner_issuer_rating = #{securityInfo.innerIssuerRating}
            , inner_guarantor_rating = #{securityInfo.innerGuarantorRating}
            , prompt_reason = #{securityInfo.promptReason}
-           , analysis = #{securityInfo.analysis}
+           , issuer_analysis = #{securityInfo.issuerAnalysis}
+           , security_analysis = #{securityInfo.securityAnalysis}
            , value_analysis = #{securityInfo.valueAnalysis}
            , convert_price = #{securityInfo.convertPrice}
            , convert_premium_rate = #{securityInfo.convertPremiumRate}
@@ -674,6 +675,7 @@
            , guarant_flag = #{securityInfo.guarantFlag}
            , guarant_type = #{securityInfo.guarantType}
            , abs_flag = #{securityInfo.absFlag}
+           , private_flag = #{securityInfo.privateFlag}
         WHERE wind_code = #{securityCode}
     </update>
 

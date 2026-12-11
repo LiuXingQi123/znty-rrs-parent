@@ -346,16 +346,16 @@
             wind_code, full_name, short_name, security_type, issuer, issuer_code
             , firstissue_date, maturity_date, delist_date, create_time, ts
             , security_status, security_source, inner_issuer_rating, abs_flag, sec_id, market
-            , guarant_flag, yx_flag, cj_flag, issue_type, inright_flag, std_credit_flag
-            , guarantor, guarantor_id, inner_guarantor_rating
+            , guarant_flag, yx_flag, cj_flag, private_flag, issue_type, inright_flag
+            , std_credit_flag, guarantor, guarantor_id, inner_guarantor_rating
         ) VALUES (
             #{bo.securityCode}, #{bo.securityName}, #{bo.securityName}, #{bo.securityType}, #{bo.tempCompanyNameSnapshot}, #{bo.tempCompanyCode}
             , DATE_FORMAT(#{bo.tempIssueDate}, '%Y%m%d'), DATE_FORMAT(#{bo.tempMaturityDate}, '%Y%m%d')
             , DATE_FORMAT(#{bo.tempMaturityDate}, '%Y%m%d'), #{bo.updateTime}, #{bo.updateTime}
             , 'L', #{bo.securitySource}, #{bo.innerIssuerRating}, CASE WHEN #{bo.securityType} = 'abs' THEN 1 ELSE NULL END, #{bo.secId}, #{bo.securityMarket}
-            , COALESCE(#{req.guarantFlag}, 0), COALESCE(#{req.yxFlag}, 0), COALESCE(#{req.cjFlag}, 0)
-            , CASE WHEN #{req.privateFlag} = 1 THEN '私募' ELSE NULL END, COALESCE(#{req.inrightFlag}, 0), COALESCE(#{req.stdCreditFlag}, 0)
-            , #{bo.guarantor}, #{bo.guarantorId}, #{bo.innerGuarantorRating}
+            , COALESCE(#{req.guarantFlag}, 0), COALESCE(#{req.yxFlag}, 0), COALESCE(#{req.cjFlag}, 0), COALESCE(#{req.privateFlag}, 0)
+            , CASE WHEN #{req.privateFlag} = 1 THEN '私募' ELSE NULL END, COALESCE(#{req.inrightFlag}, 0)
+            , COALESCE(#{req.stdCreditFlag}, 0), #{bo.guarantor}, #{bo.guarantorId}, #{bo.innerGuarantorRating}
         )
     </insert>
 

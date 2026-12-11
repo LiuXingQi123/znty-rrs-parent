@@ -34,6 +34,7 @@
                , bi.guarant_flag
                , bi.yx_flag
                , bi.cj_flag
+               , bi.private_flag
                , bi.issue_type
                , bi.inner_class
                , bi.inright_flag
@@ -111,7 +112,7 @@
                 AND COALESCE(bi.yx_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('private')">
-                AND (bi.issue_type LIKE CONCAT('%', '私募', '%') OR bi.inner_class LIKE CONCAT('%', '私募', '%'))
+                AND COALESCE(bi.private_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('abs')">
                 AND (COALESCE(bi.abs_flag, 0) = 1 OR bi.security_type = 'abs')

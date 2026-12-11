@@ -208,7 +208,7 @@ public class SecurityPoolAdjustSimpleHistoryMapperSqlTest {
         jdbc.execute("CREATE TABLE ip_adjust_log (id BIGINT, security_code VARCHAR(40), adjust_mode VARCHAR(20),"
                 + " audit_status VARCHAR(10), is_deleted INT, crte_time TIMESTAMP)");
         jdbc.execute("CREATE TABLE ip_adjust_security_snapshot (id BIGINT, adjust_log_id BIGINT, wind_code VARCHAR(40),"
-                + " analysis VARCHAR(100), is_deleted INT)");
+                + " issuer_analysis VARCHAR(100), is_deleted INT)");
         jdbc.update("INSERT INTO ip_adjust_log VALUES"
                 + " (1,'SAME_ISSUER','调入','20',0,'2026-10-07 12:00:00'),"
                 + " (2,'SAME_ISSUER','调入','20',0,'2026-09-01 12:00:00'),"

@@ -38,7 +38,7 @@
                 AND COALESCE(si.yx_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('private')">
-                AND (si.issue_type LIKE CONCAT('%', '私募', '%') OR si.inner_class LIKE CONCAT('%', '私募', '%'))
+                AND COALESCE(si.private_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('abs')">
                 AND (COALESCE(si.abs_flag, 0) = 1 OR si.security_type = 'abs')
@@ -711,7 +711,8 @@
            , par = #{securityInfo.par}
            , info_pledge_ratio = #{securityInfo.infoPledgeRatio}
            , prompt_reason = #{securityInfo.promptReason}
-           , analysis = #{securityInfo.analysis}
+           , issuer_analysis = #{securityInfo.issuerAnalysis}
+           , security_analysis = #{securityInfo.securityAnalysis}
            , value_analysis = #{securityInfo.valueAnalysis}
            , convert_price = #{securityInfo.convertPrice}
            , convert_premium_rate = #{securityInfo.convertPremiumRate}
@@ -719,6 +720,7 @@
            , guarant_flag = #{securityInfo.guarantFlag}
            , guarant_type = #{securityInfo.guarantType}
            , abs_flag = #{securityInfo.absFlag}
+           , private_flag = #{securityInfo.privateFlag}
         WHERE wind_code = #{securityCode}
     </update>
 

@@ -71,6 +71,7 @@
                , si.guarant_flag
                , si.yx_flag
                , si.cj_flag
+               , si.private_flag
                , si.issue_type
                , si.inner_class
                , si.inright_flag
@@ -144,7 +145,7 @@
                 AND COALESCE(si.yx_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('private')">
-                AND (si.issue_type LIKE CONCAT('%', '私募', '%') OR si.inner_class LIKE CONCAT('%', '私募', '%'))
+                AND COALESCE(si.private_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('abs')">
                 AND (COALESCE(si.abs_flag, 0) = 1 OR si.security_type = 'abs')
@@ -179,6 +180,7 @@
                , bond.guarant_flag
                , bond.yx_flag
                , bond.cj_flag
+               , bond.private_flag
                , bond.issue_type
                , bond.inner_class
                , bond.inright_flag
@@ -282,7 +284,7 @@
                 AND COALESCE(bond.yx_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('private')">
-                AND (bond.issue_type LIKE CONCAT('%', '私募', '%') OR bond.inner_class LIKE CONCAT('%', '私募', '%'))
+                AND COALESCE(bond.private_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('abs')">
                 AND (COALESCE(bond.abs_flag, 0) = 1 OR bond.security_type = 'abs')

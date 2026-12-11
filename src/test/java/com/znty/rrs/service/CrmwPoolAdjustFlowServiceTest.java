@@ -66,14 +66,14 @@ public class CrmwPoolAdjustFlowServiceTest {
         CrmwPoolAdjustFlowService service = buildService(mapper, flowMapper);
         IpAdjustStepBo step = buildPendingStep(10L, "3", "研究员2");
         CrmwPoolAdjustAuditReq req = buildReq(10L, "3", "研究员2", "同意");
-        req.setAnalysis("审批人尝试修改证券分析");
+        req.setIssuerAnalysis("审批人尝试修改证券分析");
         when(mapper.queryAdjustStepById(10L)).thenReturn(step);
         when(mapper.queryAdjustLogListForAudit(1L, "BATCH001"))
                 .thenReturn(Collections.singletonList(buildLog("00", "2")));
 
         assertThatThrownBy(() -> service.submitAdjustAudit(req))
                 .isInstanceOf(BizException.class)
-                .hasMessage("仅驳回待修改提交时允许修改证券分析");
+                .hasMessage("仅驳回待修改提交时允许修改主体分析");
         verify(mapper, never()).editAdjustSnapshotAnalysis(any(), any(), any());
         verify(mapper, never()).editAdjustStepProcess(any(), any(), any(), any());
     }
@@ -343,7 +343,7 @@ public class CrmwPoolAdjustFlowServiceTest {
         CrmwPoolAdjustAuditReq req = buildReq(10L, "2", "研究员1", "已修改");
         req.setAdjustReason("补充后的调整原因");
         req.setAdjustAdvice("");
-        req.setAnalysis("补充后的证券分析");
+        req.setIssuerAnalysis("补充后的证券分析");
         when(mapper.editAdjustLogReasonAdvice(1L, "BATCH001", "补充后的调整原因", "")).thenReturn(1);
         when(mapper.editAdjustSnapshotAnalysis(1L, "BATCH001", "补充后的证券分析")).thenReturn(1);
         when(mapper.queryAdjustStepById(10L)).thenReturn(step);

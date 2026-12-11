@@ -405,7 +405,7 @@ public class TempSecurityCodePersistenceTest {
         snapshot.setAdjustLogId(original.getId());
         snapshot.setCrmwScode("TEMP-CRMW.IB");
         snapshot.setWindCode("TARGET.IB");
-        snapshot.setAnalysis("原标的分析");
+        snapshot.setIssuerAnalysis("原标的分析");
         snapshot.setAbsOriginatorName("原权益人");
         snapshot.setCompanySelector("原主体选择");
         snapshot.setIsDeleted(0);
@@ -429,7 +429,7 @@ public class TempSecurityCodePersistenceTest {
         assertThat(mapper.queryCrmwConversionSnapshot(original.getId()).getCrmwScode()).isEqualTo("TEMP-CRMW.IB");
         AdjustSecuritySnapshotCrmwBo newSnapshot = mapper.queryCrmwConversionSnapshot((Long) newState.get("adjust_log_id"));
         assertThat(newSnapshot.getCrmwScode()).isEqualTo("FORMAL-CRMW.IB");
-        assertThat(newSnapshot.getAnalysis()).isEqualTo("原标的分析");
+        assertThat(newSnapshot.getIssuerAnalysis()).isEqualTo("原标的分析");
         assertThat(newSnapshot.getAbsOriginatorName()).isEqualTo("原权益人");
         assertThat(newSnapshot.getCompanySelector()).isEqualTo("原主体选择");
     }
@@ -2352,9 +2352,9 @@ public class TempSecurityCodePersistenceTest {
                 .isEqualTo(6);
         assertThat(count("SELECT COUNT(*) FROM ip_pool_status_crmw WHERE target_pool_id=200 AND is_deleted=0")).isZero();
         assertThat(count("SELECT COUNT(*) FROM ip_adjust_security_snapshot_crmw WHERE crmw_scode='K.IB'"
-                + " AND analysis='互斥转池原分析' AND wind_code='001.IB'")).isEqualTo(1);
+                + " AND issuer_analysis='互斥转池原分析' AND wind_code='001.IB'")).isEqualTo(1);
         assertThat(count("SELECT COUNT(*) FROM ip_adjust_security_snapshot_crmw WHERE crmw_scode='K.IB'"
-                + " AND wind_code LIKE 'FORMAL.%' AND analysis IS NULL")).isEqualTo(6);
+                + " AND wind_code LIKE 'FORMAL.%' AND issuer_analysis IS NULL")).isEqualTo(6);
         assertThat(count("SELECT COUNT(*) FROM ip_adjust_step")).isZero();
         assertThat(jdbc.queryForList("SELECT adjust_reason FROM ip_adjust_log WHERE adjust_batch_no='CRMW_MUTEX'"
                 + " AND adjust_mode='调出'", String.class))
@@ -2450,7 +2450,7 @@ public class TempSecurityCodePersistenceTest {
         snapshot.setWindCode("001.IB");
         snapshot.setCrmwScode("K.IB");
         snapshot.setCrmwStype("crmw");
-        snapshot.setAnalysis("互斥转池原分析");
+        snapshot.setIssuerAnalysis("互斥转池原分析");
         snapshot.setIsDeleted(0);
         crmwMapper.addAdjustSecuritySnapshotCrmw(snapshot);
         jdbc.update("INSERT INTO ip_pool_relation(pool_id,relation_type,relation_pool_id,is_deleted) VALUES(200,'in_mutex',201,0)");
@@ -2475,7 +2475,7 @@ public class TempSecurityCodePersistenceTest {
         AdjustSecuritySnapshotBo snapshot = new AdjustSecuritySnapshotBo();
         snapshot.setAdjustLogId(original.getId());
         snapshot.setWindCode("001.IB");
-        snapshot.setAnalysis("转池原申请分析");
+        snapshot.setIssuerAnalysis("转池原申请分析");
         snapshot.setIsDeleted(0);
         adjustMapper.addAdjustSecuritySnapshot(snapshot);
         jdbc.update("INSERT INTO ip_adjust_step(adjust_log_id,adjust_batch_no,step_status) VALUES(?,'ORIGINAL','20')",
@@ -2631,7 +2631,7 @@ public class TempSecurityCodePersistenceTest {
         originalSnapshot.setWindCode("001.IB");
         originalSnapshot.setCrmwScode("K.IB");
         originalSnapshot.setCrmwStype("crmw");
-        originalSnapshot.setAnalysis("原CRMW申请分析");
+        originalSnapshot.setIssuerAnalysis("原CRMW申请分析");
         originalSnapshot.setIsDeleted(0);
         crmwMapper.addAdjustSecuritySnapshotCrmw(originalSnapshot);
         jdbc.execute("ALTER TABLE ip_adjust_security_snapshot_crmw ADD CONSTRAINT fail_crmw_conversion"
@@ -2882,7 +2882,7 @@ public class TempSecurityCodePersistenceTest {
         snapshot.setWindCode("001.IB");
         snapshot.setCrmwScode("K.IB");
         snapshot.setCrmwStype("crmw");
-        snapshot.setAnalysis("原CRMW申请分析");
+        snapshot.setIssuerAnalysis("原CRMW申请分析");
         snapshot.setFundUse("临时用途");
         snapshot.setMaturityDate("20310101");
         snapshot.setIsDeleted(0);
@@ -2892,11 +2892,11 @@ public class TempSecurityCodePersistenceTest {
         assertThat(count("SELECT COUNT(*) FROM ip_pool_status_crmw")).isZero();
         assertThat(count("SELECT COUNT(*) FROM ip_adjust_log WHERE adjust_batch_no='CRMW_PENDING' AND flow_id=23"
                 + " AND adjuster_id='1' AND audit_status='" + status + "'")).isEqualTo(3);
-        assertThat(count("SELECT COUNT(*) FROM ip_adjust_security_snapshot_crmw WHERE analysis='原CRMW申请分析'"
+        assertThat(count("SELECT COUNT(*) FROM ip_adjust_security_snapshot_crmw WHERE issuer_analysis='原CRMW申请分析'"
                 + " AND crmw_scode='K.IB' AND wind_code LIKE 'FORMAL.%'")).isZero();
         assertThat(jdbc.queryForObject("SELECT wind_code FROM ip_adjust_security_snapshot_crmw WHERE id=?", String.class, snapshot.getId()))
                 .isEqualTo("001.IB");
-        assertThat(crmwMapper.querySecuritySnapshotDetailByAdjustLogId(original.getId(), "001.IB").getAnalysis())
+        assertThat(crmwMapper.querySecuritySnapshotDetailByAdjustLogId(original.getId(), "001.IB").getIssuerAnalysis())
                 .isEqualTo("原CRMW申请分析");
         assertThat(crmwMapper.querySecuritySnapshotDetailByAdjustLogId(original.getId(), "FORMAL.IB").getCouponRate())
                 .isEqualTo("3.5");
@@ -3112,7 +3112,7 @@ public class TempSecurityCodePersistenceTest {
         AdjustSecuritySnapshotBo snapshot = new AdjustSecuritySnapshotBo();
         snapshot.setAdjustLogId(original.getId());
         snapshot.setWindCode("001.IB");
-        snapshot.setAnalysis("原申请填写的分析");
+        snapshot.setIssuerAnalysis("原申请填写的分析");
         snapshot.setFundUse("临时用途");
         snapshot.setMaturityDate("20310101");
         snapshot.setIsDeleted(0);
@@ -3128,18 +3128,18 @@ public class TempSecurityCodePersistenceTest {
         assertThat(count("SELECT COUNT(*) FROM ip_adjust_log WHERE adjust_batch_no='ORIGINAL' AND audit_status='" + status + "'"))
                 .isEqualTo(3);
         // 核对实际写入数量，避免重复记账或部分落地
-        assertThat(count("SELECT COUNT(*) FROM ip_adjust_security_snapshot WHERE analysis='原申请填写的分析' AND wind_code LIKE 'FORMAL.%'"))
+        assertThat(count("SELECT COUNT(*) FROM ip_adjust_security_snapshot WHERE issuer_analysis='原申请填写的分析' AND wind_code LIKE 'FORMAL.%'"))
                 .isZero();
         assertThat(jdbc.queryForObject("SELECT wind_code FROM ip_adjust_security_snapshot WHERE id=?", String.class, snapshot.getId()))
                 .isEqualTo("001.IB");
-        assertThat(adjustMapper.querySecuritySnapshotDetailByAdjustLogId(original.getId(), "001.IB").getAnalysis())
+        assertThat(adjustMapper.querySecuritySnapshotDetailByAdjustLogId(original.getId(), "001.IB").getIssuerAnalysis())
                 .isEqualTo("原申请填写的分析");
         assertThat(adjustMapper.querySecuritySnapshotDetailByAdjustLogId(original.getId(), "FORMAL.IB").getCouponRate())
                 .isEqualTo("3.5");
         assertThat(mapper.queryConversionSnapshot(original.getId()).getWindCode()).isEqualTo("FORMAL.IB");
         // 各市场快照均来自对应正式主档，原临时快照仍可按代码查询
         assertFormalSnapshotFields("ip_adjust_security_snapshot");
-        assertThat(adjustMapper.queryLatestSecuritySnapshotDetailByWindCode("001.IB").getAnalysis())
+        assertThat(adjustMapper.queryLatestSecuritySnapshotDetailByWindCode("001.IB").getIssuerAnalysis())
                 .isEqualTo("原申请填写的分析");
         // 普通池两种在途状态都逐市场记账，仍沿用原审批。
         assertConversionAudit(temp.getId(), "001.IB", "FORMAL.IB");
@@ -3160,7 +3160,7 @@ public class TempSecurityCodePersistenceTest {
         AdjustSecuritySnapshotBo temporary = new AdjustSecuritySnapshotBo();
         temporary.setAdjustLogId(activeLogId);
         temporary.setWindCode("001.IB");
-        temporary.setAnalysis("临时在池分析");
+        temporary.setIssuerAnalysis("临时在池分析");
         temporary.setCouponRate("1.0");
         temporary.setIsDeleted(0);
         adjustMapper.addAdjustSecuritySnapshot(temporary);
@@ -3175,7 +3175,7 @@ public class TempSecurityCodePersistenceTest {
         AdjustSecuritySnapshotCrmwBo crmwTemporary = new AdjustSecuritySnapshotCrmwBo();
         crmwTemporary.setAdjustLogId(crmwLog.getId());
         crmwTemporary.setWindCode("001.IB");
-        crmwTemporary.setAnalysis("CRMW临时在池分析");
+        crmwTemporary.setIssuerAnalysis("CRMW临时在池分析");
         crmwTemporary.setCouponRate("1.0");
         crmwTemporary.setIsDeleted(0);
         crmwMapper.addAdjustSecuritySnapshotCrmw(crmwTemporary);
@@ -3186,8 +3186,8 @@ public class TempSecurityCodePersistenceTest {
         // 新快照使用正式主档，历史临时快照内容和代码保持原样
         assertFormalSnapshotFields("ip_adjust_security_snapshot");
         assertFormalSnapshotFields("ip_adjust_security_snapshot_crmw");
-        assertThat(adjustMapper.queryLatestSecuritySnapshotDetailByWindCode("001.IB").getAnalysis()).isEqualTo("临时在池分析");
-        assertThat(crmwMapper.queryLatestSecuritySnapshotDetailByWindCode("001.IB").getAnalysis()).isEqualTo("CRMW临时在池分析");
+        assertThat(adjustMapper.queryLatestSecuritySnapshotDetailByWindCode("001.IB").getIssuerAnalysis()).isEqualTo("临时在池分析");
+        assertThat(crmwMapper.queryLatestSecuritySnapshotDetailByWindCode("001.IB").getIssuerAnalysis()).isEqualTo("CRMW临时在池分析");
         assertThat(activeCodes(100L)).containsExactly("FORMAL.IB", "FORMAL.SH", "FORMAL.SZ");
     }
 
@@ -3235,7 +3235,7 @@ public class TempSecurityCodePersistenceTest {
     @Test
     public void windCodeChangeShouldCreateMasterSnapshotsAndKeepOldSnapshots() {
         jdbc.update("UPDATE rrs_securityinfo SET coupon_rate='3.5',issue_amountplan=1000,maturity_date='20351231',"
-                + "analysis='主档分析' WHERE wind_code='FORMAL.IB'");
+                + "issuer_analysis='主档分析' WHERE wind_code='FORMAL.IB'");
         // 普通池和 CRMW 原业务值与主档不同，新代码必须使用主档值
         addPool(100L, "[]", 10);
         // 为 CRMW 标的准备独立目标池
@@ -3275,7 +3275,7 @@ public class TempSecurityCodePersistenceTest {
         assertThat(adjustMapper.querySecuritySnapshotDetailByAdjustLogId(ordinary.getId(), "NEW.IB").getCouponRate()).isEqualTo("3.5");
         assertThat(adjustMapper.querySecuritySnapshotDetailByAdjustLogId(ordinary.getId(), "NEW.IB").getMaturityDate()).isEqualTo("20351231");
         assertThat(crmwMapper.querySecuritySnapshotDetailByAdjustLogId(crmw.getId(), "NEW.IB").getCouponRate()).isEqualTo("3.5");
-        assertThat(crmwMapper.querySecuritySnapshotDetailByAdjustLogId(crmw.getId(), "NEW.IB").getAnalysis()).isEqualTo("主档分析");
+        assertThat(crmwMapper.querySecuritySnapshotDetailByAdjustLogId(crmw.getId(), "NEW.IB").getIssuerAnalysis()).isEqualTo("主档分析");
         assertThat(mapper.queryCrmwConversionSnapshot(crmw.getId()).getCrmwScode()).isEqualTo("K.IB");
         assertThat(count("SELECT COUNT(*) FROM ip_adjust_security_snapshot")).isEqualTo(2);
         assertThat(count("SELECT COUNT(*) FROM ip_adjust_security_snapshot_crmw")).isEqualTo(2);
@@ -3329,7 +3329,7 @@ public class TempSecurityCodePersistenceTest {
     private void seedFormalSnapshotFields() {
         jdbc.update("UPDATE rrs_securityinfo SET full_name='正式全称',issuer='正式发行人',issuer_code='FORMAL_COMP',"
                 + "coupon_rate='3.5',issue_amountplan=1000,info_pledge_ratio=0,maturity_date='20351231',"
-                + "analysis='正式主档分析',fund_use=NULL WHERE wind_code LIKE 'FORMAL.%'");
+                + "issuer_analysis='正式主档分析',fund_use=NULL WHERE wind_code LIKE 'FORMAL.%'");
         jdbc.update("UPDATE rrs_securityinfo SET coupon_rate='4.1' WHERE wind_code='FORMAL.SZ'");
     }
 
@@ -3337,7 +3337,7 @@ public class TempSecurityCodePersistenceTest {
     private void assertFormalSnapshotFields(String table) {
         assertThat(count("SELECT COUNT(*) FROM " + table + " WHERE wind_code LIKE 'FORMAL.%' AND issuer='正式发行人'"
                 + " AND issuer_code='FORMAL_COMP' AND issue_amountplan=1000 AND info_pledge_ratio=0"
-                + " AND maturity_date='20351231' AND analysis='正式主档分析' AND fund_use IS NULL")).isEqualTo(3);
+                + " AND maturity_date='20351231' AND issuer_analysis='正式主档分析' AND fund_use IS NULL")).isEqualTo(3);
         assertThat(jdbc.queryForObject("SELECT coupon_rate FROM " + table + " WHERE wind_code='FORMAL.SZ'", String.class))
                 .isEqualTo("4.1");
         assertThat(jdbc.queryForObject("SELECT coupon_rate FROM " + table + " WHERE wind_code='FORMAL.IB'", String.class))

@@ -14,7 +14,7 @@ public class CreditBondSpecialInboundRuleTest {
     @Test
     public void shouldIdentifyBondTypes() {
         SecurityInfoBo sec = new SecurityInfoBo();
-        sec.setIssueType("私募");
+        sec.setPrivateFlag(1);
         sec.setYxFlag(1);
         sec.setCjFlag(1);
         sec.setAbsFlag(1);
@@ -37,7 +37,7 @@ public class CreditBondSpecialInboundRuleTest {
     @Test
     public void exclusiveMemoOverwritesPrivateThenSubordinatedThenPerpetualThenGuarantee() {
         SecurityInfoBo sec = new SecurityInfoBo();
-        sec.setIssueType("私募");
+        sec.setPrivateFlag(1);
         assertThat(CreditBondSpecialInboundRule.resolveExclusiveMemo(sec))
                 .isEqualTo(CreditBondSpecialInboundRule.MEMO_PRIVATE);
         sec.setCjFlag(1);
@@ -54,7 +54,7 @@ public class CreditBondSpecialInboundRuleTest {
     @Test
     public void privateAndAbsIssuerGradeOneAllowsOnlyLevelOne() {
         SecurityInfoBo priv = new SecurityInfoBo();
-        priv.setIssueType("私募债");
+        priv.setPrivateFlag(1);
         priv.setInnerIssuerRating("1");
         CreditBondSpecialInboundRule.GradedInboundMode privMode =
                 CreditBondSpecialInboundRule.resolveGradedInboundMode(priv, false);
@@ -128,7 +128,7 @@ public class CreditBondSpecialInboundRuleTest {
     @Test
     public void specialNotIssuerGradeOneDowngradesAtLeastOneLevel() {
         SecurityInfoBo priv = new SecurityInfoBo();
-        priv.setIssueType("私募债");
+        priv.setPrivateFlag(1);
         priv.setInnerIssuerRating("2");
         CreditBondSpecialInboundRule.GradedInboundMode mode =
                 CreditBondSpecialInboundRule.resolveGradedInboundMode(priv, false);
@@ -195,7 +195,7 @@ public class CreditBondSpecialInboundRuleTest {
     @Test
     public void guaranteeOverridesPerpetualInBranchOrder() {
         SecurityInfoBo sec = new SecurityInfoBo();
-        sec.setIssueType("私募");
+        sec.setPrivateFlag(1);
         sec.setCjFlag(1);
         sec.setYxFlag(1);
         sec.setGuarantFlag(1);
