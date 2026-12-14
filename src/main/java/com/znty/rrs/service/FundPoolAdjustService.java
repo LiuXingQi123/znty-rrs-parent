@@ -2785,7 +2785,7 @@ public class FundPoolAdjustService {
                         adjusterId, adjusterName, ProcessAction.SUBMIT.getCode(), new Date(), saveStep);
                 continue;
             }
-            // 根据审批配置解析首个人工节点的处理人，并排除发起人（管理员例外）
+            // 根据审批配置解析首个人工节点的处理人，并排除发起人（与债券链路口径一致，不豁免管理员）
             List<HandlerTarget> configuredHandlers = resolveHandlers(config, snapshot, cache);
             if (configuredHandlers.isEmpty()) {
                 // 未配置处理人时仍创建公共待办步骤供后续处理
@@ -2793,8 +2793,7 @@ public class FundPoolAdjustService {
                         null, null, null, null, saveStep);
             } else {
                 List<HandlerTarget> handlers = configuredHandlers.stream()
-                        .filter(handler -> AdminUserIdUtil.isAdminUser(handler.id)
-                                || adjusterId == null || !adjusterId.equals(handler.id))
+                        .filter(handler -> adjusterId == null || !adjusterId.equals(handler.id))
                         .collect(Collectors.toList());
                 if (handlers.isEmpty()) {
                     throw new BizException("审批节点无可用处理人（已排除本流程已参与人员）：" + current.getLabel());

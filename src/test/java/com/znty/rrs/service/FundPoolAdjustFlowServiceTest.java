@@ -6,6 +6,7 @@ import com.znty.rrs.entity.bo.FundAdjustLogBo;
 import com.znty.rrs.entity.bo.FundAdjustStepBo;
 import com.znty.rrs.entity.bo.FundInfoBo;
 import com.znty.rrs.entity.bo.NodeApprovalConfigBo;
+import com.znty.rrs.entity.bo.NodeApprovalHandlerBo;
 import com.znty.rrs.entity.fundpooladjust.FundPoolAdjustAuditReq;
 import com.znty.rrs.exception.BizException;
 import com.znty.rrs.mapper.FlowMapper;
@@ -117,6 +118,61 @@ public class FundPoolAdjustFlowServiceTest {
                 .hasMessage("仅驳回待修改提交时允许修改调整原因和意见");
 
         verify(mapper, never()).editAdjustLogReasonAdvice(any(), any(), any());
+    }
+
+    /** 驳回后修改重提回到复核节点时，原驳回人及本节点历史通过人保留，发起人仍被排除 */
+    @Test
+    public void modifySubmitShouldKeepRejectedAndSameNodeApprovedHandlersOnResubmit() {
+        FundPoolAdjustFlowService service = buildModifyService();
+        NodeApprovalConfigBo reviewConfig = new NodeApprovalConfigBo();
+        reviewConfig.setId(202L);
+        reviewConfig.setNodeId(102L);
+        reviewConfig.setApprovalStrategy("preempt");
+        NodeApprovalConfigBo modifyConfig = new NodeApprovalConfigBo();
+        modifyConfig.setId(201L);
+        modifyConfig.setNodeId(101L);
+        modifyConfig.setApprovalStrategy("initiator");
+        when(flowMapper.queryApprovalConfigListByVersionId(1L)).thenReturn(Arrays.asList(modifyConfig, reviewConfig));
+
+        NodeApprovalHandlerBo h1 = new NodeApprovalHandlerBo();
+        h1.setApprovalConfigId(202L);
+        h1.setHandlerType("user");
+        h1.setHandlerId(1L);
+        h1.setHandlerName("研究员1");
+        NodeApprovalHandlerBo h2 = new NodeApprovalHandlerBo();
+        h2.setApprovalConfigId(202L);
+        h2.setHandlerType("user");
+        h2.setHandlerId(2L);
+        h2.setHandlerName("研究员2");
+        NodeApprovalHandlerBo h3 = new NodeApprovalHandlerBo();
+        h3.setApprovalConfigId(202L);
+        h3.setHandlerType("user");
+        h3.setHandlerId(3L);
+        h3.setHandlerName("研究员3");
+        when(flowMapper.queryApprovalHandlerListByVersionId(1L)).thenReturn(Arrays.asList(h1, h2, h3));
+
+        FundAdjustStepBo initSubmit = new FundAdjustStepBo();
+        initSubmit.setFlowNodeId(100L);
+        initSubmit.setHandlerId("2");
+        initSubmit.setProcessAction("submit");
+        FundAdjustStepBo prevReject = new FundAdjustStepBo();
+        prevReject.setFlowNodeId(102L);
+        prevReject.setHandlerId("1");
+        prevReject.setProcessAction("reject");
+        FundAdjustStepBo sameNodeApprove = new FundAdjustStepBo();
+        sameNodeApprove.setFlowNodeId(102L);
+        sameNodeApprove.setHandlerId("3");
+        sameNodeApprove.setProcessAction("approve");
+        when(mapper.queryAdjustStepByBatchList(1L, "FUND001"))
+                .thenReturn(Arrays.asList(initSubmit, prevReject, sameNodeApprove));
+
+        service.submitAdjustAudit(buildReq());
+
+        ArgumentCaptor<FundAdjustStepBo> captor = ArgumentCaptor.forClass(FundAdjustStepBo.class);
+        verify(mapper, times(2)).addAdjustStep(captor.capture());
+        assertThat(captor.getAllValues())
+                .extracting(FundAdjustStepBo::getHandlerId)
+                .containsExactly("1", "3");
     }
 
     /** 修改原因和审批步骤写入之前必须已取得基金主档锁。 */

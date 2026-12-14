@@ -3026,9 +3026,9 @@ public class StockPoolAdjustService {
                         adjusterId, adjusterName, ProcessAction.SUBMIT.getCode(), new Date(), saveStep);
                 continue;
             }
-            // 排除已发起者，保持债券和基金后续处理人回避规则
+            // 排除发起人，与债券链路口径保持一致（不豁免管理员）
             List<HandlerTarget> handlers = resolveHandlers(config, snapshot, cache).stream()
-                    .filter(handler -> AdminUserIdUtil.isAdminUser(handler.id) || !adjusterId.equals(handler.id))
+                    .filter(handler -> adjusterId == null || !adjusterId.equals(handler.id))
                     .collect(Collectors.toList());
             if (handlers.isEmpty()) {
                 throw new BizException("审批节点无可用处理人：" + current.getLabel());

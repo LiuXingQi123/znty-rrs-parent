@@ -905,7 +905,7 @@ public class SecurityPoolAdjustFlowService {
      * 执行顺序：
      * 1. 判断是否需要回到发起人处理
      * 2. 解析审批节点配置的具体处理人
-     * 3. 只排除本批次真正审核过的人，待办和抢占跳过的人仍可进入下一节点
+     * 3. 排除在其他节点已提交或通过的人，驳回及本节点重入不排除
      *
      * @param currentStep 当前待处理的审批步骤
      * @param node 待判断的流程节点
@@ -930,8 +930,8 @@ public class SecurityPoolAdjustFlowService {
                     StepStatus.PENDING.getCode(), null, null, null, null, now);
             return;
         }
-        // 3. 只排除本批次真正审核过的人，待办和抢占跳过的人仍可进入下一节点
-        handlers = excludeParticipatedHandlers(currentStep.getAdjustLogId(), currentStep.getAdjustBatchNo(), handlers);
+        // 3. 排除在其他节点已提交或通过的人，驳回及本节点重入不排除
+        handlers = excludeParticipatedHandlers(currentStep.getAdjustLogId(), currentStep.getAdjustBatchNo(), node.getId(), handlers);
         for (HandlerTarget handler : handlers) {
             // 按处理人创建待处理步骤
             insertStepRecord(currentStep.getAdjustLogId(), currentStep.getAdjustBatchNo(), node, config, sortOrder,
@@ -1245,7 +1245,7 @@ public class SecurityPoolAdjustFlowService {
      *
      * 执行顺序：
      * 1. 解析自动审批节点配置的处理人
-     * 2. 存在候选人时查本批审批步骤，排除已参与处理的人
+     * 2. 存在候选人时查本批审批步骤，排除在其他节点已提交或通过的人
      * 3. 没有可记录的处理人时写一条不挂处理人的系统通过步骤
      * 4. 仍有候选人时为每人写一条系统通过步骤
      *
@@ -1260,12 +1260,12 @@ public class SecurityPoolAdjustFlowService {
         // 将审批处理人配置解析为具体人员
         List<HandlerTarget> handlers = resolveApprovalHandlers(config, snapshot);
         int sortOrder = node.getSortOrder() != null ? node.getSortOrder() : 1;
-        // 2. 存在候选人时查本批审批步骤，排除已参与处理的人
+        // 2. 存在候选人时查本批审批步骤，排除在其他节点已提交或通过的人
         if (!handlers.isEmpty()) {
-            // 自动节点同样排除已参与人；剔光后改为空处理人自动通过，不阻断流转
+            // 自动节点同样排除其他节点已提交或通过的人员；剔光后改为空处理人自动通过，不阻断流转
             List<IpAdjustStepBo> existingSteps = securityPoolAdjustMapper.queryAdjustStepByBatchList(
                     currentStep.getAdjustLogId(), currentStep.getAdjustBatchNo());
-            Set<String> participated = AdjustStepHandlerExcludeUtil.collectParticipatedHandlerIds(existingSteps);
+            Set<String> participated = AdjustStepHandlerExcludeUtil.collectParticipatedHandlerIds(existingSteps, node.getId());
             handlers = AdjustStepHandlerExcludeUtil.excludeParticipated(handlers, participated, h -> h.handlerId);
         }
         // 3. 没有可记录的处理人时写一条不挂处理人的系统通过步骤
@@ -1286,22 +1286,24 @@ public class SecurityPoolAdjustFlowService {
     }
 
     /**
-     * 排除本批次真正审核过的人；配置非空但剔光时抛业务异常
+     * 排除本批次在其他节点已提交或通过的人；配置非空但剔光时抛业务异常
      *
      * 执行顺序：
      * 1. 按批次列表查询调库审批步骤
-     * 2. 排除本批次真正审核过的人
+     * 2. 排除在其他节点已提交或审批通过的人，本节点历史及驳回不排除
+     * 3. 过滤后无可用审批人时抛出业务异常
      *
      * @param adjustLogId 调库日志 ID
      * @param adjustBatchNo 调库批次号
+     * @param targetFlowNodeId 即将创建待办的目标节点 ID
      * @param handlers 下一节点配置的候选处理人
-     * @return 排除已参与人员后的可用处理人
+     * @return 排除其他节点已提交或通过人员后的可用处理人
      */
     private List<HandlerTarget> excludeParticipatedHandlers(Long adjustLogId, String adjustBatchNo,
-                                                            List<HandlerTarget> handlers) {
+                                                            Long targetFlowNodeId, List<HandlerTarget> handlers) {
         List<IpAdjustStepBo> existingSteps = securityPoolAdjustMapper.queryAdjustStepByBatchList(
                 adjustLogId, adjustBatchNo);
-        Set<String> participated = AdjustStepHandlerExcludeUtil.collectParticipatedHandlerIds(existingSteps);
+        Set<String> participated = AdjustStepHandlerExcludeUtil.collectParticipatedHandlerIds(existingSteps, targetFlowNodeId);
         List<HandlerTarget> filtered = AdjustStepHandlerExcludeUtil.excludeParticipated(
                 handlers, participated, h -> h.handlerId);
         if (filtered.isEmpty()) {

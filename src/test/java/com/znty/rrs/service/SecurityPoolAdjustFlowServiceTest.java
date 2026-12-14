@@ -624,6 +624,62 @@ public class SecurityPoolAdjustFlowServiceTest {
         assertThat(captor.getValue().getStepStatus()).isEqualTo("pending");
     }
 
+    /** 复核驳回后由发起人修改重提，原驳回人及同节点已通过会签人仍可进入复核节点，发起人保持排除 */
+    @Test
+    public void submitAdjustAuditShouldKeepRejectedAndSameNodeApprovedHandlersOnResubmit() {
+        SecurityPoolAdjustMapper mapper = mock(SecurityPoolAdjustMapper.class);
+        FlowMapper flowMapper = mock(FlowMapper.class);
+        SecurityPoolAdjustFlowService service = buildService(mapper, flowMapper);
+
+        // 研究员2在修改节点重新提交，流转回研究员B复核节点(10103L)
+        IpAdjustStepBo modifyStep = buildPendingStep(20L, "2", "研究员2");
+        modifyStep.setFlowNodeId(10104L);
+        modifyStep.setApprovalStrategy("initiator");
+        modifyStep.setNodeLabel("研究员A修改");
+        SecurityPoolAdjustAuditReq req = buildReq(20L, "2", "研究员2", "已补充材料");
+        when(mapper.queryAdjustStepById(20L)).thenReturn(modifyStep);
+        when(mapper.editAdjustStepProcess(20L, "submit", "submit", "已补充材料")).thenReturn(1);
+        when(mapper.queryAdjustLogListForAudit(1L, "BATCH001")).thenReturn(Collections.singletonList(buildLog("11", "2")));
+
+        FlowNodeBo modifyNode = buildFlowNode(10104L, "n4", "approval", "研究员A修改");
+        FlowNodeBo reviewNode = buildFlowNode(10103L, "n3", "approval", "研究员B复核");
+        FlowEdgeBo resubmitEdge = buildFlowEdge(10104L, 10103L, "resubmit");
+        NodeApprovalConfigBo reviewConfig = buildApprovalConfig(201L, 10103L, "preempt");
+        mockFlowAdvance(flowMapper, modifyNode, reviewNode, resubmitEdge, reviewConfig,
+                Arrays.asList(
+                        buildApprovalHandler(301L, 201L, 1L, "研究员1"),
+                        buildApprovalHandler(302L, 201L, 2L, "研究员2"),
+                        buildApprovalHandler(303L, 201L, 3L, "研究员3"),
+                        buildApprovalHandler(304L, 201L, 4L, "研究员4")));
+
+        IpAdjustStepBo initSubmit = buildPendingStep(1L, "2", "研究员2");
+        initSubmit.setFlowNodeId(10102L);
+        initSubmit.setStepStatus("submit");
+        initSubmit.setProcessAction("submit");
+        IpAdjustStepBo firstReject = buildPendingStep(2L, "1", "研究员1");
+        firstReject.setFlowNodeId(10103L);
+        firstReject.setStepStatus("reject");
+        firstReject.setProcessAction("reject");
+        IpAdjustStepBo sameNodeApprove = buildPendingStep(3L, "3", "研究员3");
+        sameNodeApprove.setFlowNodeId(10103L);
+        sameNodeApprove.setStepStatus("approve");
+        sameNodeApprove.setProcessAction("approve");
+        IpAdjustStepBo modifyResubmit = buildPendingStep(20L, "2", "研究员2");
+        modifyResubmit.setFlowNodeId(10104L);
+        modifyResubmit.setStepStatus("submit");
+        modifyResubmit.setProcessAction("submit");
+        when(mapper.queryAdjustStepByBatchList(1L, "BATCH001"))
+                .thenReturn(Arrays.asList(initSubmit, firstReject, sameNodeApprove, modifyResubmit));
+
+        service.submitAdjustAudit(req);
+
+        ArgumentCaptor<IpAdjustStepBo> captor = ArgumentCaptor.forClass(IpAdjustStepBo.class);
+        verify(mapper, times(3)).addAdjustStep(captor.capture());
+        assertThat(captor.getAllValues())
+                .extracting(IpAdjustStepBo::getHandlerId)
+                .containsExactly("1", "3", "4");
+    }
+
     /** 评级联动改判：改判池在矩阵允许列表内时，应更新日志目标池并落地到改判池。 */
     @Test
     public void finishAdjustBatchShouldRedirectToApprovedPool() throws Exception {

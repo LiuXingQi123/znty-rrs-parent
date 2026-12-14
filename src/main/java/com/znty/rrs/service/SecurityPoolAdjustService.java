@@ -5475,7 +5475,7 @@ public class SecurityPoolAdjustService {
      *
      * 执行顺序：
      * 1. 将审批处理人配置解析为具体人员
-     * 2. 只排除本批次真正审核过的人，待办和抢占跳过的人仍可进入下一节点
+     * 2. 排除在其他节点已提交或通过的人，驳回及本节点重入不排除
      *
      * @param adjustLogId 本笔申请的调库记录 ID
      * @param adjustBatchNo 调库批次号
@@ -5496,8 +5496,8 @@ public class SecurityPoolAdjustService {
                              null, null, null, null, now, null);
             return;
         }
-        // 2. 只排除本批次真正审核过的人，待办和抢占跳过的人仍可进入下一节点
-        handlers = excludeParticipatedHandlers(adjustLogId, adjustBatchNo, handlers);
+        // 2. 排除在其他节点已提交或通过的人，驳回及本节点重入不排除
+        handlers = excludeParticipatedHandlers(adjustLogId, adjustBatchNo, node.getId(), handlers);
         for (HandlerTarget handler : handlers) {
             // 插入单条步骤记录到 ip_adjust_step
             insertStepRecord(adjustLogId, adjustBatchNo, node, config, sortOrder, StepStatus.PENDING.getCode(),
@@ -5506,22 +5506,24 @@ public class SecurityPoolAdjustService {
     }
 
     /**
-     * 排除本批次真正审核过的人；配置非空但剔光时抛业务异常
+     * 排除本批次在其他节点已提交或通过的人；配置非空但剔光时抛业务异常
      *
      * 执行顺序：
      * 1. 按批次列表查询调库审批步骤
-     * 2. 排除本批次真正审核过的人
+     * 2. 排除在其他节点已提交或审批通过的人，本节点历史及驳回不排除
+     * 3. 过滤后无可用审批人时抛出业务异常
      *
      * @param adjustLogId 本笔申请的调库记录 ID
      * @param adjustBatchNo 调库批次号
+     * @param targetFlowNodeId 即将创建待办的目标节点 ID
      * @param handlers 下一节点配置的候选处理人
-     * @return 排除已参与人员后的可用处理人
+     * @return 排除其他节点已提交或通过人员后的可用处理人
      */
     private List<HandlerTarget> excludeParticipatedHandlers(Long adjustLogId, String adjustBatchNo,
-                                                            List<HandlerTarget> handlers) {
+                                                            Long targetFlowNodeId, List<HandlerTarget> handlers) {
         List<IpAdjustStepBo> existingSteps = securityPoolAdjustMapper.queryAdjustStepByBatchList(
                 adjustLogId, adjustBatchNo);
-        Set<String> participated = AdjustStepHandlerExcludeUtil.collectParticipatedHandlerIds(existingSteps);
+        Set<String> participated = AdjustStepHandlerExcludeUtil.collectParticipatedHandlerIds(existingSteps, targetFlowNodeId);
         List<HandlerTarget> filtered = AdjustStepHandlerExcludeUtil.excludeParticipated(
                 handlers, participated, h -> h.handlerId);
         if (filtered.isEmpty()) {

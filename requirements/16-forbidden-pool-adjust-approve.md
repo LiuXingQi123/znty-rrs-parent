@@ -108,7 +108,7 @@
 
 **阶段 5：终止分支** `isTerminalByCurrentNode`：reject 且当前是修改/审批节点 → `createTerminalEndStep` 沿 reject 路径插 `auto_process` 直到 end，返回「审批流程已结束」。
 
-**阶段 6：推进下一可处理节点** `advanceToNextAvailableStep`：自动审批节点（`approval_strategy=o32/auto`）经 `createAutoProcessSteps` 写 `auto_process`（排除本批次已参与人，剔光则空处理人）并继续；approval 节点 `createPendingSteps` 创建 pending 返回（展开处理人后排除本批次真正审核过的 `handler_id`；pending/skipped/auto_process 不排除；发起人/修改节点回退不排除；剔光抛「下一节点无可用审批人（已排除本流程已参与人员）」）；end 节点插 `auto_process`，`finished=true` → **`finishAdjustBatch(step)`**。
+**阶段 6：推进下一可处理节点** `advanceToNextAvailableStep`：自动审批节点（`approval_strategy=o32/auto`）经 `createAutoProcessSteps` 写 `auto_process`（排除本批次在其他节点已提交或审批通过的人员，剔光则空处理人）并继续；approval 节点 `createPendingSteps` 创建 pending 返回（展开处理人后排除本批次在其他节点已提交或通过的 `handler_id`；reject/pending/skipped/auto_process 及目标节点自身历史不排除；发起人/修改节点回退不排除；剔光抛「下一节点无可用审批人（已排除本流程已参与人员）」）；end 节点插 `auto_process`，`finished=true` → **`finishAdjustBatch(step)`**。
 
 禁投池及 ABS 审批流转共用 [O32 开关](05-security-pool-adjust-approve.md#阶段-6推进下一可处理节点)。有效临时代码默认创建人工待办，开启后进入 O32 时自动通过。
 

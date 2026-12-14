@@ -638,7 +638,7 @@ public class StockPoolAdjustFlowService {
      * 执行顺序：
      * 1. 发起人语义节点需要将待办指派给原发起人
      * 2. 解析节点配置中的用户与角色处理人
-     * 3. 排除同批已实际参与处理的人员
+     * 3. 排除在其他节点已提交或通过的人员，驳回及本节点重入不排除
      *
      * @param currentStep 当前已处理步骤
      * @param node 下一人工审批节点
@@ -667,8 +667,8 @@ public class StockPoolAdjustFlowService {
             insertStep(currentStep, node, config, StepStatus.PENDING.getCode(), null, null, null, null, new Date());
             return;
         }
-        // 3. 排除同批已实际参与处理的人员
-        handlers = excludeParticipatedHandlers(currentStep, handlers);
+        // 3. 排除在其他节点已提交或通过的人员，驳回及本节点重入不排除
+        handlers = excludeParticipatedHandlers(currentStep, node.getId(), handlers);
         for (HandlerTarget handler : handlers) {
             // 为每位可用处理人创建待办步骤
             insertStep(currentStep, node, config, StepStatus.PENDING.getCode(),
@@ -680,7 +680,7 @@ public class StockPoolAdjustFlowService {
      * 自动审批节点写入可追溯步骤后继续流转
      *
      * 执行顺序：
-     * 1. 解析自动审批节点配置的处理人，有候选时过滤同批已经参与的人
+     * 1. 解析自动审批节点配置的处理人，有候选时过滤其他节点已提交或通过的人
      * 2. 没有可记录的处理人时写一条不挂处理人的系统通过步骤
      * 3. 仍有候选人时为每人写一条系统通过步骤
      *
@@ -691,11 +691,11 @@ public class StockPoolAdjustFlowService {
      */
     private void createAutoProcessSteps(StockAdjustStepBo currentStep, FlowNodeBo node,
                                         NodeApprovalConfigBo config, FlowSnapshot snapshot) {
-        // 1. 解析自动审批节点配置的处理人，有候选时过滤同批已经参与的人
+        // 1. 解析自动审批节点配置的处理人，有候选时过滤其他节点已提交或通过的人
         List<HandlerTarget> handlers = resolveApprovalHandlers(config, snapshot);
         if (!handlers.isEmpty()) {
-            // 过滤同批已参与处理的人员
-            handlers = filterParticipatedHandlers(currentStep, handlers);
+            // 过滤其他节点已提交或审批通过的人员
+            handlers = filterParticipatedHandlers(currentStep, node.getId(), handlers);
         }
         // 2. 没有可记录的处理人时写一条不挂处理人的系统通过步骤
         if (handlers.isEmpty()) {
@@ -713,19 +713,22 @@ public class StockPoolAdjustFlowService {
     }
 
     /**
-     * 排除已在同一调库批次实际参与处理的处理人
+     * 排除已在同一调库批次其他节点提交或通过的处理人
      *
      * 执行顺序：
-     * 1. 筛出同批次尚未参与处理的人员
+     * 1. 筛出同批次在其他节点尚未提交或通过的人员
+     * 2. 过滤后无可用审批人时抛出业务异常
      *
      * @param currentStep 当前已处理步骤，用于定位调库批次
+     * @param targetFlowNodeId 即将创建待办的目标节点 ID
      * @param handlers 下一节点配置的候选处理人
-     * @return 排除已参与人员后的可用处理人
+     * @return 排除其他节点已提交或通过人员后的可用处理人
      */
     private List<HandlerTarget> excludeParticipatedHandlers(StockAdjustStepBo currentStep,
+                                                             Long targetFlowNodeId,
                                                              List<HandlerTarget> handlers) {
-        // 筛出同批次尚未参与处理的人员
-        List<HandlerTarget> available = filterParticipatedHandlers(currentStep, handlers);
+        // 筛出同批次在其他节点尚未提交或通过的人员
+        List<HandlerTarget> available = filterParticipatedHandlers(currentStep, targetFlowNodeId, handlers);
         if (available.isEmpty()) {
             throw new BizException(AdjustStepHandlerExcludeUtil.NO_AVAILABLE_HANDLER_MSG);
         }
@@ -733,25 +736,31 @@ public class StockPoolAdjustFlowService {
     }
 
     /**
-     * 按整批步骤筛选尚未实际参与过该批次的人员
+     * 按整批其他节点步骤筛选尚未提交或通过的人员
      *
      * 执行顺序：
      * 1. 按批次列表查询调库审批步骤
-     * 2. 按整批步骤筛选尚未实际参与过该批次的人员
+     * 2. 跳过驳回及目标节点自身历史记录，筛选尚未在其他节点提交或通过的人员
      *
      * @param currentStep 当前已处理步骤，用于定位调库批次
+     * @param targetFlowNodeId 即将创建步骤的目标节点 ID
      * @param handlers 待筛选的候选处理人
-     * @return 尚未参与该批次的处理人
+     * @return 可进入目标节点的候选处理人
      */
     private List<HandlerTarget> filterParticipatedHandlers(StockAdjustStepBo currentStep,
+                                                            Long targetFlowNodeId,
                                                             List<HandlerTarget> handlers) {
         Set<String> participatedIds = new HashSet<>();
         for (StockAdjustStepBo step : stockPoolAdjustMapper.queryAdjustStepByBatchList(
                 currentStep.getAdjustLogId(), currentStep.getAdjustBatchNo())) {
-            // 仅统计有处理人且实际提交、通过或驳回的步骤
-            if (hasText(step.getHandlerId()) && isActualParticipation(step)) {
-                participatedIds.add(step.getHandlerId().trim());
+            // 仅统计在其他节点实际提交或通过的步骤，本节点重入与驳回不排除
+            if (!hasText(step.getHandlerId()) || !isActualParticipation(step)) {
+                continue;
             }
+            if (targetFlowNodeId != null && targetFlowNodeId.equals(step.getFlowNodeId())) {
+                continue;
+            }
+            participatedIds.add(step.getHandlerId().trim());
         }
         List<HandlerTarget> available = new ArrayList<>();
         for (HandlerTarget handler : handlers) {
@@ -763,13 +772,14 @@ public class StockPoolAdjustFlowService {
     }
 
     /**
-     * 只将 submit、approve、reject 动作计为实际参与
+     * 只将 submit、approve 动作计为实际参与，驳回不算已放行
      *
      * 执行顺序：
      * 1. 无处理动作的步骤不计入实际参与
+     * 2. 仅将提交和审批通过动作判为实际参与，驳回和其他动作不计入
      *
      * @param step 待判断的批次步骤
-     * @return true=该操作计为实际参与批次，false=该操作不计为实际参与批次
+     * @return true=动作是提交或审批通过，false=无处理动作或动作不在上述范围
      */
     private boolean isActualParticipation(StockAdjustStepBo step) {
         // 无处理动作的步骤不计入实际参与
@@ -778,8 +788,7 @@ public class StockPoolAdjustFlowService {
         }
         String action = step.getProcessAction().trim();
         return ProcessAction.SUBMIT.getCode().equals(action)
-                || ProcessAction.APPROVE.getCode().equals(action)
-                || ProcessAction.REJECT.getCode().equals(action);
+                || ProcessAction.APPROVE.getCode().equals(action);
     }
 
     /**
