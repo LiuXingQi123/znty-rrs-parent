@@ -118,7 +118,7 @@ this.loadList();                  // 列表数据
 | 起息日 | `carryDate` | 居中 |
 | 到期日 | `maturityDate` | yyyyMMdd，居中 |
 | 证券期限 | `dateExistsStr` | 库字段 `date_exists_str`（展示串）；列表只读展示，空则空。原 `dateExists`/`date_exists`（天）仍保留供业务校验，列表不再展示 |
-| 是否ABS/担保/永续/次级/私募/含权/回售/赎回/标准信用债 | `absFlag` 等 | 与证券池调整页一致的「是/否」Tag；私募按 `private_flag=1`，回售按 `repurchase_flag=1`，赎回按 `redemption_flag=1`，ABS 兼容类型 `abs` |
+| 是否ABS/担保/永续/次级/私募/含权/回售/赎回/标准信用债 | `absFlag` 等 | 与证券池调整页一致的「是/否」Tag；私募按 `private_flag=1`，回售按 `repurchase_flag=1`，赎回按 `redemption_flag=1`，ABS 按 `abs_flag=1` |
 | 证券状态 | `securityStatus` | D 显示到期，其他状态显示存续 |
 | 摘牌日 | `delistDate` | 业务到期日，yyyyMMdd，居中 |
 | 行权日期（回售） | `repurchaseDate` | 居中 |

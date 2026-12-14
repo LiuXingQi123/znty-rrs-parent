@@ -144,8 +144,8 @@ public class SecurityPoolQueryService {
             target.setSecurityStatusLabel(QueryListExportHelper.bondStatusLabel(source.getSecurityStatus()));
             target.setDelistDate(source.getDelistDate());
             target.setRepurchaseDate(source.getRepurchaseDate());
-            // 转换是否展示文字
-            target.setAbsLabel(yesNo(source.getAbsFlag() != null && source.getAbsFlag() == 1 || "abs".equals(source.getSecurityType())));
+            // 转换是否展示文字，再判断数值标志是否为是
+            target.setAbsLabel(yesNo(isOne(source.getAbsFlag())));
             // 转换是否展示文字，再判断数值标志是否为是
             target.setGuarantLabel(yesNo(isOne(source.getGuarantFlag())));
             // 转换是否展示文字，再判断数值标志是否为是

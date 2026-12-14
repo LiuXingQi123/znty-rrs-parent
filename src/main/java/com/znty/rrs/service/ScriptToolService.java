@@ -3282,10 +3282,10 @@ public class ScriptToolService {
                 + "term_year, term_day, maturityembedded_desc, comp_type, issue_amountact, date_repurchase_exists, abs_flag, private_flag, yx_flag, cj_flag, inright_flag, redemption_flag, repurchase_flag, std_credit_flag, guarant_flag, guarant_type, "
                 + "rating_bondissuer_agency, agency_nameid";
         // 这些是 Demo 明确选定的担保人，不从候选列表推断；ABS 沿用首次入库后固定的主体
-        String selectedCode = "CASE WHEN s.abs_flag = 1 OR s.security_type = 'abs' THEN s.issuer_code "
+        String selectedCode = "CASE WHEN s.abs_flag = 1 THEN s.issuer_code "
                 + "WHEN s.wind_code IN ('DBB001.IB','DBB003.IB') THEN 'C10010' "
                 + "WHEN s.wind_code = 'DBB002.IB' THEN 'C10008' END";
-        String needsSelection = "(s.abs_flag = 1 OR s.security_type = 'abs' OR s.guarant_flag = 1)";
+        String needsSelection = "(s.abs_flag = 1 OR s.guarant_flag = 1)";
         String values = ("s." + columns.replace(", ", ", s."))
                 .replace("s.guarantor,", "CASE WHEN " + needsSelection + " THEN selected.full_name ELSE s.guarantor END,")
                 .replace("s.guarantor_id,", "CASE WHEN " + needsSelection + " THEN selected.code ELSE s.guarantor_id END,")
@@ -3299,7 +3299,7 @@ public class ScriptToolService {
             statements.add("INSERT INTO ip_adjust_security_snapshot" + (crmw ? "_crmw" : "")
                     + " (adjust_log_id, submitter_id, submit_time, " + fields + columns + ", abs_originator_name, is_deleted, crte_time, updt_time) "
                     + "SELECT l.id, l.adjuster_id, l.submit_time, " + logValues + values
-                    + ", CASE WHEN s.abs_flag = 1 OR s.security_type = 'abs' THEN s.issuer ELSE NULL END, 0, NOW(), NOW() "
+                    + ", CASE WHEN s.abs_flag = 1 THEN s.issuer ELSE NULL END, 0, NOW(), NOW() "
                     + "FROM ip_adjust_log l INNER JOIN rrs_securityinfo s ON s.wind_code = l.security_code "
                     + "LEFT JOIN ais_inv_analysis.t_inv_company selected ON selected.code = (" + selectedCode + ") WHERE l.adjust_batch_no = '" + batchNo
                     + "' AND l.security_type != 'company' AND " + (crmw ? "l.pool_type = 'crmw'" : "l.pool_type != 'crmw'"));

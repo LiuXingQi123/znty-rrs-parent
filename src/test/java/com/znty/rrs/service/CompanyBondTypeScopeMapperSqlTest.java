@@ -73,7 +73,8 @@ public class CompanyBondTypeScopeMapperSqlTest {
             assertThat(select).contains("WHERE bond.security_status != 'D'");
             assertThat(select).contains("bondTypeScope.excludeAbs");
             assertThat(select).contains("bondTypeScope.excludedSecurityTypes");
-            assertThat(select).doesNotContain("COALESCE(bond.abs_flag, 0) != 1");
+            assertThat(select).contains("COALESCE(bond.abs_flag, 0) != 1");
+            assertThat(select).doesNotContain("bond.security_type = 'abs'");
             assertThat(select).doesNotContain("bond.security_type != 'crmw'");
         }
     }

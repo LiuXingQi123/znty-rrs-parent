@@ -107,8 +107,7 @@ public class SecurityPoolAdjustHistoryService {
             // 审核状态转中文
             target.setAuditStatusLabel(QueryListExportHelper.auditStatusLabel(source.getAuditStatus()));
             // 是否类字段对齐页面 Tag 判定
-            target.setAbsLabel(QueryListExportHelper.yesNo(
-                    QueryListExportHelper.isOne(source.getAbsFlag()) || "abs".equals(source.getSecurityType())));
+            target.setAbsLabel(QueryListExportHelper.yesNo(QueryListExportHelper.isOne(source.getAbsFlag())));
             target.setGuarantLabel(QueryListExportHelper.yesNo(QueryListExportHelper.isOne(source.getGuarantFlag())));
             target.setYxLabel(QueryListExportHelper.yesNo(QueryListExportHelper.isOne(source.getYxFlag())));
             target.setCjLabel(QueryListExportHelper.yesNo(QueryListExportHelper.isOne(source.getCjFlag())));

@@ -43,7 +43,8 @@ public class CompanyNewBondAutoInScopeTest {
         String sql = render(CompanyBondSyncPolicy.newBondInboundScope());
         assertThat(sql)
                 .as("最终语句必须带 ABS 排除条件")
-                .contains("NOT (COALESCE(bond.abs_flag, 0) = 1 OR bond.security_type = 'abs')");
+                .contains("COALESCE(bond.abs_flag, 0) != 1")
+                .doesNotContain("bond.security_type = 'abs'");
     }
 
     /**
@@ -90,7 +91,7 @@ public class CompanyNewBondAutoInScopeTest {
                 .getBoundSql(params);
         assertThat(sql.getSql()).contains("SELECT bond.*", "CASE WHEN bond.security_status != 'D'",
                 "dst.category_type = 'bond'",
-                "bond.security_type = 'abs'", "ts.status = 'updated'",
+                "COALESCE(bond.abs_flag, 0) != 1", "ts.status = 'updated'",
                 "AS eligible_for_follow", "WHERE bond.wind_code IN").doesNotContain("TIMESTAMPADD", "maturity_date");
     }
 
@@ -128,7 +129,8 @@ public class CompanyNewBondAutoInScopeTest {
     @Test
     public void includeAllScopeShouldNotExcludeAbs() throws Exception {
         String sql = render(CompanyBondSyncPolicy.currentTypeScope());
-        assertThat(sql).doesNotContain("bond.security_type = 'abs'");
+        assertThat(sql).doesNotContain("COALESCE(bond.abs_flag, 0) != 1")
+                .doesNotContain("bond.security_type = 'abs'");
     }
 
     /**

@@ -173,21 +173,15 @@ public final class CreditBondSpecialInboundRule {
     }
 
     /**
-     * 按主数据的标记或证券类型识别 ABS
+     * 按主数据的 ABS 标记识别 ABS
      *
-     * 类型为 {@code abs_all} 时，只有独立的 ABS 标记为 1 才会命中
+     * 仅当独立的 ABS 标记为 1 时命中，不按证券类型推断
      *
      * @param sec 证券主数据
-     * @return true=ABS 标记为 1 或类型为 {@code abs}，false=证券缺失或两项均不满足
+     * @return true=ABS 标记为 1，false=证券缺失或标记不为 1
      */
     public static boolean isAbs(SecurityInfoBo sec) {
-        if (sec == null) {
-            return false;
-        }
-        if (sec.getAbsFlag() != null && sec.getAbsFlag() == 1) {
-            return true;
-        }
-        return "abs".equals(sec.getSecurityType());
+        return sec != null && Integer.valueOf(1).equals(sec.getAbsFlag());
     }
 
     /**

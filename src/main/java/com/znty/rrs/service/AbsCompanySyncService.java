@@ -472,7 +472,7 @@ public class AbsCompanySyncService {
     boolean allowScheduledSync(ScheduledAdjustCandidateDto candidate, String triggerCompanyCode,
                                Long poolId, String poolName, boolean inbound, Long companyPoolId, ScheduledReads reads) {
         // 1. 只转换需要联动判断的 ABS 候选
-        if (!"abs".equals(candidate.getSecurityType()) && !Integer.valueOf(1).equals(candidate.getAbsFlag())) {
+        if (!Integer.valueOf(1).equals(candidate.getAbsFlag())) {
             return true;
         }
         SecurityInfoBo security = new SecurityInfoBo();

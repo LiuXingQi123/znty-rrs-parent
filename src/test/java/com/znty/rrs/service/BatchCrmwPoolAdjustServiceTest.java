@@ -50,9 +50,11 @@ public class BatchCrmwPoolAdjustServiceTest {
         BatchCrmwCandidateDto first = new BatchCrmwCandidateDto();
         first.setSecurityCode("ABS1");
         first.setSecurityType("abs");
+        first.setAbsFlag(1);
         BatchCrmwCandidateDto second = new BatchCrmwCandidateDto();
         second.setSecurityCode("ABS1");
         second.setSecurityType("abs");
+        second.setAbsFlag(1);
         ReflectionTestUtils.invokeMethod(service, "fillCandidateFields", Arrays.asList(first, second));
         assertThat(first.getAbsIdentity().getIssuerCode()).isEqualTo("A");
         assertThat(second.getAbsIdentity().getIssuerCode()).isEqualTo("A");

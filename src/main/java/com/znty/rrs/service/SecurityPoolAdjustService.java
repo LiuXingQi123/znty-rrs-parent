@@ -1412,7 +1412,7 @@ public class SecurityPoolAdjustService {
                     // 抛出包含调库项上下文的最终审批复核异常
                     throwApprovalRecheckFailure(log, "目标投资池不存在或已停用");
                 }
-                ordinary &= !CreditBondSpecialInboundRule.isAbs(master) && !"abs".equalsIgnoreCase(master.getSecurityType());
+                ordinary &= !CreditBondSpecialInboundRule.isAbs(master);
                 rows.add(new ExcelSubmitRow(log, steps));
             }
         }
@@ -1714,7 +1714,6 @@ public class SecurityPoolAdjustService {
         for (SecurityPoolAdjustSubmitReq req : requests) {
             SecurityInfoBo master = batch.data.securities.get(req.getSecurityCode());
             if (master == null || CreditBondSpecialInboundRule.isAbs(master)
-                    || "abs".equalsIgnoreCase(master.getSecurityType())
                     || req.getItems() == null || req.getItems().size() != 1) {
                 return;
             }

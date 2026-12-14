@@ -188,8 +188,7 @@ final class ScheduledAdjustLogHelper {
      * @return ABS 发行主体待确认提示，不适用时为 {@code null}
      */
     static String passiveAbsIdentityDetail(ScheduledAdjustCandidateDto item) {
-        if (item == null || (!("abs".equals(item.getSecurityType())
-                || Integer.valueOf(1).equals(item.getAbsFlag())))
+        if (item == null || !Integer.valueOf(1).equals(item.getAbsFlag())
                 || StringUtils.hasText(item.getIssuerCode())) {
             return null;
         }

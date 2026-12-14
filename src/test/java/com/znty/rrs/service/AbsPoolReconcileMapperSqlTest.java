@@ -42,7 +42,7 @@ public class AbsPoolReconcileMapperSqlTest {
     }
 
     /**
-     * ABS 主档查询：按字典 bond 大类取数，并排除退市。
+     * ABS 主档查询：按字典 bond 大类取数，仅认 abs_flag=1 并排除退市
      *
      * @throws Exception 读取 Mapper 失败
      */
@@ -50,7 +50,7 @@ public class AbsPoolReconcileMapperSqlTest {
     public void absBondQueryShouldFilterDelisted() throws Exception {
         String sql = render("queryAbsBondList");
         assertThat(sql).contains("dst.category_type = 'bond'")
-                .contains("(COALESCE(bond.abs_flag, 0) = 1 OR bond.security_type = 'abs')")
+                .contains("COALESCE(bond.abs_flag, 0) = 1")
                 .contains("AND bond.security_status != 'D'");
     }
 

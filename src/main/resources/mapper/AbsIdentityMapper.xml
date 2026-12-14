@@ -141,7 +141,7 @@
             , inner_issuer_rating = #{innerIssuerRating}
             , ts = NOW()
         WHERE wind_code = #{windCode}
-          AND (abs_flag = 1 OR security_type = 'abs')
+          AND abs_flag = 1
     </update>
 
     <!-- CRMW 组合申请同样保留标的证券的主体身份 -->
@@ -153,7 +153,7 @@
     <!-- 只筛选本批 ABS，再恢复各自被占用的主体 -->
     <select id="queryAbsSecurityList" resultType="com.znty.rrs.entity.bo.SecurityInfoBo">
         SELECT * FROM rrs_securityinfo
-        WHERE (abs_flag = 1 OR security_type = 'abs') AND wind_code IN
+        WHERE abs_flag = 1 AND wind_code IN
         <foreach collection="securityCodes" item="securityCode" open="(" separator="," close=")">
             #{securityCode}
         </foreach>
@@ -475,10 +475,10 @@
           AND adjust_mode = '调入'
           AND audit_status = '20'
           AND is_deleted = 0
-          AND (security_type = 'abs' OR EXISTS (
+          AND EXISTS (
               SELECT 1 FROM rrs_securityinfo si
               WHERE si.wind_code = ip_adjust_log.security_code AND si.abs_flag = 1
-          ))
+          )
           AND adjust_type IN ('自动调整', '联动调整', '关联调整', '互斥调整')
     </update>
 
@@ -499,10 +499,10 @@
                 AND adjust_mode = '调入'
                 AND audit_status = '20'
                 AND is_deleted = 1
-                AND (security_type = 'abs' OR EXISTS (
+                AND EXISTS (
                     SELECT 1 FROM rrs_securityinfo si
                     WHERE si.wind_code = ip_adjust_log.security_code AND si.abs_flag = 1
-                ))
+                )
                 AND adjust_type IN ('自动调整', '联动调整', '关联调整', '互斥调整')
           )
     </update>

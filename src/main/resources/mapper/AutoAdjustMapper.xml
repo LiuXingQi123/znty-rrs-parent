@@ -520,7 +520,7 @@
                                          AND dst.category_type = 'bond'
         WHERE bond.security_status != 'D'
         <if test="bondTypeScope != null and bondTypeScope.excludeAbs">
-          AND NOT (COALESCE(bond.abs_flag, 0) = 1 OR bond.security_type = 'abs')
+          AND COALESCE(bond.abs_flag, 0) != 1
         </if>
         <if test="bondTypeScope != null and bondTypeScope.excludedSecurityTypes != null and bondTypeScope.excludedSecurityTypes.size() > 0">
           AND bond.security_type NOT IN
@@ -576,7 +576,7 @@
           AND ps.audit_status = '20'
           AND ps.is_deleted = 0
           AND ps.adjust_mode = '调入'
-          AND NOT (COALESCE(bond.abs_flag, 0) = 1 OR bond.security_type = 'abs')
+          AND COALESCE(bond.abs_flag, 0) != 1
           AND bond.issuer_code IS NOT NULL
           AND ((ps.adjust_type = '自动调整'
                  AND (ps.adjust_reason LIKE '【任务名称：%】【主体跟随】（%'

@@ -60,6 +60,7 @@ public class AbsIdentityServiceTest {
         master = new SecurityInfoBo();
         master.setWindCode("ABS1");
         master.setSecurityType("abs");
+        master.setAbsFlag(1);
         master.setIssuerCode("A");
         master.setIssuer("主体A");
         when(mapper.queryAbsSecurityList(anyList())).thenReturn(Collections.singletonList(master));
@@ -283,6 +284,7 @@ public class AbsIdentityServiceTest {
         candidate.setSecurityCode("ABS1");
         candidate.setSecurityShortName("测试ABS");
         candidate.setSecurityType("abs");
+        candidate.setAbsFlag(1);
         IpAdjustLogBo existing = new IpAdjustLogBo();
         existing.setId(10L);
         existing.setSecurityCode("ABS1");
@@ -305,6 +307,7 @@ public class AbsIdentityServiceTest {
         SecurityInfoBo unconfirmed = new SecurityInfoBo();
         unconfirmed.setWindCode("ABS1");
         unconfirmed.setSecurityType("abs");
+        unconfirmed.setAbsFlag(1);
         unconfirmed.setIssuerCode(null);
         unconfirmed.setIssuer(null);
         when(securityMapper.querySecurityBoByCode("ABS1")).thenReturn(unconfirmed);
@@ -314,6 +317,7 @@ public class AbsIdentityServiceTest {
         candidate.setSecurityCode("ABS1");
         candidate.setSecurityShortName("测试ABS");
         candidate.setSecurityType("abs");
+        candidate.setAbsFlag(1);
         candidate.setIssuerCode(null);
         candidate.setIssuerName(null);
         candidate.setAbsFlag(1);
@@ -357,6 +361,7 @@ public class AbsIdentityServiceTest {
         SecurityInfoBo unconfirmed = new SecurityInfoBo();
         unconfirmed.setWindCode("ABS1");
         unconfirmed.setSecurityType("abs");
+        unconfirmed.setAbsFlag(1);
         unconfirmed.setIssuerCode(null);
         unconfirmed.setIssuer(null);
         when(securityMapper.querySecurityBoByCode("ABS1")).thenReturn(unconfirmed);
@@ -391,6 +396,7 @@ public class AbsIdentityServiceTest {
         SecurityInfoBo unconfirmed = new SecurityInfoBo();
         unconfirmed.setWindCode("ABS1");
         unconfirmed.setSecurityType("abs");
+        unconfirmed.setAbsFlag(1);
         when(securityMapper.querySecurityBoByCode("ABS1")).thenReturn(unconfirmed);
         when(mapper.queryOtherCompanyInPool("ABS1", "A", 202L)).thenReturn(Collections.singletonList("B"));
         assertThat(syncService.allowCompanySync(unconfirmed, "A", 101L, "债券池", false, 202L)).isFalse();
@@ -421,6 +427,7 @@ public class AbsIdentityServiceTest {
         SecurityInfoBo unconfirmed = new SecurityInfoBo();
         unconfirmed.setWindCode("ABS1");
         unconfirmed.setSecurityType("abs");
+        unconfirmed.setAbsFlag(1);
         when(securityMapper.querySecurityBoByCode("ABS1")).thenReturn(unconfirmed);
         when(mapper.queryOtherCompanyInPool("ABS1", "A", 101L)).thenReturn(Collections.singletonList("B"));
         syncService.allowCompanySync(unconfirmed, "A", 101L, "任意业务池", false);

@@ -190,7 +190,7 @@ public class StockSecurityBatchAdjustService {
         PageInfo<StockSecurityBatchCandidateDto> pageInfo = new PageInfo<>(list);
         // 4. 回填本页 ABS 主体身份并转换市场编码
         List<String> absCodes = list.stream()
-                .filter(row -> "abs".equals(row.getSecurityType()) || Integer.valueOf(1).equals(row.getAbsFlag()))
+                .filter(row -> Integer.valueOf(1).equals(row.getAbsFlag()))
                 .map(StockSecurityBatchCandidateDto::getSecurityCode).distinct().collect(Collectors.toList());
         Map<String, SecurityInfoBo> identities = absIdentityService.queryCurrentIdentities(absCodes);
         for (StockSecurityBatchCandidateDto row : list) row.setAbsIdentity(identities.get(row.getSecurityCode()));

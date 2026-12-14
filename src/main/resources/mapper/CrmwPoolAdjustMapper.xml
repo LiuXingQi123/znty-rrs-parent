@@ -52,7 +52,7 @@
                 AND si.issuer LIKE CONCAT('%', #{issuer}, '%')
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('abs')">
-                AND (COALESCE(si.abs_flag, 0) = 1 OR si.security_type = 'abs')
+                AND COALESCE(si.abs_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('guarant')">
                 AND COALESCE(si.guarant_flag, 0) = 1

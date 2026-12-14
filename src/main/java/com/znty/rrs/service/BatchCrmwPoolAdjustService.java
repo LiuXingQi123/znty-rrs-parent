@@ -1082,7 +1082,7 @@ public class BatchCrmwPoolAdjustService {
      */
     private void fillCandidateFields(List<BatchCrmwCandidateDto> list) {
         List<String> absCodes = list.stream()
-                .filter(row -> "abs".equals(row.getSecurityType()) || Integer.valueOf(1).equals(row.getAbsFlag()))
+                .filter(row -> Integer.valueOf(1).equals(row.getAbsFlag()))
                 .map(BatchCrmwCandidateDto::getSecurityCode).distinct().collect(Collectors.toList());
         if (!absCodes.isEmpty()) {
             Map<String, SecurityInfoBo> identities = absIdentityService.queryCurrentIdentities(absCodes);

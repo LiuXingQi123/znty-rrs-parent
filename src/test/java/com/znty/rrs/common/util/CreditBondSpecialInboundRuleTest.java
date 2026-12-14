@@ -29,7 +29,7 @@ public class CreditBondSpecialInboundRuleTest {
 
         SecurityInfoBo byType = new SecurityInfoBo();
         byType.setSecurityType("abs");
-        assertThat(CreditBondSpecialInboundRule.isAbs(byType)).isTrue();
+        assertThat(CreditBondSpecialInboundRule.isAbs(byType)).isFalse();
         byType.setSecurityType("abs_all");
         assertThat(CreditBondSpecialInboundRule.isAbs(byType)).isFalse();
     }

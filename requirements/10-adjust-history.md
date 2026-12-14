@@ -88,7 +88,7 @@
 | 主体编码 | `issuerCode` | tooltip |
 | 主体全称 | `issuer` | tooltip |
 | 证券全称 | `fullName` | tooltip |
-| 是否ABS/担保/永续/次级/私募/含权/回售/赎回/标准信用债 | `absFlag` 等 | 与证券池调整页一致的「是/否」Tag；私募按 `private_flag=1`，回售按 `repurchase_flag=1`，赎回按 `redemption_flag=1`，ABS 兼容类型 `abs` |
+| 是否ABS/担保/永续/次级/私募/含权/回售/赎回/标准信用债 | `absFlag` 等 | 与证券池调整页一致的「是/否」Tag；私募按 `private_flag=1`，回售按 `repurchase_flag=1`，赎回按 `redemption_flag=1`，ABS 按 `abs_flag=1` |
 | 调整类型 | `adjustType` | 直接显示（手工调整/联动调整/互斥调整/关联调整/Excel导入/清空目标池/手动批量调整） |
 | 调整方向 | `adjustMode` | `调入`→绿色 `el-tag--success`；`调出`→红色 `el-tag--danger`；其他空 |
 | 调整原因 | `adjustReason` | tooltip |

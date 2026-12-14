@@ -21,7 +21,7 @@
         INNER JOIN dict_security_type dst ON dst.security_type = bond.security_type
                                           AND dst.is_deleted = 0
                                           AND dst.category_type = 'bond'
-        WHERE (COALESCE(bond.abs_flag, 0) = 1 OR bond.security_type = 'abs')
+        WHERE COALESCE(bond.abs_flag, 0) = 1
           AND bond.security_status != 'D'
     </select>
 
@@ -55,7 +55,7 @@
         INNER JOIN rrs_securityinfo bond ON bond.wind_code = status.security_code
         WHERE status.audit_status = '20'
           AND status.is_deleted = 0
-          AND (COALESCE(bond.abs_flag, 0) = 1 OR bond.security_type = 'abs')
+          AND COALESCE(bond.abs_flag, 0) = 1
     </select>
 
 </mapper>

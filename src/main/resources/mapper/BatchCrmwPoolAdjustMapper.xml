@@ -156,7 +156,7 @@
                 AND COALESCE(si.private_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('abs')">
-                AND (COALESCE(si.abs_flag, 0) = 1 OR si.security_type = 'abs')
+                AND COALESCE(si.abs_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('cj')">
                 AND COALESCE(si.cj_flag, 0) = 1
@@ -303,7 +303,7 @@
                 AND COALESCE(bond.private_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('abs')">
-                AND (COALESCE(bond.abs_flag, 0) = 1 OR bond.security_type = 'abs')
+                AND COALESCE(bond.abs_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('cj')">
                 AND COALESCE(bond.cj_flag, 0) = 1

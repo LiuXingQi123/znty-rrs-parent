@@ -78,7 +78,7 @@ public class DemoDataConsistencyTest {
         }
         int checked = 0;
         for (Map<String, String> security : readRows("rrs_external_import_demo_data.sql", "rrs_securityinfo")) {
-            if (!"abs".equals(security.get("security_type")) && !"1".equals(security.get("abs_flag"))) {
+            if (!"1".equals(security.get("abs_flag"))) {
                 continue;
             }
             for (String field : new String[]{"issuer", "issuer_code", "rating_bondissuer",

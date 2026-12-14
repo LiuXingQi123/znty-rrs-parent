@@ -273,11 +273,11 @@ public class DemoRuntimeConsistencyTest {
                     + " WHERE l.id IS NULL OR l.security_code<>s.wind_code"))
                     .as("%s 快照必须关联真实申请对象", suffix).isZero();
             assertThat(count("SELECT COUNT(*) FROM ip_adjust_security_snapshot" + suffix + " s"
-                    + " WHERE (s.abs_flag=1 OR s.security_type='abs' OR s.guarant_flag=1)"
+                    + " WHERE (s.abs_flag=1 OR s.guarant_flag=1)"
                     + " AND (s.guarantor_id IS NULL OR TRIM(s.guarantor_id)='' OR s.guarantor_id LIKE '%,%')"))
                     .as("%s ABS 或担保债快照必须记录单一本次评级主体", suffix).isZero();
             assertThat(count("SELECT COUNT(*) FROM ip_adjust_security_snapshot" + suffix + " s"
-                    + " WHERE (s.abs_flag=1 OR s.security_type='abs') AND s.guarantor_id<>s.issuer_code"))
+                    + " WHERE s.abs_flag=1 AND s.guarantor_id<>s.issuer_code"))
                     .as("%s ABS 评级主体与本次选定主体一致", suffix).isZero();
         }
         assertThat(count("SELECT COUNT(*) FROM ip_adjust_log l WHERE l.security_type<>'company' AND"
@@ -298,7 +298,7 @@ public class DemoRuntimeConsistencyTest {
                 + " WHERE audit_status='20' AND is_deleted=0 GROUP BY security_code,target_pool_id HAVING COUNT(*)>1) duplicates"))
                 .as("同证券同目标池不重复入池").isZero();
         try (SqlSession session = factory.openSession(); Statement statement = connection.createStatement();
-             ResultSet rows = statement.executeQuery("SELECT * FROM rrs_securityinfo WHERE abs_flag=1 OR security_type='abs'")) {
+             ResultSet rows = statement.executeQuery("SELECT * FROM rrs_securityinfo WHERE abs_flag=1")) {
             AbsIdentityMapper mapper = session.getMapper(AbsIdentityMapper.class);
             AbsIdentityService identity = new AbsIdentityService();
             ReflectionTestUtils.setField(identity, "absIdentityMapper", mapper);

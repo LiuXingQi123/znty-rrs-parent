@@ -84,7 +84,7 @@ ABS 债人工单笔调入由后端按当前同券关系重新核对各目标池�
 | 是否标准信用债 | `stdCreditFlag` | 1=是，其他值（含 NULL）为否；是/否 Tag |
 | 是否永续 | `yxFlag` | `===1` 为是 |
 | 是否私募 | `issueType` / `innerClass` | 对齐 `isPrivateBond`：发行方式或内部分类含「私募」 |
-| 是否ABS | `absFlag` / `securityType` | 对齐 `isAbs`：`absFlag=1` 或类型 `abs`（`abs_all` 不算；本列表强制 `abs_flag=1`，通常均为「是」） |
+| 是否ABS | `absFlag` | 对齐 `isAbs`：仅按 `absFlag=1` 判定（本列表强制 `abs_flag=1`，通常均为「是」） |
 | 是否次级 | `cjFlag` | `===1` 为是 |
 | 操作 | — | 「调库」→ `absHandleAdjust` |
 

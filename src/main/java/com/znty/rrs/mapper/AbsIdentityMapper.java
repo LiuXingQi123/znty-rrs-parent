@@ -79,7 +79,7 @@ public interface AbsIdentityMapper {
     /**
      * 从给定证券代码中批量读取 ABS 主档
      *
-     * ABS 标志为 1 或证券类型为 abs 的主档才返回
+     * 仅返回 ABS 标志为 1 的主档
      *
      * @param securityCodes 本批待筛选的证券代码，不能为空
      * @return 与代码匹配的 ABS 主档列表
