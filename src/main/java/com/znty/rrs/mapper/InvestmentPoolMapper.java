@@ -8,6 +8,7 @@ import com.znty.rrs.entity.bo.PoolPermissionBo;
 import com.znty.rrs.entity.bo.PoolRelationBo;
 import com.znty.rrs.entity.bo.RoleBo;
 import com.znty.rrs.entity.bo.UserBo;
+import java.util.Date;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -111,6 +112,18 @@ public interface InvestmentPoolMapper {
      * @return 受影响的行数
      */
     int editPoolConfig(InvestmentPoolBo pool);
+
+    /**
+     * 批量修改后代投资池的投资池大类
+     *
+     * @param ids 待更新的后代投资池 ID 列表
+     * @param poolCategory 新的投资池大类编码
+     * @param updtTime 修改时间
+     * @return 受影响的行数
+     */
+    int editPoolCategoryByIds(@Param("ids") List<Long> ids,
+                              @Param("poolCategory") String poolCategory,
+                              @Param("updtTime") Date updtTime);
 
     /**
      * 写入投资池事件

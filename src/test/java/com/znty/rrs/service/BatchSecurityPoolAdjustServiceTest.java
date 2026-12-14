@@ -645,6 +645,7 @@ public class BatchSecurityPoolAdjustServiceTest {
         pool.setParentId(parentId);
         pool.setPoolName(poolName);
         pool.setPoolType(poolType);
+        pool.setPoolCategory("bond");
         return pool;
     }
 

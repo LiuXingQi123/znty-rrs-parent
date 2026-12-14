@@ -11,6 +11,7 @@ import com.znty.rrs.common.enums.CategoryType;
 import com.znty.rrs.common.enums.RelationType;
 import com.znty.rrs.common.enums.FlowType;
 import com.znty.rrs.common.enums.MaterialExemptionType;
+import com.znty.rrs.common.enums.PoolCategory;
 import com.znty.rrs.common.enums.PoolType;
 import com.znty.rrs.common.constants.ProductInboundPoolCodes;
 import com.znty.rrs.common.util.BatchAdjustFlowOptionHelper;
@@ -2375,17 +2376,18 @@ class SecurityPoolCheckRules {
     /**
      * 通用调入校验（所有类型都走）
      *
-     * 含池锁定、品种、市场、pending流程、重复入池、容量、来源池、限制池、互斥、弹性禁投
+     * 含池锁定、池大类、品种、市场、pending流程、重复入池、容量、来源池、限制池、互斥、弹性禁投
      * 不含证券到期（已拆到类型特有：债券到期 checkBondIn / 股票退市 checkStockIn）
      *
      * 执行顺序：
      * 1. 前置检查：目标池是否已锁定（最硬拦截，优先执行）
-     * 2. 前置检查：证券品种是否符合目标池配置
-     * 3. 前置检查：证券市场是否符合目标池配置
-     * 4. 前置检查：是否存在待处理流程
-     * 5. 入池检查：证券当前在弹性禁投池中（in_soft_restrict，警告不阻断）
-     * 6. 入池检查：证券是否在全局禁止池（forbidden 禁投池）
-     * 7. 开放日校验（按池 open_day_adjust，调入）
+     * 2. 前置检查：目标池是否归属债券大类
+     * 3. 前置检查：证券品种是否符合目标池配置
+     * 4. 前置检查：证券市场是否符合目标池配置
+     * 5. 前置检查：是否存在待处理流程
+     * 6. 入池检查：证券当前在弹性禁投池中（in_soft_restrict，警告不阻断）
+     * 7. 入池检查：证券是否在全局禁止池（forbidden 禁投池）
+     * 8. 开放日校验（按池 open_day_adjust，调入）
      *
      * @param ctx 调库校验上下文
      * @return 阻断调入的原因，空列表表示通过
@@ -2394,11 +2396,13 @@ class SecurityPoolCheckRules {
         List<String> failures = new ArrayList<>();
         // 1. 前置检查：目标池是否已锁定（最硬拦截，优先执行）
         addIfFailed(failures, inCheckPoolLocked(ctx));
-        // 2. 前置检查：证券品种是否符合目标池配置
+        // 2. 前置检查：目标池是否归属债券大类
+        addIfFailed(failures, checkPoolCategory(ctx));
+        // 3. 前置检查：证券品种是否符合目标池配置
         addIfFailed(failures, inCheckVariety(ctx));
-        // 3. 前置检查：证券市场是否符合目标池配置
+        // 4. 前置检查：证券市场是否符合目标池配置
         addIfFailed(failures, inCheckMarket(ctx));
-        // 4. 前置检查：是否存在待处理流程
+        // 5. 前置检查：是否存在待处理流程
         addIfFailed(failures, preCheckPendingProcess(ctx));
         // 入池检查：证券是否已在目标池中
         addIfFailed(failures, inCheckSecurityAlreadyInPool(ctx));
@@ -2408,13 +2412,13 @@ class SecurityPoolCheckRules {
         addIfFailed(failures, inCheckRestrictPool(ctx));
         // 入池检查：本次请求中是否同时勾选了互斥池（不可同时调入）
         addIfFailed(failures, inCheckMutexConflict(ctx));
-        // 5. 入池检查：证券当前在弹性禁投池中（in_soft_restrict，警告不阻断）
+        // 6. 入池检查：证券当前在弹性禁投池中（in_soft_restrict，警告不阻断）
         addIfWarning(ctx.getWarnings(), inCheckElasticPool(ctx));
-        // 6. 入池检查：证券是否在全局禁止池（forbidden 禁投池）
+        // 7. 入池检查：证券是否在全局禁止池（forbidden 禁投池）
         addIfFailed(failures, inCheckForbiddenPool(ctx));
         // 行业限制校验（按池 industry_code，调入）——暂时不需要，先注释
         // addIfFailed(failures, inCheckIndustry(ctx));
-        // 7. 开放日校验（按池 open_day_adjust，调入）
+        // 8. 开放日校验（按池 open_day_adjust，调入）
         addIfFailed(failures, inCheckOpenDay(ctx));
         return failures;
     }
@@ -3110,17 +3114,18 @@ class SecurityPoolCheckRules {
     /**
      * 通用调出校验（所有类型都走）
      *
-     * 含池锁定、pending流程、不在池、冻结期、限制池、互斥、弹性禁投
+     * 含池锁定、池大类、pending流程、不在池、冻结期、限制池、互斥、弹性禁投
      * 不含证券到期（已拆到类型特有：债券到期 checkBondOut / 股票退市 checkStockOut）
      *
      * 执行顺序：
      * 1. 前置检查：目标池是否已锁定（最硬拦截，优先执行）
-     * 2. 前置检查：是否存在待处理流程
-     * 3. 出池检查：证券是否不在来源池中
-     * 4. 出池检查：是否在冻结期内（入池后N天不可调出，须在确认在池后校验）
-     * 5. 出池检查：本次请求中是否同时勾选了互斥池（不可同时调出）
-     * 6. 出池检查：证券当前在弹性禁投池中（out_soft_restrict，警告不阻断）
-     * 7. 开放日校验（按池 open_day_adjust，调出）
+     * 2. 前置检查：目标池是否归属债券大类
+     * 3. 前置检查：是否存在待处理流程
+     * 4. 出池检查：证券是否不在来源池中
+     * 5. 出池检查：是否在冻结期内（入池后N天不可调出，须在确认在池后校验）
+     * 6. 出池检查：本次请求中是否同时勾选了互斥池（不可同时调出）
+     * 7. 出池检查：证券当前在弹性禁投池中（out_soft_restrict，警告不阻断）
+     * 8. 开放日校验（按池 open_day_adjust，调出）
      *
      * @param ctx 调库校验上下文
      * @return 阻断调出的原因，空列表表示通过
@@ -3129,21 +3134,23 @@ class SecurityPoolCheckRules {
         List<String> failures = new ArrayList<>();
         // 1. 前置检查：目标池是否已锁定（最硬拦截，优先执行）
         addIfFailed(failures, outCheckPoolLocked(ctx));
-        // 2. 前置检查：是否存在待处理流程
+        // 2. 前置检查：目标池是否归属债券大类
+        addIfFailed(failures, checkPoolCategory(ctx));
+        // 3. 前置检查：是否存在待处理流程
         addIfFailed(failures, preCheckPendingProcess(ctx));
-        // 3. 出池检查：证券是否不在来源池中
+        // 4. 出池检查：证券是否不在来源池中
         addIfFailed(failures, outCheckSecurityNotInPool(ctx));
-        // 4. 出池检查：是否在冻结期内（入池后N天不可调出，须在确认在池后校验）
+        // 5. 出池检查：是否在冻结期内（入池后N天不可调出，须在确认在池后校验）
         addIfFailed(failures, outCheckFrozenPeriod(ctx));
         // 出池检查：证券当前在调出限制池中（out_restrict）
         addIfFailed(failures, outCheckRestrictPool(ctx));
         // 出池检查：是否与互斥池冲突（证券当前在互斥池中）
         addIfFailed(failures, outCheckMutexPool(ctx));
-        // 5. 出池检查：本次请求中是否同时勾选了互斥池（不可同时调出）
+        // 6. 出池检查：本次请求中是否同时勾选了互斥池（不可同时调出）
         addIfFailed(failures, outCheckMutexConflict(ctx));
-        // 6. 出池检查：证券当前在弹性禁投池中（out_soft_restrict，警告不阻断）
+        // 7. 出池检查：证券当前在弹性禁投池中（out_soft_restrict，警告不阻断）
         addIfWarning(ctx.getWarnings(), outCheckElasticPool(ctx));
-        // 7. 开放日校验（按池 open_day_adjust，调出）
+        // 8. 开放日校验（按池 open_day_adjust，调出）
         addIfFailed(failures, outCheckOpenDay(ctx));
         return failures;
     }
@@ -3618,6 +3625,28 @@ class SecurityPoolCheckRules {
         Date frozenDeadline = new Date(entryTime.getTime() + frozenMs);
         if (new Date().before(frozenDeadline)) {
             return "证券仍在目标投资池冻结期内";
+        }
+        return null;
+    }
+
+    /**
+     * 规则：投资池大类（pool_category）
+     *
+     * 债券链路仅允许调整归属债券大类的目标池，防止跨条线写入债券池状态表
+     *
+     * 执行顺序：
+     * 1. 目标池为空时跳过，否则核对 pool_category 是否为 bond
+     *
+     * @param ctx 调库校验上下文
+     * @return 大类不匹配时的阻断提示，符合时为 null
+     */
+    String checkPoolCategory(AdjustCheckContext ctx) {
+        InvestmentPoolBo pool = ctx.getTargetPool();
+        if (pool == null) {
+            return null;
+        }
+        if (!PoolCategory.BOND.getCode().equals(pool.getPoolCategory())) {
+            return "目标投资池不属于债券大类";
         }
         return null;
     }

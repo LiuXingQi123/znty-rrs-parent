@@ -213,7 +213,7 @@ public class SecurityPoolExcelImportMapperTest {
         try (SqlSession session = openSession("crmw_single_security_excel")) {
             try (Statement statement = session.getConnection().createStatement()) {
                 statement.execute("CREATE TABLE ip_investment_pool (id BIGINT, parent_id BIGINT, pool_code VARCHAR(30), "
-                        + "pool_name VARCHAR(30), pool_type VARCHAR(30), pool_level INT, market_codes VARCHAR(30), "
+                        + "pool_name VARCHAR(30), pool_type VARCHAR(30), pool_category VARCHAR(32), pool_level INT, market_codes VARCHAR(30), "
                         + "variety_codes VARCHAR(30), hs_pool_name VARCHAR(30), in_flow_id BIGINT, in_flow_key VARCHAR(30), "
                         + "in_flow_name VARCHAR(30), out_flow_id BIGINT, out_flow_key VARCHAR(30), out_flow_name VARCHAR(30), "
                         + "simple_in_flow_id BIGINT, simple_in_flow_key VARCHAR(30), simple_out_flow_id BIGINT, "
@@ -221,11 +221,11 @@ public class SecurityPoolExcelImportMapperTest {
                         + "batch_in_flow_name VARCHAR(30), batch_out_flow_id BIGINT, batch_out_flow_key VARCHAR(30), "
                         + "batch_out_flow_name VARCHAR(30), max_capacity INT, lock_flag INT, open_day_adjust INT, "
                         + "status VARCHAR(20), is_deleted INT, crte_time TIMESTAMP, updt_time TIMESTAMP)");
-                statement.execute("INSERT INTO ip_investment_pool (id, pool_name, pool_type, status, is_deleted) VALUES "
-                        + "(18, 'CRMW库', 'crmw', 'enabled', 0), (19, '普通池', 'bond_product', 'enabled', 0), "
-                        + "(20, '产品库', 'bond_product', 'enabled', 0)");
-                statement.execute("INSERT INTO ip_investment_pool (id, parent_id, pool_name, pool_type, status, is_deleted) "
-                        + "VALUES (21, 20, '产品子池', 'bond_product', 'enabled', 0)");
+                statement.execute("INSERT INTO ip_investment_pool (id, pool_name, pool_type, pool_category, status, is_deleted) VALUES "
+                        + "(18, 'CRMW库', 'crmw', 'bond', 'enabled', 0), (19, '普通池', 'bond_product', 'bond', 'enabled', 0), "
+                        + "(20, '产品库', 'bond_product', 'bond', 'enabled', 0)");
+                statement.execute("INSERT INTO ip_investment_pool (id, parent_id, pool_name, pool_type, pool_category, status, is_deleted) "
+                        + "VALUES (21, 20, '产品子池', 'bond_product', 'bond', 'enabled', 0)");
                 statement.execute("CREATE TABLE dict_security_type (security_type VARCHAR(30), category_type VARCHAR(20), is_deleted INT)");
                 statement.execute("INSERT INTO dict_security_type VALUES ('bond','bond',0), ('crmw','bond',0)");
                 statement.execute("CREATE TABLE ip_pool_status (security_code VARCHAR(30), security_type VARCHAR(20), "

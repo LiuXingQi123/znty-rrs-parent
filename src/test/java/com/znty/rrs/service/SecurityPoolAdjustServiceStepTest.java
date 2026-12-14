@@ -82,10 +82,12 @@ public class SecurityPoolAdjustServiceStepTest {
         InvestmentPoolBo productPool = new InvestmentPoolBo();
         productPool.setId(102L);
         productPool.setPoolType("bond_product");
+        productPool.setPoolCategory("bond");
         productPool.setVarietyCodes("[\"bond\"]");
         InvestmentPoolBo crmwPool = new InvestmentPoolBo();
         crmwPool.setId(900L);
         crmwPool.setPoolType("crmw");
+        crmwPool.setPoolCategory("bond");
         crmwPool.setVarietyCodes("[\"bond\"]");
         when(poolMapper.queryPoolList()).thenReturn(Arrays.asList(productPool, crmwPool));
         when(poolMapper.queryMutexRelationList()).thenReturn(Collections.emptyList());
@@ -681,9 +683,11 @@ public class SecurityPoolAdjustServiceStepTest {
         InvestmentPoolBo targetPool = new InvestmentPoolBo();
         targetPool.setId(1L);
         targetPool.setPoolName("信用债大库/二级库");
+        targetPool.setPoolCategory("bond");
         InvestmentPoolBo sourcePool = new InvestmentPoolBo();
         sourcePool.setId(2L);
         sourcePool.setPoolName("信用债大库/一级库");
+        sourcePool.setPoolCategory("bond");
         Map<String, List<Long>> relations = new HashMap<>();
         relations.put(RelationType.SOURCE.getCode(), Collections.singletonList(2L));
         Map<Long, InvestmentPoolBo> poolMap = new HashMap<>();
@@ -791,6 +795,7 @@ public class SecurityPoolAdjustServiceStepTest {
 
         InvestmentPoolBo blacklistPool = new InvestmentPoolBo();
         blacklistPool.setId(PledgeBlacklistRuleService.BLACKLIST_POOL_ID);
+        blacklistPool.setPoolCategory("bond");
         SecurityInfoBo security = new SecurityInfoBo();
         security.setWindCode("BOND-BLACKLIST-001");
         security.setIssuerCode("C-BLACKLIST-001");
@@ -824,6 +829,7 @@ public class SecurityPoolAdjustServiceStepTest {
         ReflectionTestUtils.setField(service, "securityPoolAdjustMapper", mapper);
         InvestmentPoolBo pool = new InvestmentPoolBo();
         pool.setId(1L);
+        pool.setPoolCategory("bond");
         pool.setGradeAstrict("1,2");
         SecurityInfoBo sec = new SecurityInfoBo();
         sec.setWindCode("110010123");
@@ -851,6 +857,7 @@ public class SecurityPoolAdjustServiceStepTest {
         ReflectionTestUtils.setField(service, "securityPoolAdjustMapper", mapper);
         InvestmentPoolBo pool = new InvestmentPoolBo();
         pool.setId(1L);
+        pool.setPoolCategory("bond");
         pool.setGradeAstrict("1,2");
         SecurityInfoBo sec = new SecurityInfoBo();
         sec.setWindCode("600000.SH");
@@ -867,6 +874,27 @@ public class SecurityPoolAdjustServiceStepTest {
         List<String> failures = service.checkInConditions(ctx);
 
         assertThat(failures).isEmpty();
+    }
+
+    /** 验证跨大类目标池在调入和调出校验中均会被阻断 */
+    @Test
+    public void checkConditionsShouldBlockNonBondPoolCategory() {
+        SecurityPoolAdjustService service = buildServiceWithMapper();
+        InvestmentPoolBo stockPool = buildPool(1L, null, "公司股票库");
+        stockPool.setPoolCategory("stock");
+        SecurityInfoBo sec = new SecurityInfoBo();
+        sec.setWindCode("110010123");
+        AdjustCheckContext ctx = new AdjustCheckContext();
+        ctx.setSecurityInfo(sec);
+        ctx.setTargetPool(stockPool);
+        ctx.setCurrentPoolIds(Collections.singleton(1L));
+        ctx.setRequestInPoolIds(Collections.<Long>emptySet());
+        ctx.setRequestOutPoolIds(Collections.<Long>emptySet());
+        ctx.setTargetPoolRelations(Collections.<String, List<Long>>emptyMap());
+        ctx.setPoolMap(Collections.singletonMap(1L, stockPool));
+
+        assertThat(service.checkInConditions(ctx)).contains("目标投资池不属于债券大类");
+        assertThat(service.checkOutConditions(ctx)).contains("目标投资池不属于债券大类");
     }
 
     /** 行业限制校验：证券行业与池配置不符时应返回失败原因。 */
@@ -2029,6 +2057,7 @@ public class SecurityPoolAdjustServiceStepTest {
         ReflectionTestUtils.setField(service, "securityPoolAdjustMapper", adjustMapper);
         InvestmentPoolBo rootPool = buildPool(1L, null, "根库");
         InvestmentPoolBo levelOnePool = buildPool(2L, 1L, "一级库");
+        levelOnePool.setPoolCategory("bond");
         levelOnePool.setVarietyCodes("[\"bond\"]");
         when(mapper.queryPoolList()).thenReturn(Arrays.asList(rootPool, levelOnePool));
         when(mapper.queryMutexRelationList()).thenReturn(Collections.emptyList());
@@ -2048,7 +2077,7 @@ public class SecurityPoolAdjustServiceStepTest {
         verify(mapper, never()).queryUserRoleIdList(anyLong());
     }
 
-    /** 选池只保留投资品种包含债券的池，并带上其祖先。 */
+    /** 选池只保留归属债券大类的池，并带上其祖先 */
     @Test
     public void queryAdjustPoolListShouldKeepBondVarietyAndAncestors() {
         InvestmentPoolMapper mapper = mock(InvestmentPoolMapper.class);
@@ -2057,10 +2086,13 @@ public class SecurityPoolAdjustServiceStepTest {
         ReflectionTestUtils.setField(service, "investmentPoolMapper", mapper);
         ReflectionTestUtils.setField(service, "securityPoolAdjustMapper", adjustMapper);
         InvestmentPoolBo root = buildPool(1L, null, "根库");
+        root.setPoolCategory("stock");
         root.setVarietyCodes("[\"stock\"]");
         InvestmentPoolBo bondPool = buildPool(2L, 1L, "债券库");
+        bondPool.setPoolCategory("bond");
         bondPool.setVarietyCodes("[\"bond\"]");
         InvestmentPoolBo stockPool = buildPool(3L, 1L, "股票库");
+        stockPool.setPoolCategory("stock");
         stockPool.setVarietyCodes("[\"stock\"]");
         when(mapper.queryPoolList()).thenReturn(Arrays.asList(root, bondPool, stockPool));
         when(mapper.queryMutexRelationList()).thenReturn(Collections.emptyList());
@@ -3120,6 +3152,7 @@ public class SecurityPoolAdjustServiceStepTest {
         pool.setId(id);
         pool.setParentId(parentId);
         pool.setPoolName(poolName);
+        pool.setPoolCategory("bond");
         return pool;
     }
 

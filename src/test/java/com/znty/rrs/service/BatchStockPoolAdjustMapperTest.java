@@ -45,7 +45,7 @@ public class BatchStockPoolAdjustMapperTest {
         JdbcTemplate jdbc = new JdbcTemplate(database);
         jdbc.execute("CREATE ALIAS JSON_CONTAINS FOR 'com.znty.rrs.service.BatchStockPoolAdjustMapperTest.jsonContains'");
         jdbc.execute("CREATE TABLE ip_investment_pool (id BIGINT PRIMARY KEY, parent_id BIGINT, pool_name VARCHAR(100), "
-                + "pool_type VARCHAR(20), market_codes VARCHAR(100), variety_codes VARCHAR(100), description VARCHAR(100), "
+                + "pool_type VARCHAR(20), pool_category VARCHAR(32), market_codes VARCHAR(100), variety_codes VARCHAR(100), description VARCHAR(100), "
                 + "max_capacity BIGINT, status VARCHAR(20), is_deleted INT, outer_sort INT, inner_sort INT)");
         jdbc.execute("CREATE TABLE ip_pool_status_stock (stock_code VARCHAR(30), target_pool_id BIGINT, audit_status VARCHAR(10), is_deleted INT)");
         jdbc.execute("CREATE TABLE dict_security_type (security_type VARCHAR(30), security_type_name VARCHAR(100), category_type VARCHAR(30), is_deleted INT)");
@@ -54,11 +54,11 @@ public class BatchStockPoolAdjustMapperTest {
         jdbc.execute("CREATE TABLE rrs_stock_rating (id BIGINT, stock_code VARCHAR(30), rating_code VARCHAR(20), rating_date TIMESTAMP, is_deleted INT)");
         jdbc.update("INSERT INTO dict_security_type VALUES ('stock_a', 'A股', 'stock', 0), ('fund', '基金', 'fund', 0)");
         jdbc.update("INSERT INTO ip_investment_pool VALUES "
-                + "(1, NULL, '股票大库', 'stock', '[\"SSE\"]', '[\"stock\"]', '', 100, 'enabled', 0, 1, 1), "
-                + "(10, 1, '股票池', 'stock', '[\"SSE\"]', '[\"stock\"]', '', 100, 'enabled', 0, 1, 2), "
-                + "(20, NULL, '基金池', 'fund', '[\"SSE\"]', '[\"fund\"]', '', 100, 'enabled', 0, 2, 1), "
-                + "(30, NULL, '停用股票池', 'stock', '[\"SSE\"]', '[\"stock\"]', '', 100, 'disabled', 0, 3, 1), "
-                + "(40, NULL, '空股票池', 'stock', '[\"SSE\"]', '[\"stock\"]', '', 100, 'enabled', 0, 4, 1)");
+                + "(1, NULL, '股票大库', 'stock', 'stock', '[\"SSE\"]', '[\"stock\"]', '', 100, 'enabled', 0, 1, 1), "
+                + "(10, 1, '股票池', 'stock', 'stock', '[\"SSE\"]', '[\"stock\"]', '', 100, 'enabled', 0, 1, 2), "
+                + "(20, NULL, '基金池', 'fund', 'fund', '[\"SSE\"]', '[\"fund\"]', '', 100, 'enabled', 0, 2, 1), "
+                + "(30, NULL, '停用股票池', 'stock', 'stock', '[\"SSE\"]', '[\"stock\"]', '', 100, 'disabled', 0, 3, 1), "
+                + "(40, NULL, '空股票池', 'stock', 'stock', '[\"SSE\"]', '[\"stock\"]', '', 100, 'enabled', 0, 4, 1)");
         jdbc.update("INSERT INTO rrs_stockinfo VALUES "
                 + "('S1', '在池股票', '在池简称', 'stock_a', 'L', 'SSE', 'A02', NULL, 0), "
                 + "('S2', '候选股票', '候选简称', 'stock_a', 'L', 'SZSE', 'A02', NULL, 0), "

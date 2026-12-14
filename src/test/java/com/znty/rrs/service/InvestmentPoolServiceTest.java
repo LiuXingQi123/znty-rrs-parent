@@ -12,6 +12,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Collections;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -20,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -44,6 +46,7 @@ public class InvestmentPoolServiceTest {
         req.setPoolName("信用债一级库");
         req.setPoolCode("credit_bond_level_1");
         req.setPoolType("credit_bond");
+        req.setPoolCategory("bond");
         req.setLockFlag(1);
         req.setFrozenPeriodIn(30);
 
@@ -72,6 +75,7 @@ public class InvestmentPoolServiceTest {
         req.setId(1L);
         req.setPoolCode("credit_bond_level_1");
         req.setPoolType("credit_bond");
+        req.setPoolCategory("bond");
         req.setLockFlag(2);
 
         assertThatThrownBy(() -> service.editPoolConfig(req))
@@ -93,6 +97,7 @@ public class InvestmentPoolServiceTest {
         InvestmentPoolBo parent = pool(1L);
         parent.setPoolCode("credit_bond_root");
         parent.setPoolType("credit_bond");
+        parent.setPoolCategory("bond");
         parent.setPoolLevel(1);
         parent.setLockFlag(1);
         parent.setFrozenPeriodIn(15);
@@ -119,6 +124,104 @@ public class InvestmentPoolServiceTest {
 
         assertThat(saved.get().getLockFlag()).isEqualTo(1);
         assertThat(saved.get().getFrozenPeriodIn()).isEqualTo(15);
+        assertThat(saved.get().getPoolCategory()).isEqualTo("bond");
+    }
+
+    /** 验证新增顶级池校验大类并按大类预填默认投资品种 */
+    @Test
+    public void addRootPoolShouldValidateCategoryAndPrefillDefaultVariety() {
+        InvestmentPoolMapper mapper = mock(InvestmentPoolMapper.class);
+        InvestmentPoolService service = buildService(mapper);
+        AtomicReference<InvestmentPoolBo> saved = new AtomicReference<>();
+        when(mapper.queryPoolByCode("stock_root_test")).thenReturn(null);
+        when(mapper.queryMaxOuterSortValue()).thenReturn(10);
+        doAnswer(invocation -> {
+            InvestmentPoolBo root = (InvestmentPoolBo) invocation.getArguments()[0];
+            root.setId(99L);
+            saved.set(root);
+            return 1;
+        }).when(mapper).addPool(any(InvestmentPoolBo.class));
+        when(mapper.queryPoolById(99L)).thenAnswer(invocation -> saved.get());
+        mockDetailLists(mapper, 99L);
+
+        InvestmentPoolReq invalidReq = new InvestmentPoolReq();
+        invalidReq.setPoolName("测试股票池");
+        invalidReq.setPoolCode("stock_root_test");
+        invalidReq.setPoolType("stock");
+        invalidReq.setPoolCategory("invalid");
+        assertThatThrownBy(() -> service.addRootPool(invalidReq))
+                .isInstanceOf(BizException.class)
+                .hasMessage("投资池大类不合法：invalid");
+
+        InvestmentPoolReq req = new InvestmentPoolReq();
+        req.setPoolName("测试股票池");
+        req.setPoolCode("stock_root_test");
+        req.setPoolType("stock");
+        req.setPoolCategory("stock");
+        service.addRootPool(req);
+
+        assertThat(saved.get().getPoolCategory()).isEqualTo("stock");
+        assertThat(saved.get().getVarietyCodes()).isEqualTo("[\"stock\"]");
+    }
+
+    /** 验证仅顶级池可修改大类并级联更新子树与审计，子级池禁止修改大类 */
+    @Test
+    public void editPoolConfigShouldCascadeRootCategoryAndRejectChildCategoryChange() {
+        InvestmentPoolMapper mapper = mock(InvestmentPoolMapper.class);
+        InvestmentPoolService service = buildService(mapper);
+
+        // 1. 顶级池修改大类应级联更新所有后代并批量写入修改审计
+        InvestmentPoolBo root = pool(1L);
+        root.setParentId(null);
+        root.setPoolCategory("bond");
+        InvestmentPoolBo child = pool(2L);
+        child.setParentId(1L);
+        child.setPoolCategory("bond");
+        InvestmentPoolBo grandChild = pool(3L);
+        grandChild.setParentId(2L);
+        grandChild.setPoolCategory("bond");
+        when(mapper.queryPoolById(1L)).thenReturn(root);
+        when(mapper.queryChildPoolList(1L)).thenReturn(Collections.singletonList(child));
+        when(mapper.queryChildPoolList(2L)).thenReturn(Collections.singletonList(grandChild));
+        when(mapper.queryChildPoolList(3L)).thenReturn(Collections.emptyList());
+        mockDetailLists(mapper, 1L);
+
+        InvestmentPoolReq rootReq = marketConfigReq();
+        rootReq.setPoolCategory("stock");
+        rootReq.setOperatorId("10");
+        service.editPoolConfig(rootReq);
+
+        verify(mapper).editPoolCategoryByIds(eq(Arrays.asList(2L, 3L)), eq("stock"), any(Date.class));
+        verify(mapper).addPoolEventByIds(Arrays.asList(2L, 3L), "10", EventType.UPDATE.getCode());
+
+        // 2. 子级池修改大类应直接被拒绝
+        when(mapper.queryPoolById(2L)).thenReturn(child);
+        InvestmentPoolReq childReq = marketConfigReq();
+        childReq.setId(2L);
+        childReq.setPoolCategory("fund");
+        assertThatThrownBy(() -> service.editPoolConfig(childReq))
+                .isInstanceOf(BizException.class)
+                .hasMessage("仅顶级投资池可修改投资池大类，子级池自动继承父级大类");
+    }
+
+    /** 验证新增子池时父池未配置合法大类会被明确拒绝 */
+    @Test
+    public void addChildPoolShouldRejectInvalidParentCategory() {
+        InvestmentPoolMapper mapper = mock(InvestmentPoolMapper.class);
+        InvestmentPoolService service = buildService(mapper);
+        InvestmentPoolBo parent = pool(1L);
+        parent.setPoolCategory(null);
+        when(mapper.queryPoolById(1L)).thenReturn(parent);
+        when(mapper.queryPoolByCode("child_1")).thenReturn(null);
+
+        InvestmentPoolReq req = new InvestmentPoolReq();
+        req.setParentId(1L);
+        req.setPoolName("子池");
+        req.setPoolCode("child_1");
+
+        assertThatThrownBy(() -> service.addChildPool(req))
+                .isInstanceOf(BizException.class)
+                .hasMessage("父级投资池未配置合法的投资池大类，请先完善父级配置");
     }
 
     /** 验证全部合法市场均可保存，包含主体、未知及香港交易所。 */
@@ -193,6 +296,7 @@ public class InvestmentPoolServiceTest {
         req.setPoolName("信用债一级库");
         req.setPoolCode("credit_bond_level_1");
         req.setPoolType("credit_bond");
+        req.setPoolCategory("bond");
         return req;
     }
 
@@ -210,6 +314,7 @@ public class InvestmentPoolServiceTest {
         pool.setId(id);
         pool.setPoolCode("credit_bond_level_1");
         pool.setPoolType("credit_bond");
+        pool.setPoolCategory("bond");
         pool.setMarketCodes("[]");
         pool.setVarietyCodes("[\"bond\"]");
         return pool;

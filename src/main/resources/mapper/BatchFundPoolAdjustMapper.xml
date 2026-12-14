@@ -7,11 +7,12 @@
         结合基金主档（rrs_fundinfo）和基金池状态（ip_pool_status_fund）筛选调库候选
     -->
 
-    <!-- 分页查询支持基金的启用叶子投资池，在池数量由服务层按批次汇总回填 -->
+    <!-- 分页查询归属基金大类的启用叶子投资池，在池数量由服务层按批次汇总回填 -->
     <select id="queryPoolPage" resultType="com.znty.rrs.entity.batchfundpooladjust.BatchFundPoolDto">
         SELECT p.id
                , p.pool_name
                , p.pool_type
+               , p.pool_category
                , p.market_codes
                , p.variety_codes
                , p.description
@@ -20,7 +21,7 @@
         <where>
             AND p.status = 'enabled'
             AND p.is_deleted = 0
-            AND JSON_CONTAINS(p.variety_codes, '"fund"')
+            AND p.pool_category = 'fund'
             AND NOT EXISTS (
                 SELECT 1
                 FROM ip_investment_pool child
@@ -105,14 +106,14 @@
         ORDER BY fi.fund_code ASC
     </select>
 
-    <!-- 校验批量主项只调整启用、支持基金的叶子投资池 -->
+    <!-- 校验批量主项只调整归属基金大类的启用叶子投资池 -->
     <select id="queryEnabledFundLeafPoolCount" resultType="int">
         SELECT COUNT(1)
         FROM ip_investment_pool p
         WHERE p.id = #{poolId}
           AND p.status = 'enabled'
           AND p.is_deleted = 0
-          AND JSON_CONTAINS(p.variety_codes, '"fund"')
+          AND p.pool_category = 'fund'
           AND NOT EXISTS (
               SELECT 1
               FROM ip_investment_pool child

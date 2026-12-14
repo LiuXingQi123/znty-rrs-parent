@@ -30,7 +30,7 @@
 
 | 路径 | 用途 |
 |---|---|
-| `POST /api/v1/common/queryPoolTreeList` | 加载基金品种投资池树，前端传 `includeVarietyCodes: ['fund']` |
+| `POST /api/v1/common/queryPoolTreeList` | 加载基金大类投资池树，前端传 `includePoolCategories: ['fund']` |
 | `POST /api/v1/fundPoolQuery/queryFundPoolPage` | 分页查询基金池当前状态 |
 | `POST /api/v1/fundPoolQuery/queryFundTypeList` | 加载基金类型下拉选项 |
 | `POST /api/v1/fundPoolQuery/exportFundPoolExcel` | 导出当前筛选结果 |

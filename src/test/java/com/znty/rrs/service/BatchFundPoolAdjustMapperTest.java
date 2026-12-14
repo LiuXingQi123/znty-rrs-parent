@@ -47,7 +47,7 @@ public class BatchFundPoolAdjustMapperTest {
         JdbcTemplate jdbc = new JdbcTemplate(database);
         jdbc.execute("CREATE ALIAS JSON_CONTAINS FOR 'com.znty.rrs.service.BatchFundPoolAdjustMapperTest.jsonContains'");
         jdbc.execute("CREATE TABLE ip_investment_pool (id BIGINT PRIMARY KEY, parent_id BIGINT, pool_name VARCHAR(100), "
-                + "pool_type VARCHAR(20), market_codes VARCHAR(100), variety_codes VARCHAR(100), description VARCHAR(100), "
+                + "pool_type VARCHAR(20), pool_category VARCHAR(32), market_codes VARCHAR(100), variety_codes VARCHAR(100), description VARCHAR(100), "
                 + "max_capacity BIGINT, status VARCHAR(20), is_deleted INT, outer_sort INT, inner_sort INT)");
         jdbc.execute("CREATE TABLE ip_pool_status_fund (fund_code VARCHAR(30), target_pool_id BIGINT, audit_status VARCHAR(10), is_deleted INT)");
         jdbc.execute("CREATE TABLE dict_security_type (security_type VARCHAR(30), security_type_name VARCHAR(100), category_type VARCHAR(30), is_deleted INT)");
@@ -58,11 +58,11 @@ public class BatchFundPoolAdjustMapperTest {
                 + "trade_price DECIMAL(10,4), issue_scale DECIMAL(10,4), latest_scale DECIMAL(10,4), data_date DATE, updt_time TIMESTAMP, is_deleted INT)");
         jdbc.update("INSERT INTO dict_security_type VALUES ('bond_fund', '债券基金', 'fund', 0), ('stock', '股票', 'stock', 0)");
         jdbc.update("INSERT INTO ip_investment_pool VALUES "
-                + "(1, NULL, '基金大库', 'fund', '[\"SH\"]', '[\"fund\"]', '', 100, 'enabled', 0, 1, 1), "
-                + "(10, 1, '基金池', 'fund', '[\"SH\"]', '[\"fund\"]', '', 100, 'enabled', 0, 1, 2), "
-                + "(20, NULL, '债券池', 'bond', '[\"SH\"]', '[\"bond\"]', '', 100, 'enabled', 0, 2, 1), "
-                + "(30, NULL, '停用基金池', 'fund', '[\"SH\"]', '[\"fund\"]', '', 100, 'disabled', 0, 3, 1), "
-                + "(40, NULL, '空基金池', 'fund', '[\"SH\"]', '[\"fund\"]', '', 100, 'enabled', 0, 4, 1)");
+                + "(1, NULL, '基金大库', 'fund', 'fund', '[\"SH\"]', '[\"fund\"]', '', 100, 'enabled', 0, 1, 1), "
+                + "(10, 1, '基金池', 'fund', 'fund', '[\"SH\"]', '[\"fund\"]', '', 100, 'enabled', 0, 1, 2), "
+                + "(20, NULL, '债券池', 'bond', 'bond', '[\"SH\"]', '[\"bond\"]', '', 100, 'enabled', 0, 2, 1), "
+                + "(30, NULL, '停用基金池', 'fund', 'fund', '[\"SH\"]', '[\"fund\"]', '', 100, 'disabled', 0, 3, 1), "
+                + "(40, NULL, '空基金池', 'fund', 'fund', '[\"SH\"]', '[\"fund\"]', '', 100, 'enabled', 0, 4, 1)");
         jdbc.update("INSERT INTO rrs_fundinfo (fund_code, fund_short_name, security_type, security_status, fund_administrator, is_deleted) VALUES "
                 + "('F1', '在池基金', 'bond_fund', 'A', '管理人甲', 0), "
                 + "('F2', '候选基金', 'bond_fund', 'L', '管理人乙', 0), "

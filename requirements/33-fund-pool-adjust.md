@@ -28,7 +28,7 @@
 | `queryFundPage` | 分页查询未终止、未退市基金 |
 | `queryFundTypeList` | 查询有效基金产品类型 |
 | `queryFundDetail` | 查询基金只读基础信息 |
-| `queryAdjustPoolList` | 查询当前用户可调整且支持基金品种、基金市场的投资池 |
+| `queryAdjustPoolList` | 查询当前用户可调整且归属基金大类（`pool_category = 'fund'`）、支持基金市场的投资池 |
 | `queryFundPoolStatus` | 查询基金当前有效所在池 |
 | `checkAdjust` | 校验并展开手工、联动和互斥调库项 |
 | `addAdjustLog` | JSON 提交基金调库申请 |

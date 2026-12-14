@@ -11,9 +11,9 @@
 全屏三段式布局（`flex-direction: column` 撑满 100vh）：
 - **顶部导航栏**：Logo + 「投资池维护」标题 + 面包屑 + 当天日期。
 - **主体区**左右两栏：
-  - **左侧侧边栏**：标题「投资池树」+「新增顶级」按钮 + 刷新按钮 + 树搜索框 + `el-tree`（`node-key="id"`，默认全部收起，自定义节点模板：父节点 folder 图标随展开状态切换、叶子 document 图标，hover 显示「+添加子节点」「删除节点」）。关系/规则选池弹窗仍 `default-expand-all`。
-  - **右侧内容区**：`pool-header`（池名 + 编码 + 启用徽章）+ `el-tabs` 三个标签页：
-    - **基础配置**：基础信息表单（名称/`poolCode` 可创建下拉/恒生池名/投资市场复选/投资品种复选/锁池/调入冻结期/外部排序/内部排序/调入研报限制/调出研报限制/调入其他材料限制/调出其他材料限制/描述）+ 审批流程表单（6 个流程下拉）+ 刷新/保存按钮。
+  - **左侧侧边栏**：标题「投资池树」+「新增顶级」按钮 + 刷新按钮 + 树搜索框 + 大类筛选条（全部 / 债券 / 股票 / 基金）+ `el-tree`（`node-key="id"`，默认全部收起，自定义节点模板：父节点 folder 图标随展开状态切换、叶子 document 图标，hover 显示「+添加子节点」「删除节点」）。关系/规则选池弹窗仍 `default-expand-all`。
+  - **右侧内容区**：`pool-header`（池名 + 编码 + 大类徽章 + 类型徽章 + 启用徽章）+ `el-tabs` 三个标签页：
+    - **基础配置**：基础信息表单（名称/`poolCode` 可创建下拉/投资池大类/投资池类型/恒生池名/投资市场复选/投资品种复选/锁池/调入冻结期/外部排序/内部排序/调入研报限制/调出研报限制/调入其他材料限制/调出其他材料限制/描述）+ 审批流程表单（6 个流程下拉）+ 刷新/保存按钮。
     - **关系配置**：9 种关系类型卡片网格 + 自动调入/调出规则两张卡片 + 刷新/保存按钮。
     - **权限配置**：可查看人员/可调整人员/可 Excel 导入人员三类分区，每区 `el-tag` 列表 +「添加人员」+ 刷新/保存按钮。
 
@@ -36,7 +36,7 @@
 - 路径：`POST /api/v1/investmentPool/queryPoolList`
 - 请求体：`{}`（req 字段被服务实现忽略，直接返回全量未删除池）
 - 后端 `queryPoolList`：`SELECT` 全部 35 字段，`WHERE is_deleted=0`，`ORDER BY outer_sort ASC, parent_id ASC, inner_sort ASC, id ASC`，逐个 `convertPool` 转 DTO。
-- 返回 `List<InvestmentPoolDto>`（含 `id, parentId, poolCode, poolName, poolFullName, poolType, poolLevel, marketCodes, varietyCodes, hsPoolName, 6 个 FlowOptionDto, inReportRestriction, outReportRestriction, maxCapacity, outerSort, innerSort, description, status, relationPoolIds, autoIn/outRuleIds/Descs, permissions, children` 等）。
+- 返回 `List<InvestmentPoolDto>`（含 `id, parentId, poolCode, poolName, poolFullName, poolType, poolCategory, poolLevel, marketCodes, varietyCodes, hsPoolName, 6 个 FlowOptionDto, inReportRestriction, outReportRestriction, maxCapacity, outerSort, innerSort, description, status, relationPoolIds, autoIn/outRuleIds/Descs, permissions, children` 等）。
 - 前端 `buildPoolTree` 按 `parentId` 挂到父节点 `children`；`flattenPools` 递归拼接 `fullName`（用 ` / ` 分隔）。
 
 ### 2.2 投资池详情查询
@@ -48,12 +48,17 @@
 ### 2.3 详情区渲染
 
 详情区用表单 + 卡片网格（非 el-table）：
-- **基础配置**字段：`poolName`（必填）、`poolCode`（必填，`el-select` filterable + allow-create；**选项前端写死**为 Demo 标准编码列表，下拉展示「左侧 code / 右侧中文名」，也可手输新编码）、**`poolType`（必填可改，分组下拉；仅更新当前节点不级联子树）**、`hsPoolName`、`marketCodes`（含 SSE/SZSE/NIB/BSE/COMPANY/OTC/HKEX/QDII/JWCW/UNKNOWN/OTHER）、`varietyCodes`（bond/stock/fund/company/index/warrant/trust 等，默认 `['bond']`）、`lockFlag`（0=未锁定/1=锁定）、`frozenPeriodIn`（调入冻结天数，空或 0 表示不限制）、`outerSort`、`innerSort`、`inReportRestriction`/`outReportRestriction`（none/any/internal）、`description`（`maxCapacity` 表字段保留但已停用，前端不再展示、后端不再校验）。
+- **基础配置**字段：`poolName`（必填）、`poolCode`（必填，`el-select` filterable + allow-create；**选项前端写死**为 Demo 标准编码列表，下拉展示「左侧 code / 右侧中文名」，也可手输新编码）、**`poolCategory`（必填，单选 `bond` 债券 / `stock` 股票 / `fund` 基金；仅顶级节点可修改并级联更新全部下级子池及审计，子级池只读展示并自动继承）**、**`poolType`（必填可改，分组下拉；按所选 `poolCategory` 联动过滤对应业务类型，风控类与 `other` 三大类通用，切换大类时自动清空不匹配类型；仅更新当前节点不级联子树）**、`hsPoolName`、`marketCodes`（含 SSE/SZSE/NIB/BSE/COMPANY/OTC/HKEX/QDII/JWCW/UNKNOWN/OTHER）、`varietyCodes`（bond/stock/fund/company/index/warrant/trust 等，按大类预填默认值，仅用于入池品种准入校验）、`lockFlag`（0=未锁定/1=锁定）、`frozenPeriodIn`（调入冻结天数，空或 0 表示不限制）、`outerSort`、`innerSort`、`inReportRestriction`/`outReportRestriction`（none/any/internal）、`description`（`maxCapacity` 表字段保留但已停用，前端不再展示、后端不再校验）。
 - **审批流程**：6 项（inFlowId/outFlowId/simpleInFlowId/simpleOutFlowId/batchInFlowId/batchOutFlowId），下拉来自 `flowOptions`（含「不需要审批」占位），绑定值为 `String(flowId)`。
 - **关系配置**：9 张卡片，每张右上角显示已选数量，下方 chip 列表显示「父路径 › 池名」面包屑。
-- **状态**：详情页 `pool-header` 显示启用徽章 + **类型 tag**（`getPoolTypeName(poolType)`）。
+- **状态**：详情页 `pool-header` 显示启用徽章 + **大类 tag**（`getPoolCategoryName(poolCategory)`）+ **类型 tag**（`getPoolTypeName(poolType)`）。
 
-### 2.4 投资池类型（pool_type）
+### 2.4 投资池大类（pool_category）与投资池类型（pool_type）
+
+三个分类字段职责划分如下：
+- **`pool_category`（投资池大类，单选）**：取值 `PoolCategory`（`bond`=债券 / `stock`=股票 / `fund`=基金），对应老系统 `ip_poolinfo.type`（0/1/2），决定该池归属哪条研究业务线（用于各查询/历史/单笔调库/批量调库/Excel 导入选池树过滤及维护页大类筛选）。新建顶级必填，子池自动继承且只读，仅顶级池可修改并级联更新整棵子树及审计。
+- **`pool_type`（投资池类型，单选）**：表示**业务域/规则角色**（可扩展），决定硬逻辑（如信用债内评矩阵、禁投、观察池、CRMW）。
+- **`variety_codes`（投资品种，JSON 多选）**：仅用于**调库入池时的标的品种准入校验**（未选模板新建顶级池时按 `pool_category` 自动预填默认品种）。
 
 `pool_type` 表示**业务域类型**（可扩展），**不是**池名称、也不是老系统「研究池/基金池/限制池/其他」四类。  
 **同一类型下可挂多棵顶级树**（例：`credit_bond` 下可有「信用债大库」「兴业中高等级信用债」两个根节点）。
@@ -90,22 +95,22 @@
 ### 3.1 新增顶级投资池
 
 - 路径：`POST /api/v1/investmentPool/addRootPool`
-- 请求体：`{poolName, poolCode, poolType, outerSort?, templatePoolId?, operatorId?}`
-- 后端 `addRootPool`：校验 poolName/poolType/poolCode 非空；`resolveAndValidatePoolCode` 校验编码长度≤64 且未删除记录中唯一；模板存在性校验；`buildRootPool`（`parentId=null`，**`poolCode` 取请求值**，`poolLevel=1`，`outerSort` 未传取最大+1，`innerSort=1`，有模板则 `copyBaseConfig` 复制市场/品种/恒生池名/6 流程/研报限制/容量/锁池/冻结期/描述，否则默认 `marketCodes="[]"`、`varietyCodes='["bond"]'`、`lockFlag=0`，`status='enabled'`）；`addPool` 插入回填 id；`addPoolEvent(INSERT)` 审计；有模板则复制关系/规则/权限。
+- 请求体：`{poolName, poolCode, poolCategory, poolType, outerSort?, templatePoolId?, operatorId?}`
+- 后端 `addRootPool`：校验 poolName/poolType/poolCategory（`PoolCategory.isValid`）/poolCode 非空；`resolveAndValidatePoolCode` 校验编码长度≤64 且未删除记录中唯一；模板存在性校验；`buildRootPool`（`parentId=null`，**`poolCode` 取请求值**，`poolCategory` 必填校验，`poolLevel=1`，`outerSort` 未传取最大+1，`innerSort=1`，有模板则 `copyBaseConfig` 复制市场/品种/恒生池名/6 流程/研报限制/容量/锁池/冻结期/描述，否则默认 `marketCodes="[]"`、按 `poolCategory` 预填默认 `varietyCodes`（`bond`→`["bond"]`、`stock`→`["stock"]`、`fund`→`["fund"]`）、`lockFlag=0`，`status='enabled'`）；`addPool` 插入回填 id；`addPoolEvent(INSERT)` 审计；有模板则复制关系/规则/权限。
 - 前端「投资池编码」为可创建下拉，选项**前端写死**（与 Demo 标准编码一致，如 `credit_bond_root`、`crmw_core_pool`），下拉项左侧编码、右侧名称。
 
 ### 3.2 新增子投资池
 
 - 路径：`POST /api/v1/investmentPool/addChildPool`
 - 请求体：`{parentId, poolName, poolCode, innerSort?, templatePoolId?, inheritParentConfig?, operatorId?}`
-- 后端 `addChildPool`：校验 parentId/poolName/poolCode 非空、父池存在、编码唯一；模板选择（显式传 templatePoolId 优先，否则 inheritParentConfig 用父池当模板）；`buildChildPool`（**`poolType` 强制继承父池**不读 req，`poolLevel=父.level+1`，`outerSort=父.outerSort`，`innerSort` 未传取父下最大+1，**`poolCode` 取请求值**）；插入+事件+模板复制。
+- 后端 `addChildPool`：校验 parentId/poolName/poolCode 非空、父池存在、父池 `poolCategory` 合法、编码唯一；模板选择（显式传 templatePoolId 优先，否则 inheritParentConfig 用父池当模板）；`buildChildPool`（**`poolType` 与 `poolCategory` 均强制继承父池**不读 req，`poolLevel=父.level+1`，`outerSort=父.outerSort`，`innerSort` 未传取父下最大+1，**`poolCode` 取请求值**）；插入+事件+模板复制。
 - 前端打开弹窗时默认把 `templatePoolId` 设为父节点 id（「以父节点为模板」）；编码同样为可创建下拉。
 
 ### 3.3 编辑基础配置
 
 - 路径：`POST /api/v1/investmentPool/editPoolConfig`
-- 请求体：`{id, poolName, poolCode, marketCodes, varietyCodes, hsPoolName, inFlow, outFlow, simpleInFlow, simpleOutFlow, batchInFlow, batchOutFlow, inReportRestriction, outReportRestriction, maxCapacity, outerSort, innerSort, description, operatorId}`（流程字段为完整 `FlowOptionDto`）
-- 后端 `editPoolConfig`（`@Transactional`）：校验 id、池存在；`buildPoolForEdit` set 指定字段（含 **`poolCode`** 唯一性校验排除自身、**`poolType` 必填可改**；**不更新 status、poolLevel、parentId**）；`applyFlow` 对 6 流程逐个 `normalizeFlow`（flowId 为 null 时清空）；`editPoolConfig` UPDATE（含 `pool_type`）；`addPoolEvent(UPDATE)`。
+- 请求体：`{id, poolName, poolCode, poolCategory, poolType, marketCodes, varietyCodes, hsPoolName, inFlow, outFlow, simpleInFlow, simpleOutFlow, batchInFlow, batchOutFlow, inReportRestriction, outReportRestriction, maxCapacity, outerSort, innerSort, description, operatorId}`（流程字段为完整 `FlowOptionDto`）
+- 后端 `editPoolConfig`（`@Transactional`）：校验 id、池存在；`buildPoolForEdit` set 指定字段（含 **`poolCode`** 唯一性校验排除自身、**`poolCategory` 仅顶级节点可改且变更后级联更新整棵子树并批量写 UPDATE 审计，子级池阻断篡改并沿用原大类**、**`poolType` 必填可改**；**不更新 status、poolLevel、parentId**）；`applyFlow` 对 6 流程逐个 `normalizeFlow`（flowId 为 null 时清空）；`editPoolConfig` UPDATE（含 `pool_type` 与 `pool_category`）；`addPoolEvent(UPDATE)`。
 - 流程字段存储为快照（flowId/flowKey/flowName 三列），避免流程改名后历史池配置失真。
 - 投资市场选项通过 `POST /api/v1/common/queryMarketCodeList`（入参 `{}`，返回代码列表）读取，与同券关联筛选及保存校验共用 `MarketCode`；前端仅映射中文名称，不单独维护可选市场范围。
 - 投资市场 `marketCodes` 保存前逐项按 `MarketCode.isValid()` 校验，合法值为 `SSE/SZSE/NIB/BSE/COMPANY/OTC/HKEX/QDII/JWCW/UNKNOWN/OTHER`。非法编码、大小写或空格不一致、空字符串及 `null` 元素均拒绝保存，错误包含数组下标与原值；不写配置及修改事件。未传列表或传空列表仍保存为 `[]`，保留既有空配置语义。
@@ -194,10 +199,10 @@
 |---|---|---|---|
 | `queryPoolList` | `{}`（req 被忽略） | `List<InvestmentPoolDto>` | 查全量投资池平铺列表，前端组装树 |
 | `queryPoolDetail` | `{id}` | `InvestmentPoolDto`（含 relationPoolIds/autoIn(out)RuleIds/Descs/permissions） | 查单池详情 |
-| `editPoolConfig` | id, poolName, poolCode, poolType, marketCodes, varietyCodes, hsPoolName, inFlow, outFlow, simpleInFlow, simpleOutFlow, batchInFlow, batchOutFlow, inReportRestriction, outReportRestriction, maxCapacity, lockFlag, frozenPeriodIn, outerSort, innerSort, description, operatorId | `InvestmentPoolDto` | 保存基础配置（含类型） |
+| `editPoolConfig` | id, poolName, poolCode, poolCategory, poolType, marketCodes, varietyCodes, hsPoolName, inFlow, outFlow, simpleInFlow, simpleOutFlow, batchInFlow, batchOutFlow, inReportRestriction, outReportRestriction, maxCapacity, lockFlag, frozenPeriodIn, outerSort, innerSort, description, operatorId | `InvestmentPoolDto` | 保存基础配置（含大类与类型） |
 | `editPoolRelation` | id, relationPoolIds(Map), autoInRuleIds, autoInRuleDescs, autoOutRuleIds, autoOutRuleDescs, operatorId | `InvestmentPoolDto` | 全量替换关系配置（9 关系 + 自动规则） |
-| `addRootPool` | poolName, poolType, outerSort?, templatePoolId?, operatorId? | `InvestmentPoolDto` | 新增顶级池 |
-| `addChildPool` | parentId, poolName, innerSort?, templatePoolId?, inheritParentConfig?, operatorId? | `InvestmentPoolDto` | 新增子池 |
+| `addRootPool` | poolName, poolCode, poolCategory, poolType, outerSort?, templatePoolId?, operatorId? | `InvestmentPoolDto` | 新增顶级池 |
+| `addChildPool` | parentId, poolName, poolCode, innerSort?, templatePoolId?, inheritParentConfig?, operatorId? | `InvestmentPoolDto` | 新增子池 |
 | `deletePoolNode` | id, operatorId? | `InvestmentPoolDto`（删除前的池） | 递归级联删除节点及全部后代 + 关系/规则/权限 |
 | `queryFlowOptionList` | `{}` | `List<FlowOptionDto>` | 查启用流程下拉（前端实际用 `/flows/queryFlowList`） |
 | `addSeedPoolList` | operatorId? | `List<InvestmentPoolDto>` | 初始化种子数据（幂等） |
@@ -215,7 +220,9 @@
 
 ### 5.1 `ip_investment_pool`（投资池主表）
 
-关键字段：`id, parent_id, pool_code, pool_name, pool_type, pool_level, market_codes(JSON), variety_codes(JSON), hs_pool_name, 6×3 流程快照列, in/out_report_restriction(none/any/internal), max_capacity, lock_flag, frozen_period_in, outer_sort, inner_sort, description, status(enabled/disabled), is_deleted, crte_time/updt_time`。
+关键字段：`id, parent_id, pool_code, pool_name, pool_type, pool_category, pool_level, market_codes(JSON), variety_codes(JSON), hs_pool_name, 6×3 流程快照列, in/out_report_restriction(none/any/internal), max_capacity, lock_flag, frozen_period_in, outer_sort, inner_sort, description, status(enabled/disabled), is_deleted, crte_time/updt_time`。
+
+`pool_category` 枚举（dict.js `DICT_POOL_CATEGORY` / `PoolCategory`）：bond=债券 / stock=股票 / fund=基金（详见 §2.4）。
 
 `pool_type` 枚举（dict.js `DICT_POOL_TYPE` / `PoolType`）：credit_bond / offshore_bond / convertible_bond / bond_product / special_account / stock / stock_product / fund / forbidden / observe / blacklist / restricted / whitelist / crmw / other（详见 §2.4）。
 `status` 枚举：enabled=启用 / disabled=停用。

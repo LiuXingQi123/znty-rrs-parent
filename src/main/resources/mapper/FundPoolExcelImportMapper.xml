@@ -167,7 +167,7 @@
           AND is_deleted = 0
     </update>
 
-    <!-- 批量匹配支持基金的启用叶子池，保留同一对名称命中多个池的结果 -->
+    <!-- 批量匹配归属基金大类的启用叶子池，保留同一对名称命中多个池的结果 -->
     <select id="queryExcelPoolMatchList" resultType="com.znty.rrs.entity.excelimport.AssetExcelCheckData$PoolMatch">
         <!-- 按原样整理本批待匹配的父子池名称，交给数据库比较 -->
         WITH requested AS (
@@ -194,7 +194,7 @@
                   AND child.pool_name = requested.parent_pool_name
               )
           )
-          AND child.variety_codes LIKE '%"fund"%'
+          AND child.pool_category = 'fund'
           AND NOT EXISTS (
               SELECT 1
               FROM ip_investment_pool descendant

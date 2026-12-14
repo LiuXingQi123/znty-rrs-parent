@@ -15,6 +15,7 @@ import com.znty.rrs.common.enums.FundInvestmentType;
 import com.znty.rrs.common.enums.HandlerType;
 import com.znty.rrs.common.enums.NodeType;
 import com.znty.rrs.common.enums.PermissionType;
+import com.znty.rrs.common.enums.PoolCategory;
 import com.znty.rrs.common.enums.PoolType;
 import com.znty.rrs.common.enums.ProcessAction;
 import com.znty.rrs.common.enums.RelationType;
@@ -2070,7 +2071,7 @@ public class FundPoolAdjustService {
      * 执行基金单池规则校验，对齐债券全局禁止池、顶级池组在途、来源池 OR、调出互斥阻断与评分限制
      *
      * 执行顺序：
-     * 1. 校验目标池启用、锁定、基金品种及市场准入配置
+     * 1. 校验目标池启用、锁定、基金大类、基金品种及市场准入配置
      * 2. 对照当前池状态判断调入或调出方向是否有效，并拦截全局禁止池调入
      * 3. 调入前检查目标池剩余容量（仅 maxCapacity > 0 生效）与基金评分限制
      * 4. 按顶级根池组拦截同池组内存在待处理审批流程的并发申请
@@ -2105,12 +2106,15 @@ public class FundPoolAdjustService {
             failures.add("调整方向不合法");
             return failures;
         }
-        // 1. 校验目标池状态及对基金品种、基金市场的准入配置
+        // 1. 校验目标池状态、基金大类及对基金品种、基金市场的准入配置
         if (!ENABLED.equals(pool.getStatus())) {
             failures.add("投资池未启用");
         }
         if (Integer.valueOf(1).equals(pool.getLockFlag())) {
             failures.add("投资池已锁定");
+        }
+        if (!PoolCategory.FUND.getCode().equals(pool.getPoolCategory())) {
+            failures.add("目标投资池不属于基金大类");
         }
         if (pool.getVarietyCodes() == null || !pool.getVarietyCodes().contains(FUND_VARIETY_TOKEN)) {
             failures.add("投资池不支持基金品种");
@@ -3087,14 +3091,14 @@ public class FundPoolAdjustService {
     }
 
     /**
-     * 保留支持基金和基金市场的池及其祖先
+     * 保留归属基金大类且支持当前市场的池及其祖先
      *
      * 执行顺序：
-     * 1. 仅保留支持基金品种及当前市场的启用池，并补齐其祖先节点
+     * 1. 仅保留归属基金大类且支持当前市场的启用池，并补齐其祖先节点
      *
      * @param pools 待筛选的投资池列表
      * @param marketCode 当前基金所属市场编码
-     * @return 支持基金及其市场的投资池列表
+     * @return 归属基金大类且支持当前市场的投资池列表
      */
     private List<InvestmentPoolBo> retainFundPoolsAndAncestors(List<InvestmentPoolBo> pools, String marketCode) {
         Map<Long, InvestmentPoolBo> poolMap = pools.stream()
@@ -3102,10 +3106,10 @@ public class FundPoolAdjustService {
                 .collect(Collectors.toMap(InvestmentPoolBo::getId, pool -> pool));
         Set<Long> retained = new HashSet<>();
         String marketToken = "\"" + marketCode + "\"";
-        // 仅保留支持基金品种及当前市场的启用池，并补齐其祖先节点
+        // 仅保留归属基金大类且支持当前市场的启用池，并补齐其祖先节点
         for (InvestmentPoolBo pool : pools) {
-            if (!ENABLED.equals(pool.getStatus()) || pool.getVarietyCodes() == null
-                    || !pool.getVarietyCodes().contains(FUND_VARIETY_TOKEN)
+            if (!ENABLED.equals(pool.getStatus())
+                    || !PoolCategory.FUND.getCode().equals(pool.getPoolCategory())
                     || pool.getMarketCodes() == null || !pool.getMarketCodes().contains(marketToken)) {
                 continue;
             }

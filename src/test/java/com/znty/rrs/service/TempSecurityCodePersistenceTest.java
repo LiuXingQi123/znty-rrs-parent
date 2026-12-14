@@ -2953,8 +2953,8 @@ public class TempSecurityCodePersistenceTest {
 
     /** 创建 CRMW 池，不重新配置容量、报告或冻结期等调库准入条件。 */
     private void addCrmwPool(Long id, String markets) {
-        jdbc.update("INSERT INTO ip_investment_pool(id,pool_name,pool_type,status,market_codes,is_deleted)"
-                + " VALUES (?,'CRMW池','crmw','enabled',? FORMAT JSON,0)", id, markets);
+        jdbc.update("INSERT INTO ip_investment_pool(id,pool_name,pool_type,pool_category,status,market_codes,is_deleted)"
+                + " VALUES (?,'CRMW池','crmw','bond','enabled',? FORMAT JSON,0)", id, markets);
     }
 
     /** ABS 在途转正时，普通池和 CRMW 的正式快照各自保留原申请主体 */
@@ -3363,8 +3363,8 @@ public class TempSecurityCodePersistenceTest {
 
     /** 建立目标普通池，不配置报告和冻结期等新增申请条件。 */
     private void addPool(Long id, String marketCodes, int capacity) {
-        jdbc.update("INSERT INTO ip_investment_pool(id,pool_name,pool_type,status,market_codes,max_capacity,is_deleted)"
-                + " VALUES (?,'测试普通池','credit_bond','enabled',? FORMAT JSON,?,0)", id, marketCodes, capacity);
+        jdbc.update("INSERT INTO ip_investment_pool(id,pool_name,pool_type,pool_category,status,market_codes,max_capacity,is_deleted)"
+                + " VALUES (?,'测试普通池','credit_bond','bond','enabled',? FORMAT JSON,?,0)", id, marketCodes, capacity);
     }
 
     /** 建立原在池日志和真实池状态。 */

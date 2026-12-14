@@ -1105,6 +1105,7 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         InvestmentPoolBo pool = new InvestmentPoolBo();
         pool.setId(poolId);
         pool.setPoolName(poolName);
+        pool.setPoolCategory("fund");
         pool.setPoolType("fund");
         pool.setStatus("enabled");
         pool.setVarietyCodes("[\"fund\"]");
@@ -1310,6 +1311,7 @@ public class FundPoolAdjustExcelSubmitServiceTest {
         InvestmentPoolBo root = new InvestmentPoolBo();
         root.setId(1L);
         root.setPoolName("基金大库");
+        root.setPoolCategory("fund");
         root.setStatus("enabled");
         firstPool.setParentId(1L);
         secondPool.setParentId(1L);

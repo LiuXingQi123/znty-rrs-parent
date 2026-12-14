@@ -54,12 +54,12 @@ public class BatchSecurityPoolAdjustMapperTest {
         jdbc.execute("CREATE TABLE ip_pool_status (security_code VARCHAR(30), target_pool_id BIGINT, "
                 + "audit_status VARCHAR(10), is_deleted INT)");
         jdbc.execute("CREATE TABLE ip_investment_pool (id BIGINT, parent_id BIGINT, pool_type VARCHAR(20), "
-                + "pool_name VARCHAR(100), market_codes VARCHAR(100), variety_codes VARCHAR(100), description VARCHAR(100), "
+                + "pool_category VARCHAR(32), pool_name VARCHAR(100), market_codes VARCHAR(100), variety_codes VARCHAR(100), description VARCHAR(100), "
                 + "max_capacity BIGINT, batch_in_flow_id BIGINT, batch_in_flow_key VARCHAR(100), batch_in_flow_name VARCHAR(100), "
                 + "batch_out_flow_id BIGINT, batch_out_flow_key VARCHAR(100), batch_out_flow_name VARCHAR(100), "
                 + "status VARCHAR(20), is_deleted INT, outer_sort INT, inner_sort INT)");
-        jdbc.update("INSERT INTO ip_investment_pool (id, pool_type, variety_codes, status, is_deleted) VALUES "
-                + "(2, 'bond_product', '[\"bond\"]', 'enabled', 0), (18, 'crmw', '[\"bond\"]', 'enabled', 0)");
+        jdbc.update("INSERT INTO ip_investment_pool (id, pool_type, pool_category, variety_codes, status, is_deleted) VALUES "
+                + "(2, 'bond_product', 'bond', '[\"bond\"]', 'enabled', 0), (18, 'crmw', 'bond', '[\"bond\"]', 'enabled', 0)");
         jdbc.execute("CREATE TABLE rrs_temp_security_code (temp_security_code VARCHAR(30), temp_security_market VARCHAR(20))");
         jdbc.update("INSERT INTO rrs_securityinfo (wind_code, short_name, security_type, security_status, "
                 + "issuer, issuer_code, market, abs_flag) VALUES "
@@ -83,18 +83,17 @@ public class BatchSecurityPoolAdjustMapperTest {
         mapper = session.getMapper(BatchSecurityPoolAdjustMapper.class);
     }
 
-    /** 分页查询只返回支持债券的启用信用债叶子池，指定其他类型的池也不会返回 */
+    /** 分页查询只返回归属债券大类的启用信用债叶子池，指定其他类型的池也不会返回 */
     @Test
     public void shouldReturnOnlyEnabledCreditBondLeafPools() {
         JdbcTemplate jdbc = new JdbcTemplate(database);
-        jdbc.execute("CREATE ALIAS JSON_CONTAINS FOR '" + BatchFundPoolAdjustMapperTest.class.getName() + ".jsonContains'");
-        jdbc.update("INSERT INTO ip_investment_pool (id, parent_id, pool_type, variety_codes, status, is_deleted) VALUES "
-                + "(20, NULL, 'credit_bond', '[\"bond\"]', 'enabled', 0), "
-                + "(21, 20, 'credit_bond', '[\"bond\", \"company\"]', 'enabled', 0), "
-                + "(22, 20, 'credit_bond', '[\"bond\"]', 'disabled', 0), "
-                + "(23, 20, 'credit_bond', '[\"company\"]', 'enabled', 0), "
-                + "(24, NULL, 'convertible_bond', '[\"bond\"]', 'enabled', 0), "
-                + "(25, NULL, 'special_account', '[\"bond\"]', 'enabled', 0)");
+        jdbc.update("INSERT INTO ip_investment_pool (id, parent_id, pool_type, pool_category, variety_codes, status, is_deleted) VALUES "
+                + "(20, NULL, 'credit_bond', 'bond', '[\"bond\"]', 'enabled', 0), "
+                + "(21, 20, 'credit_bond', 'bond', '[\"bond\", \"company\"]', 'enabled', 0), "
+                + "(22, 20, 'credit_bond', 'bond', '[\"bond\"]', 'disabled', 0), "
+                + "(23, 20, 'credit_bond', 'stock', '[\"company\"]', 'enabled', 0), "
+                + "(24, NULL, 'convertible_bond', 'bond', '[\"bond\"]', 'enabled', 0), "
+                + "(25, NULL, 'special_account', 'bond', '[\"bond\"]', 'enabled', 0)");
 
         BatchSecurityPoolAdjustReq req = new BatchSecurityPoolAdjustReq();
         assertThat(mapper.queryPoolPage(req)).extracting(BatchSecurityPoolDto::getId).containsExactly(21L);

@@ -83,7 +83,7 @@ public class StockPoolExcelImportPersistenceTest {
                 + ",fld004 VARCHAR(200),fld005 VARCHAR(200),fld006 VARCHAR(200),fld007 VARCHAR(200)"
                 + ",fld009 VARCHAR(200),fld010 VARCHAR(200),is_deleted INT,crte_time TIMESTAMP,updt_time TIMESTAMP)");
         jdbc.execute("CREATE TABLE ip_investment_pool (id BIGINT PRIMARY KEY,parent_id BIGINT"
-                + ",pool_name VARCHAR(200),variety_codes VARCHAR(200),status VARCHAR(40),is_deleted INT,pool_type VARCHAR(40))");
+                + ",pool_name VARCHAR(200),pool_category VARCHAR(32),variety_codes VARCHAR(200),status VARCHAR(40),is_deleted INT,pool_type VARCHAR(40))");
         jdbc.execute("CREATE TABLE ip_pool_status_stock (id BIGINT PRIMARY KEY,stock_code VARCHAR(40)"
                 + ",target_pool_id BIGINT,audit_status VARCHAR(2),is_deleted INT)");
         jdbc.execute("CREATE TABLE rrs_stockinfo (stock_code VARCHAR(40),stock_name VARCHAR(200)"
@@ -234,21 +234,21 @@ public class StockPoolExcelImportPersistenceTest {
     /** 解析只返回启用股票叶子池，并保留同名多匹配供服务明确拒绝。 */
     @Test
     public void shouldResolveOnlyEnabledStockLeavesAndPreserveAmbiguity() {
-        jdbc.update("INSERT INTO ip_investment_pool (id,parent_id,pool_name,variety_codes,status,is_deleted) VALUES"
-                + " (1,NULL,'股票池','[]','enabled',0)"
-                + ",(2,1,'基础池','[\"stock\"]','enabled',0)"
-                + ",(3,1,'基础池','[\"bond\"]','enabled',0)"
-                + ",(4,1,'基础池','[\"stock\"]','disabled',0)"
-                + ",(5,1,'基础池','[\"stock\"]','enabled',1)");
+        jdbc.update("INSERT INTO ip_investment_pool (id,parent_id,pool_name,pool_category,variety_codes,status,is_deleted) VALUES"
+                + " (1,NULL,'股票池','stock','[]','enabled',0)"
+                + ",(2,1,'基础池','stock','[\"stock\"]','enabled',0)"
+                + ",(3,1,'基础池','bond','[\"bond\"]','enabled',0)"
+                + ",(4,1,'基础池','stock','[\"stock\"]','disabled',0)"
+                + ",(5,1,'基础池','stock','[\"stock\"]','enabled',1)");
         assertThat(mapper.queryExcelPoolMatchList(Collections.singletonList(new PoolMatch("股票池", "基础池"))))
                 .extracting(PoolMatch::getPoolId).containsExactly(2L);
-        jdbc.update("INSERT INTO ip_investment_pool (id,parent_id,pool_name,variety_codes,status,is_deleted) VALUES (6,1,'基础池','[\"stock\"]','enabled',0)");
+        jdbc.update("INSERT INTO ip_investment_pool (id,parent_id,pool_name,pool_category,variety_codes,status,is_deleted) VALUES (6,1,'基础池','stock','[\"stock\"]','enabled',0)");
         assertThat(mapper.queryExcelPoolMatchList(Collections.singletonList(new PoolMatch("股票池", "基础池")))).hasSize(2);
-        jdbc.update("INSERT INTO ip_investment_pool (id,parent_id,pool_name,variety_codes,status,is_deleted) VALUES (7,2,'下级池','[\"stock\"]','enabled',0)");
+        jdbc.update("INSERT INTO ip_investment_pool (id,parent_id,pool_name,pool_category,variety_codes,status,is_deleted) VALUES (7,2,'下级池','stock','[\"stock\"]','enabled',0)");
         assertThat(mapper.queryExcelPoolMatchList(Collections.singletonList(new PoolMatch("股票池", "基础池"))))
                 .extracting(PoolMatch::getPoolId).containsExactly(6L);
-        jdbc.update("INSERT INTO ip_investment_pool (id,parent_id,pool_name,variety_codes,status,is_deleted)"
-                + " VALUES (8,NULL,'独立股票池','[\"stock\"]','enabled',0)");
+        jdbc.update("INSERT INTO ip_investment_pool (id,parent_id,pool_name,pool_category,variety_codes,status,is_deleted)"
+                + " VALUES (8,NULL,'独立股票池','stock','[\"stock\"]','enabled',0)");
         assertThat(mapper.queryExcelPoolMatchList(Collections.singletonList(new PoolMatch("独立股票池", "独立股票池"))))
                 .extracting(PoolMatch::getPoolId).containsExactly(8L);
     }

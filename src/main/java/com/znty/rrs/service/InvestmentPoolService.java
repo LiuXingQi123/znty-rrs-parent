@@ -1,5 +1,6 @@
 package com.znty.rrs.service;
 
+import com.znty.rrs.common.enums.PoolCategory;
 import com.znty.rrs.common.enums.PoolType;
 import com.znty.rrs.common.enums.MarketCode;
 
@@ -193,27 +194,41 @@ public class InvestmentPoolService {
     /**
      * 保存投资池基础配置
      *
+     * 仅顶级节点允许修改投资池大类；修改顶级节点大类时级联更新整棵子树并补写修改审计
+     *
      * 执行顺序：
-     * 1. 校验投资池 ID
-     * 2. 构建投资池修改对象
-     * 3. 解析经办人 ID
+     * 1. 校验投资池 ID 并读取当前池配置
+     * 2. 构建投资池修改对象并落库，记录当前池修改审计
+     * 3. 顶级节点大类发生变更时，收集全部后代节点级联更新大类并批量记录审计
      *
      * @param req 投资池的查询或维护请求
      * @return 投资池信息
      */
     @Transactional(rollbackFor = Exception.class)
     public InvestmentPoolDto editPoolConfig(InvestmentPoolReq req) {
-        // 1. 校验投资池 ID
+        // 1. 校验投资池 ID 并读取当前池配置
         Long poolId = requirePoolId(req);
         InvestmentPoolBo oldPool = investmentPoolMapper.queryPoolById(poolId);
         if (oldPool == null) {
             throw new BizException("投资池不存在");
         }
-        // 2. 构建投资池修改对象
+        // 2. 构建投资池修改对象并落库，记录当前池修改审计
         InvestmentPoolBo pool = buildPoolForEdit(req, oldPool);
+        // 解析经办人 ID
+        String operatorId = getOperatorId(req);
         investmentPoolMapper.editPoolConfig(pool);
-        // 3. 解析经办人 ID
-        investmentPoolMapper.addPoolEvent(poolId, getOperatorId(req), EventType.UPDATE.getCode());
+        investmentPoolMapper.addPoolEvent(poolId, operatorId, EventType.UPDATE.getCode());
+        // 3. 顶级节点大类发生变更时，收集全部后代节点级联更新大类并批量记录审计
+        if (oldPool.getParentId() == null && !Objects.equals(oldPool.getPoolCategory(), pool.getPoolCategory())) {
+            List<Long> descendantIds = new ArrayList<>();
+            // 递归收集当前节点及全部后代节点 ID
+            collectDescendantPoolIds(poolId, descendantIds);
+            descendantIds.remove(poolId);
+            if (!descendantIds.isEmpty()) {
+                investmentPoolMapper.editPoolCategoryByIds(descendantIds, pool.getPoolCategory(), pool.getUpdtTime());
+                investmentPoolMapper.addPoolEventByIds(descendantIds, operatorId, EventType.UPDATE.getCode());
+            }
+        }
         return queryPoolDetail(req);
     }
 
@@ -276,11 +291,12 @@ public class InvestmentPoolService {
      * 添加顶级投资池（parentId 为 null），可选指定模板池以复制其关系/规则/权限配置
      *
      * 执行顺序：
-     * 1. 校验投资池编码（必填且未删除范围内唯一）
-     * 2. 解析经办人 ID
-     * 3. 指定了模板池时，校验模板池是否存在，后续将复制其配置
-     * 4. 构建顶级投资池
-     * 5. 有模板池时，将模板的关系/自动规则/权限配置复制到新顶级池
+     * 1. 校验投资池大类（必填且在允许范围内）
+     * 2. 校验投资池编码（必填且未删除范围内唯一）
+     * 3. 解析经办人 ID
+     * 4. 指定了模板池时，校验模板池是否存在，后续将复制其配置
+     * 5. 构建顶级投资池并落库，写入新增审计
+     * 6. 有模板池时，将模板的关系/自动规则/权限配置复制到新顶级池
      *
      * @param req 投资池的查询或维护请求
      * @return 投资池信息
@@ -293,23 +309,25 @@ public class InvestmentPoolService {
         if (req.getPoolType() == null || req.getPoolType().trim().isEmpty()) {
             throw new BizException("投资池类型不能为空");
         }
-        // 1. 校验投资池编码（必填且未删除范围内唯一）
+        // 1. 校验投资池大类（必填且在允许范围内）
+        resolveAndValidatePoolCategory(req.getPoolCategory());
+        // 2. 校验投资池编码（必填且未删除范围内唯一）
         resolveAndValidatePoolCode(req.getPoolCode(), null);
-        // 2. 解析经办人 ID
+        // 3. 解析经办人 ID
         String operatorId = getOperatorId(req);
         InvestmentPoolBo templatePool = null;
-        // 3. 指定了模板池时，校验模板池是否存在，后续将复制其配置
+        // 4. 指定了模板池时，校验模板池是否存在，后续将复制其配置
         if (req.getTemplatePoolId() != null) {
             templatePool = investmentPoolMapper.queryPoolById(req.getTemplatePoolId());
             if (templatePool == null) {
                 throw new BizException("模板投资池不存在");
             }
         }
-        // 4. 构建顶级投资池
+        // 5. 构建顶级投资池并落库，写入新增审计
         InvestmentPoolBo rootPool = buildRootPool(req, templatePool);
         investmentPoolMapper.addPool(rootPool);
         investmentPoolMapper.addPoolEvent(rootPool.getId(), operatorId, EventType.INSERT.getCode());
-        // 5. 有模板池时，将模板的关系/自动规则/权限配置复制到新顶级池
+        // 6. 有模板池时，将模板的关系/自动规则/权限配置复制到新顶级池
         if (templatePool != null) {
             // 复制父级关系配置
             copyParentRelationConfig(templatePool.getId(), rootPool.getId(), operatorId);
@@ -324,12 +342,12 @@ public class InvestmentPoolService {
     }
 
     /**
-     * 添加子投资池（继承父级 poolType 和层级），可选指定模板池或继承父级配置
+     * 添加子投资池（继承父级 poolType、poolCategory 和层级），可选指定模板池或继承父级配置
      *
      * 执行顺序：
-     * 1. 校验投资池编码（必填且未删除范围内唯一）
+     * 1. 校验投资池编码（必填且未删除范围内唯一），并核对父级投资池存在且大类合法
      * 2. 解析经办人 ID
-     * 3. 构建子投资池
+     * 3. 构建子投资池并落库，写入新增审计
      * 4. 有模板池时，将模板的关系/自动规则/权限配置复制到新子池
      *
      * @param req 投资池的查询或维护请求
@@ -343,11 +361,14 @@ public class InvestmentPoolService {
         if (req.getPoolName() == null || req.getPoolName().trim().isEmpty()) {
             throw new BizException("投资池名称不能为空");
         }
-        // 1. 校验投资池编码（必填且未删除范围内唯一）
+        // 1. 校验投资池编码（必填且未删除范围内唯一），并核对父级投资池存在且大类合法
         resolveAndValidatePoolCode(req.getPoolCode(), null);
         InvestmentPoolBo parentPool = investmentPoolMapper.queryPoolById(req.getParentId());
         if (parentPool == null) {
             throw new BizException("父级投资池不存在");
+        }
+        if (!PoolCategory.isValid(parentPool.getPoolCategory())) {
+            throw new BizException("父级投资池未配置合法的投资池大类，请先完善父级配置");
         }
         // 2. 解析经办人 ID
         String operatorId = getOperatorId(req);
@@ -650,6 +671,7 @@ public class InvestmentPoolService {
         pool.setPoolCode(poolCode);
         pool.setPoolName(poolName);
         pool.setPoolType(poolType);
+        pool.setPoolCategory(PoolCategory.BOND.getCode());
         pool.setPoolLevel(poolLevel);
         pool.setMarketCodes("[]");
         pool.setVarietyCodes("[\"bond\"]");
@@ -694,24 +716,67 @@ public class InvestmentPoolService {
     }
 
     /**
+     * 解析并校验投资池大类：必填且须为 bond、stock 或 fund
+     *
+     * 执行顺序：
+     * 1. 检查投资池大类已填写
+     * 2. 去掉首尾空白后校验大类编码是否合法
+     *
+     * @param poolCategory 请求中的投资池大类编码
+     * @return 规范化后的投资池大类编码
+     */
+    private String resolveAndValidatePoolCategory(String poolCategory) {
+        if (poolCategory == null || poolCategory.trim().isEmpty()) {
+            throw new BizException("投资池大类不能为空");
+        }
+        String category = poolCategory.trim();
+        if (!PoolCategory.isValid(category)) {
+            throw new BizException("投资池大类不合法：" + category);
+        }
+        return category;
+    }
+
+    /**
+     * 按投资池大类生成默认投资品种 JSON
+     *
+     * 执行顺序：
+     * 1. 股票大类默认股票品种，基金大类默认基金品种，其余默认债券品种
+     *
+     * @param poolCategory 投资池大类编码
+     * @return 默认投资品种 JSON 数组字符串
+     */
+    private String defaultVarietyCodesJson(String poolCategory) {
+        if (PoolCategory.STOCK.getCode().equals(poolCategory)) {
+            return "[\"stock\"]";
+        }
+        if (PoolCategory.FUND.getCode().equals(poolCategory)) {
+            return "[\"fund\"]";
+        }
+        return "[\"bond\"]";
+    }
+
+    /**
      * 构建顶级投资池
      *
      * 执行顺序：
-     * 1. 按请求填写顶级池的编码、名称、类型及排序号，排序号缺省时从当前最大值递增
-     * 2. 有模板池时复制模板基础配置，否则设置默认市场和投资品种等配置
+     * 1. 按请求填写顶级池的编码、名称、类型、大类及排序号，排序号缺省时从当前最大值递增
+     * 2. 有模板池时复制模板基础配置，否则按大类设置默认市场和投资品种等配置
      *
      * @param req 投资池的查询或维护请求
      * @param templatePool 模板投资池
      * @return 待处理的投资池记录
      */
     private InvestmentPoolBo buildRootPool(InvestmentPoolReq req, InvestmentPoolBo templatePool) {
-        // 1. 按请求填写顶级池的编码、名称、类型及排序号，排序号缺省时从当前最大值递增
+        // 1. 按请求填写顶级池的编码、名称、类型、大类及排序号，排序号缺省时从当前最大值递增
         InvestmentPoolBo rootPool = new InvestmentPoolBo();
         rootPool.setParentId(null);
         // 使用前端传入的 poolCode（已在入口完成唯一性校验）
         rootPool.setPoolCode(req.getPoolCode().trim());
         rootPool.setPoolName(req.getPoolName().trim());
         rootPool.setPoolType(req.getPoolType().trim());
+        // 校验并规范化投资池大类
+        String poolCategory = resolveAndValidatePoolCategory(req.getPoolCategory());
+        rootPool.setPoolCategory(poolCategory);
         rootPool.setPoolLevel(1);
         Integer outerSort = req.getOuterSort();
         if (outerSort == null) {
@@ -720,13 +785,14 @@ public class InvestmentPoolService {
         }
         rootPool.setOuterSort(outerSort);
         rootPool.setInnerSort(1);
-        // 2. 有模板池时复制模板基础配置，否则设置默认市场和投资品种等配置
+        // 2. 有模板池时复制模板基础配置，否则按大类设置默认市场和投资品种等配置
         if (templatePool != null) {
             // 复制父级基础配置
             copyBaseConfig(templatePool, rootPool);
         } else {
             rootPool.setMarketCodes("[]");
-            rootPool.setVarietyCodes("[\"bond\"]");
+            // 按投资池大类设置默认投资品种
+            rootPool.setVarietyCodes(defaultVarietyCodesJson(poolCategory));
         }
         rootPool.setLockFlag(rootPool.getLockFlag() == null ? 0 : rootPool.getLockFlag());
         rootPool.setStatus(PoolStatus.ENABLED.getCode());
@@ -741,8 +807,8 @@ public class InvestmentPoolService {
      * 构建子投资池
      *
      * 执行顺序：
-     * 1. 设置父池、节点编码和名称，沿用父池的类型和外排序号，内排序号缺省时按同级最大值递增
-     * 2. 有模板池时复制模板基础配置，否则设置默认市场和投资品种等配置
+     * 1. 设置父池、节点编码和名称，沿用父池的类型、大类和外排序号，内排序号缺省时按同级最大值递增
+     * 2. 有模板池时复制模板基础配置，否则按父池大类设置默认市场和投资品种等配置
      *
      * @param req 投资池的查询或维护请求
      * @param parentPool 待处理的投资池记录
@@ -750,13 +816,14 @@ public class InvestmentPoolService {
      * @return 待处理的投资池记录
      */
     private InvestmentPoolBo buildChildPool(InvestmentPoolReq req, InvestmentPoolBo parentPool, InvestmentPoolBo templatePool) {
-        // 1. 设置父池、节点编码和名称，沿用父池的类型和外排序号，内排序号缺省时按同级最大值递增
+        // 1. 设置父池、节点编码和名称，沿用父池的类型、大类和外排序号，内排序号缺省时按同级最大值递增
         InvestmentPoolBo childPool = new InvestmentPoolBo();
         childPool.setParentId(parentPool.getId());
         // 使用前端传入的 poolCode（已在入口完成唯一性校验）
         childPool.setPoolCode(req.getPoolCode().trim());
         childPool.setPoolName(req.getPoolName().trim());
         childPool.setPoolType(parentPool.getPoolType());
+        childPool.setPoolCategory(parentPool.getPoolCategory());
         childPool.setPoolLevel(parentPool.getPoolLevel() == null ? 1 : parentPool.getPoolLevel() + 1);
         childPool.setOuterSort(parentPool.getOuterSort());
         Integer innerSort = req.getInnerSort();
@@ -765,13 +832,14 @@ public class InvestmentPoolService {
             innerSort = maxInnerSort == null ? 1 : maxInnerSort + 1;
         }
         childPool.setInnerSort(innerSort);
-        // 2. 有模板池时复制模板基础配置，否则设置默认市场和投资品种等配置
+        // 2. 有模板池时复制模板基础配置，否则按父池大类设置默认市场和投资品种等配置
         if (templatePool != null) {
             // 复制父级基础配置
             copyBaseConfig(templatePool, childPool);
         } else {
             childPool.setMarketCodes("[]");
-            childPool.setVarietyCodes("[\"bond\"]");
+            // 按继承的投资池大类设置默认投资品种
+            childPool.setVarietyCodes(defaultVarietyCodesJson(parentPool.getPoolCategory()));
         }
         childPool.setLockFlag(childPool.getLockFlag() == null ? 0 : childPool.getLockFlag());
         childPool.setStatus(PoolStatus.ENABLED.getCode());
@@ -895,11 +963,10 @@ public class InvestmentPoolService {
      * 构建投资池修改对象
      *
      * 执行顺序：
-     * 1. 校验并写入投资池编码（编辑时排除自身）
-     * 2. 投资池类型可编辑（非空；仅更新当前节点，不级联子树）
-     * 3. 校验投资市场编码，阻止非法配置写入
-     * 4. 序列化业务数据为 JSON
-     * 5. 填充流程快照字段
+     * 1. 校验锁池标志和调入冻结期
+     * 2. 保留原池 ID，设置池名称并校验编码、类型和大类（仅顶级池可修改大类，子池沿用原大类并阻断修改）
+     * 3. 校验投资市场并将市场和品种编码转成 JSON
+     * 4. 回填流程快照和其他可编辑配置
      *
      * @param req 投资池的查询或维护请求
      * @param oldPool 旧投资池
@@ -913,7 +980,7 @@ public class InvestmentPoolService {
         if (req.getFrozenPeriodIn() != null && req.getFrozenPeriodIn() < 0) {
             throw new BizException("调入冻结期不能小于 0 天");
         }
-        // 2. 保留原池 ID，设置池名称并校验编码和类型
+        // 2. 保留原池 ID，设置池名称并校验编码、类型和大类
         InvestmentPoolBo pool = new InvestmentPoolBo();
         pool.setId(oldPool.getId());
         pool.setPoolName(req.getPoolName());
@@ -924,6 +991,18 @@ public class InvestmentPoolService {
             throw new BizException("投资池类型不能为空");
         }
         pool.setPoolType(req.getPoolType().trim());
+        // 仅顶级节点允许修改投资池大类，子级节点固定沿用原大类并阻断篡改
+        if (oldPool.getParentId() != null) {
+            String requestedCategory = req.getPoolCategory() == null ? "" : req.getPoolCategory().trim();
+            if (!requestedCategory.isEmpty() && !requestedCategory.equals(oldPool.getPoolCategory())) {
+                throw new BizException("仅顶级投资池可修改投资池大类，子级池自动继承父级大类");
+            }
+            // 沿用并校验原投资池大类
+            pool.setPoolCategory(resolveAndValidatePoolCategory(oldPool.getPoolCategory()));
+        } else {
+            // 校验并写入顶级节点投资池大类（变更后在外部级联子树）
+            pool.setPoolCategory(resolveAndValidatePoolCategory(req.getPoolCategory()));
+        }
         // 3. 校验投资市场并将市场和品种编码转成 JSON
         validateMarketCodes(req.getMarketCodes());
         // 序列化业务数据为 JSON
@@ -1254,6 +1333,7 @@ public class InvestmentPoolService {
         dto.setPoolCode(pool.getPoolCode());
         dto.setPoolName(pool.getPoolName());
         dto.setPoolType(pool.getPoolType());
+        dto.setPoolCategory(pool.getPoolCategory());
         dto.setPoolLevel(pool.getPoolLevel());
         // 2. 读取市场和品种编码列表
         dto.setMarketCodes(fromJson(pool.getMarketCodes()));

@@ -56,7 +56,7 @@ public class CommonService {
      *
      * 执行顺序：
      * 1. 查询当前用户拥有的指定类型投资池权限
-     * 2. 权限裁剪后再按品种或池编码收窄，祖先只从仍可见的节点里补
+     * 2. 权限裁剪后再按投资池大类、品种或池编码收窄，祖先只从仍可见的节点里补
      *
      * @param req 公共查询请求
      * @return 投资池树节点列表，poolName 为节点名称，poolFullName 为全路径名称
@@ -67,14 +67,14 @@ public class CommonService {
         }
         List<PoolTreeDto> nodes = commonMapper.queryPoolTreeList(req);
         if (req.getPermissionType() == null || req.getPermissionType().trim().isEmpty()) {
-            // 按投资品种或投资池编码收窄可选树，并保留命中节点的祖先
+            // 按投资池大类、投资品种或投资池编码收窄可选树，并保留命中节点的祖先
             return retainRequestedPools(nodes, req);
         }
         // 1. 查询当前用户拥有的指定类型投资池权限
         Set<Long> permittedIds = investmentPoolService.queryPermittedPoolIdsByUser(
                 req.getCurrentUserId(), req.getPermissionType());
         if (permittedIds == null) {
-            // 管理员不做权限裁剪，仍按品种或池编码收窄
+            // 管理员不做权限裁剪，仍按投资池大类、品种或池编码收窄
             return retainRequestedPools(nodes, req);
         }
         Map<Long, PoolTreeDto> nodeMap = new HashMap<>();
@@ -94,35 +94,37 @@ public class CommonService {
                 filtered.add(node);
             }
         }
-        // 2. 权限裁剪后再按品种或池编码收窄，祖先只从仍可见的节点里补
+        // 2. 权限裁剪后再按投资池大类、品种或池编码收窄，祖先只从仍可见的节点里补
         return retainRequestedPools(filtered, req);
     }
 
     /**
-     * 按投资品种或投资池编码保留节点，并补齐命中节点的祖先
+     * 按投资池大类、投资品种或投资池编码保留节点，并补齐命中节点的祖先
      *
      * 执行顺序：
-     * 1. 去掉空白编码；空集合表示这个维度不参与过滤
-     * 2. 两个条件都没传时保持原树，开放日等未收窄的页面不受影响
+     * 1. 去掉空白编码；空集合表示对应维度不参与过滤
+     * 2. 三个条件都没传时保持原树，开放日等未收窄的页面不受影响
      * 3. 按 id 建索引，后面才能沿 parentId 补祖先
-     * 4. 同时传入时取交集；只传其中一个时，另一项视为不限制
-     * 5. 父级自己可以不含目标品种，只要下级命中就留下，树才还能展开
+     * 4. 同时传入多个维度时取交集；未传的维度视为不限制
+     * 5. 父级自己可以不直接命中，只要下级命中就留下，树才还能展开
      * 6. 按原查询顺序输出，不打乱 outer_sort / inner_sort
      *
      * @param nodes 当前可见的投资池树节点
      * @param req 公共查询请求
-     * @return 收窄后的节点列表；未传品种和池编码时原样返回
+     * @return 收窄后的节点列表；未传大类、品种和池编码时原样返回
      */
     private List<PoolTreeDto> retainRequestedPools(List<PoolTreeDto> nodes, CommonReq req) {
         if (nodes == null || nodes.isEmpty()) {
             return nodes == null ? new ArrayList<PoolTreeDto>() : nodes;
         }
-        // 1. 去掉空白编码；空集合表示这个维度不参与过滤
+        // 1. 去掉空白编码；空集合表示对应维度不参与过滤
+        Set<String> poolCategories = normalizeCodes(req.getIncludePoolCategories());
+        // 去掉空白编码，得到投资品种匹配集合
         Set<String> varietyCodes = normalizeCodes(req.getIncludeVarietyCodes());
         // 去掉空白编码，得到精确匹配用的编码集合
         Set<String> poolCodes = normalizeCodes(req.getIncludePoolCodes());
-        // 2. 两个条件都没传时保持原树，开放日等未收窄的页面不受影响
-        if (varietyCodes.isEmpty() && poolCodes.isEmpty()) {
+        // 2. 三个条件都没传时保持原树，开放日等未收窄的页面不受影响
+        if (poolCategories.isEmpty() && varietyCodes.isEmpty() && poolCodes.isEmpty()) {
             return nodes;
         }
         // 3. 按 id 建索引，后面才能沿 parentId 补祖先
@@ -130,17 +132,18 @@ public class CommonService {
         for (PoolTreeDto node : nodes) {
             nodeMap.put(node.getId(), node);
         }
-        // 4. 同时传入时取交集；只传其中一个时，另一项视为不限制
+        // 4. 同时传入多个维度时取交集；未传的维度视为不限制
         Set<Long> matchedIds = new HashSet<>();
         for (PoolTreeDto node : nodes) {
+            boolean categoryMatched = poolCategories.isEmpty() || poolCategories.contains(node.getPoolCategory());
             // 判断该节点的投资品种是否命中请求
             boolean varietyMatched = varietyCodes.isEmpty() || containsAnyVariety(node.getVarietyCodes(), varietyCodes);
             boolean poolCodeMatched = poolCodes.isEmpty() || poolCodes.contains(node.getPoolCode());
-            if (varietyMatched && poolCodeMatched) {
+            if (categoryMatched && varietyMatched && poolCodeMatched) {
                 matchedIds.add(node.getId());
             }
         }
-        // 5. 父级自己可以不含目标品种，只要下级命中就留下，树才还能展开
+        // 5. 父级自己可以不直接命中，只要下级命中就留下，树才还能展开
         Set<Long> retainedIds = new HashSet<>();
         for (Long poolId : matchedIds) {
             PoolTreeDto current = nodeMap.get(poolId);

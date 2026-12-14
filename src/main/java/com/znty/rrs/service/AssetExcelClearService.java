@@ -240,23 +240,22 @@ public class AssetExcelClearService {
     }
 
     /**
-     * 选出支持指定品种且没有启用子池的可操作池
+     * 选出归属指定投资池大类且没有启用子池的可操作池
      *
      * 执行顺序：
      * 1. 统计所有启用池的父池集合以排除非末级池
-     * 2. 按启用状态、导入权限、末级池及品种包含条件筛选出目标池 ID
+     * 2. 按启用状态、导入权限、末级池及投资池大类精确匹配筛选出目标池 ID
      *
      * @param pools 当前有效的池配置
      * @param allowed 具备 Excel 导入权限的池
-     * @param variety 基金或股票的品种编码
+     * @param poolCategory 基金或股票的投资池大类编码
      * @return 按原顺序排列的池 ID
      */
-    private Set<Long> clearablePoolIds(List<InvestmentPoolBo> pools, Set<Long> allowed, String variety) {
+    private Set<Long> clearablePoolIds(List<InvestmentPoolBo> pools, Set<Long> allowed, String poolCategory) {
         Set<Long> parents = pools.stream().filter(pool -> "enabled".equals(pool.getStatus()))
                 .map(InvestmentPoolBo::getParentId).collect(Collectors.toSet());
-        String token = "\"" + variety + "\"";
         return pools.stream().filter(pool -> "enabled".equals(pool.getStatus()) && allowed.contains(pool.getId())
-                && !parents.contains(pool.getId()) && pool.getVarietyCodes() != null && pool.getVarietyCodes().contains(token))
+                && !parents.contains(pool.getId()) && poolCategory != null && poolCategory.equals(pool.getPoolCategory()))
                 .map(InvestmentPoolBo::getId).collect(Collectors.toCollection(LinkedHashSet::new));
     }
 

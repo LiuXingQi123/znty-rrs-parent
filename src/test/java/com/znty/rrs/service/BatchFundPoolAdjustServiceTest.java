@@ -535,6 +535,7 @@ public class BatchFundPoolAdjustServiceTest {
         pool.setId(id);
         pool.setPoolName("基金池" + id);
         pool.setPoolType("fund");
+        pool.setPoolCategory("fund");
         pool.setStatus("enabled");
         pool.setVarietyCodes("[\"fund\"]");
         pool.setMarketCodes("[\"SH\"]");

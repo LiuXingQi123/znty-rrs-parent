@@ -16,6 +16,9 @@ public class CommonReq {
     /** 排除的投资池类型列表 */
     private List<String> excludePoolTypes;
 
+    /** 投资池大类编码，节点 pool_category 命中其中任一项即保留，并带上祖先节点 */
+    private List<String> includePoolCategories;
+
     /** 投资品种编码，节点 variety_codes 包含其中任一项即保留，并带上祖先节点 */
     private List<String> includeVarietyCodes;
 

@@ -23,6 +23,7 @@
                , pool_code
                , pool_name
                , pool_type
+               , pool_category
                , pool_level
                , market_codes
                , variety_codes
@@ -108,6 +109,7 @@
                , pool_code
                , pool_name
                , pool_type
+               , pool_category
                , pool_level
                , market_codes
                , variety_codes
@@ -161,6 +163,7 @@
                , pool_code
                , pool_name
                , pool_type
+               , pool_category
                , pool_level
                , market_codes
                , variety_codes
@@ -182,6 +185,7 @@
                , pool_code
                , pool_name
                , pool_type
+               , pool_category
                , pool_level
                , market_codes
                , variety_codes
@@ -245,21 +249,21 @@
     <!-- 新增投资池 -->
     <insert id="addPool" parameterType="com.znty.rrs.entity.bo.InvestmentPoolBo" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO ip_investment_pool (
-            parent_id, pool_code, pool_name, pool_type, pool_level, market_codes
-            , variety_codes, hs_pool_name, in_flow_id, in_flow_key, in_flow_name, out_flow_id
-            , out_flow_key, out_flow_name, simple_in_flow_id, simple_in_flow_key, simple_in_flow_name, simple_out_flow_id
-            , simple_out_flow_key, simple_out_flow_name, batch_in_flow_id, batch_in_flow_key, batch_in_flow_name, batch_out_flow_id
-            , batch_out_flow_key, batch_out_flow_name, in_report_restriction, out_report_restriction, in_material_restriction, out_material_restriction
-            , max_capacity, lock_flag, frozen_period_in, outer_sort, inner_sort, description
-            , status, is_deleted, crte_time, updt_time
+            parent_id, pool_code, pool_name, pool_type, pool_category, pool_level
+            , market_codes, variety_codes, hs_pool_name, in_flow_id, in_flow_key, in_flow_name
+            , out_flow_id, out_flow_key, out_flow_name, simple_in_flow_id, simple_in_flow_key, simple_in_flow_name
+            , simple_out_flow_id, simple_out_flow_key, simple_out_flow_name, batch_in_flow_id, batch_in_flow_key, batch_in_flow_name
+            , batch_out_flow_id, batch_out_flow_key, batch_out_flow_name, in_report_restriction, out_report_restriction, in_material_restriction
+            , out_material_restriction, max_capacity, lock_flag, frozen_period_in, outer_sort, inner_sort
+            , description, status, is_deleted, crte_time, updt_time
         ) VALUES (
-            #{parentId}, #{poolCode}, #{poolName}, #{poolType}, #{poolLevel}, #{marketCodes}
-            , #{varietyCodes}, #{hsPoolName}, #{inFlowId}, #{inFlowKey}, #{inFlowName}, #{outFlowId}
-            , #{outFlowKey}, #{outFlowName}, #{simpleInFlowId}, #{simpleInFlowKey}, #{simpleInFlowName}, #{simpleOutFlowId}
-            , #{simpleOutFlowKey}, #{simpleOutFlowName}, #{batchInFlowId}, #{batchInFlowKey}, #{batchInFlowName}, #{batchOutFlowId}
-            , #{batchOutFlowKey}, #{batchOutFlowName}, #{inReportRestriction}, #{outReportRestriction}, #{inMaterialRestriction}, #{outMaterialRestriction}
-            , #{maxCapacity}, #{lockFlag}, #{frozenPeriodIn}, #{outerSort}, #{innerSort}, #{description}
-            , #{status}, #{isDeleted}, #{crteTime}, #{updtTime}
+            #{parentId}, #{poolCode}, #{poolName}, #{poolType}, #{poolCategory}, #{poolLevel}
+            , #{marketCodes}, #{varietyCodes}, #{hsPoolName}, #{inFlowId}, #{inFlowKey}, #{inFlowName}
+            , #{outFlowId}, #{outFlowKey}, #{outFlowName}, #{simpleInFlowId}, #{simpleInFlowKey}, #{simpleInFlowName}
+            , #{simpleOutFlowId}, #{simpleOutFlowKey}, #{simpleOutFlowName}, #{batchInFlowId}, #{batchInFlowKey}, #{batchInFlowName}
+            , #{batchOutFlowId}, #{batchOutFlowKey}, #{batchOutFlowName}, #{inReportRestriction}, #{outReportRestriction}, #{inMaterialRestriction}
+            , #{outMaterialRestriction}, #{maxCapacity}, #{lockFlag}, #{frozenPeriodIn}, #{outerSort}, #{innerSort}
+            , #{description}, #{status}, #{isDeleted}, #{crteTime}, #{updtTime}
         )
     </insert>
 
@@ -286,6 +290,7 @@
                , pool_code
                , pool_name
                , pool_type
+               , pool_category
                , pool_level
                , outer_sort
                , inner_sort
@@ -303,6 +308,7 @@
         SET pool_name = #{poolName}
             , pool_code = #{poolCode}
             , pool_type = #{poolType}
+            , pool_category = #{poolCategory}
             , market_codes = #{marketCodes}
             , variety_codes = #{varietyCodes}
             , hs_pool_name = #{hsPoolName}
@@ -342,21 +348,22 @@
     <!-- 写入投资池事件 -->
     <insert id="addPoolEvent">
         INSERT INTO ip_investment_pool_evt (
-            id, parent_id, pool_code, pool_name, pool_type, pool_level
-            , market_codes, variety_codes, hs_pool_name, in_flow_id, in_flow_key, in_flow_name
-            , out_flow_id, out_flow_key, out_flow_name, simple_in_flow_id, simple_in_flow_key, simple_in_flow_name
-            , simple_out_flow_id, simple_out_flow_key, simple_out_flow_name, batch_in_flow_id, batch_in_flow_key, batch_in_flow_name
-            , batch_out_flow_id, batch_out_flow_key, batch_out_flow_name, in_report_restriction, out_report_restriction, in_material_restriction
-            , out_material_restriction, max_capacity, lock_flag, frozen_period_in, grade_astrict, industry_code
-            , industry_exponent, fund_rate_limit, open_day_adjust, outer_sort, inner_sort, description
-            , status, is_deleted, crte_time, updt_time, opter_id, opt_time
-            , oprt_type
+            id, parent_id, pool_code, pool_name, pool_type, pool_category
+            , pool_level, market_codes, variety_codes, hs_pool_name, in_flow_id, in_flow_key
+            , in_flow_name, out_flow_id, out_flow_key, out_flow_name, simple_in_flow_id, simple_in_flow_key
+            , simple_in_flow_name, simple_out_flow_id, simple_out_flow_key, simple_out_flow_name, batch_in_flow_id, batch_in_flow_key
+            , batch_in_flow_name, batch_out_flow_id, batch_out_flow_key, batch_out_flow_name, in_report_restriction, out_report_restriction
+            , in_material_restriction, out_material_restriction, max_capacity, lock_flag, frozen_period_in, grade_astrict
+            , industry_code, industry_exponent, fund_rate_limit, open_day_adjust, outer_sort, inner_sort
+            , description, status, is_deleted, crte_time, updt_time, opter_id
+            , opt_time, oprt_type
         )
         SELECT id
                , parent_id
                , pool_code
                , pool_name
                , pool_type
+               , pool_category
                , pool_level
                , market_codes
                , variety_codes
@@ -408,21 +415,22 @@
     <!-- 批量写入投资池事件 -->
     <insert id="addPoolEventByIds">
         INSERT INTO ip_investment_pool_evt (
-            id, parent_id, pool_code, pool_name, pool_type, pool_level
-            , market_codes, variety_codes, hs_pool_name, in_flow_id, in_flow_key, in_flow_name
-            , out_flow_id, out_flow_key, out_flow_name, simple_in_flow_id, simple_in_flow_key, simple_in_flow_name
-            , simple_out_flow_id, simple_out_flow_key, simple_out_flow_name, batch_in_flow_id, batch_in_flow_key, batch_in_flow_name
-            , batch_out_flow_id, batch_out_flow_key, batch_out_flow_name, in_report_restriction, out_report_restriction, in_material_restriction
-            , out_material_restriction, max_capacity, lock_flag, frozen_period_in, grade_astrict, industry_code
-            , industry_exponent, fund_rate_limit, open_day_adjust, outer_sort, inner_sort, description
-            , status, is_deleted, crte_time, updt_time, opter_id, opt_time
-            , oprt_type
+            id, parent_id, pool_code, pool_name, pool_type, pool_category
+            , pool_level, market_codes, variety_codes, hs_pool_name, in_flow_id, in_flow_key
+            , in_flow_name, out_flow_id, out_flow_key, out_flow_name, simple_in_flow_id, simple_in_flow_key
+            , simple_in_flow_name, simple_out_flow_id, simple_out_flow_key, simple_out_flow_name, batch_in_flow_id, batch_in_flow_key
+            , batch_in_flow_name, batch_out_flow_id, batch_out_flow_key, batch_out_flow_name, in_report_restriction, out_report_restriction
+            , in_material_restriction, out_material_restriction, max_capacity, lock_flag, frozen_period_in, grade_astrict
+            , industry_code, industry_exponent, fund_rate_limit, open_day_adjust, outer_sort, inner_sort
+            , description, status, is_deleted, crte_time, updt_time, opter_id
+            , opt_time, oprt_type
         )
         SELECT id
                , parent_id
                , pool_code
                , pool_name
                , pool_type
+               , pool_category
                , pool_level
                , market_codes
                , variety_codes
@@ -473,6 +481,18 @@
             #{id}
         </foreach>
     </insert>
+
+    <!-- 批量修改后代投资池的投资池大类 -->
+    <update id="editPoolCategoryByIds">
+        UPDATE ip_investment_pool
+        SET pool_category = #{poolCategory}
+            , updt_time = #{updtTime}
+        WHERE is_deleted = 0
+          AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
 
     <!-- 批量逻辑删除投资池 -->
     <update id="deletePoolByIds">

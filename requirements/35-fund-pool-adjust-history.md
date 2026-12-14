@@ -32,7 +32,7 @@ Excel 基于 `src/main/resources/xlsx/fund_pool_adjust_history_export_template.x
 
 | 路径 | 用途 |
 |---|---|
-| `POST /api/v1/common/queryPoolTreeList` | 加载基金品种投资池树，前端传 `includeVarietyCodes: ['fund']` |
+| `POST /api/v1/common/queryPoolTreeList` | 加载基金大类投资池树，前端传 `includePoolCategories: ['fund']` |
 | `POST /api/v1/fundPoolAdjustHistory/queryFundPoolAdjustHistoryPage` | 分页查询基金池调整历史 |
 | `POST /api/v1/fundPoolAdjustHistory/queryFundTypeList` | 加载调整历史中出现的基金类型 |
 | `POST /api/v1/fundPoolAdjustHistory/exportFundPoolAdjustHistoryExcel` | 导出当前筛选条件命中的全部记录 |

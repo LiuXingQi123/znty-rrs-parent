@@ -123,8 +123,8 @@ public class StockPoolAdjustExcelSubmitServiceTest {
                 "INSERT INTO wf_flow_node VALUES(101,10),(102,10),(103,10),(104,10),(105,10),(201,20),(202,20),(205,20)");
         stock("600001.SH"); stock("600002.SH"); stock("600003.SH");
         for (int id=1; id<=3; id++) {
-            jdbc.update("INSERT INTO ip_investment_pool(id,pool_name,pool_code,pool_type,market_codes,variety_codes,status,is_deleted,in_flow_id,in_flow_key,out_flow_id,out_flow_key,simple_in_flow_id,simple_in_flow_key,simple_out_flow_id,simple_out_flow_key,in_report_restriction,out_report_restriction) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    id,"股票池"+id,"stock_"+id,"stock","[\"SSE\"]","[\"stock\"]","enabled",0,10,"stock_normal",10,"stock_normal",20,"stock_fast",20,"stock_fast","none","none");
+            jdbc.update("INSERT INTO ip_investment_pool(id,pool_name,pool_code,pool_type,pool_category,market_codes,variety_codes,status,is_deleted,in_flow_id,in_flow_key,out_flow_id,out_flow_key,simple_in_flow_id,simple_in_flow_key,simple_out_flow_id,simple_out_flow_key,in_report_restriction,out_report_restriction) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    id,"股票池"+id,"stock_"+id,"stock","stock","[\"SSE\"]","[\"stock\"]","enabled",0,10,"stock_normal",10,"stock_normal",20,"stock_fast",20,"stock_fast","none","none");
         }
         adjustments = session.getMapper(StockPoolAdjustMapper.class);
         pools = mock(InvestmentPoolMapper.class, AdditionalAnswers.delegatesTo(session.getMapper(InvestmentPoolMapper.class)));
@@ -312,7 +312,7 @@ public class StockPoolAdjustExcelSubmitServiceTest {
     /** 同股票不同顶级池组的目标池在写入前全部复核，来源行独立审批且提交不落池 */
     @Test public void importShouldPrepareAllSourcesBeforeWritingAndApplyOnlyAtApproval() throws Exception {
         StockPoolExcelImportService imports = importService();
-        sql("INSERT INTO ip_investment_pool(id,pool_name,status,is_deleted) VALUES(11,'股票库二','enabled',0)",
+        sql("INSERT INTO ip_investment_pool(id,pool_name,pool_category,status,is_deleted) VALUES(11,'股票库二','stock','enabled',0)",
                 "UPDATE ip_investment_pool SET parent_id=11 WHERE id=2");
         StockPoolExcelImportReq req = upload(imports, false, false, "in", "600001.SH", "600001.SH");
         jdbc.update("UPDATE sys_imp_tmp_detl SET fld003='股票库二' WHERE imp_id=? AND fld004='股票池2'", req.getImpId());
@@ -1174,7 +1174,7 @@ public class StockPoolAdjustExcelSubmitServiceTest {
 
     /** 构造绑定真实通用临时表、股票服务及事务的导入编排。 */
     private StockPoolExcelImportService importService() {
-        sql("INSERT INTO ip_investment_pool(id,pool_name,status,is_deleted) VALUES(10,'股票库','enabled',0)",
+        sql("INSERT INTO ip_investment_pool(id,pool_name,pool_category,status,is_deleted) VALUES(10,'股票库','stock','enabled',0)",
                 "UPDATE ip_investment_pool SET parent_id=10 WHERE id IN (1,2,3)");
         StockPoolExcelImportService target = new StockPoolExcelImportService();
         ReflectionTestUtils.setField(target, "stockPoolExcelImportMapper", session.getMapper(StockPoolExcelImportMapper.class));

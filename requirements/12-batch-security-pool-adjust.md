@@ -59,7 +59,7 @@
 
 **初始化**（`mounted → initPage`）：
 1. `axios.defaults.baseURL = 'http://localhost:18090'`
-2. `apiPost('/api/v1/common/queryPoolTreeList', { includePoolTypes: ['credit_bond'], includeVarietyCodes: ['bond'] })` → 构建投资池筛选树（保留信用债类型下投资品种包含债券的池及其上级；树默认收起）。
+2. `apiPost('/api/v1/common/queryPoolTreeList', { includePoolTypes: ['credit_bond'], includePoolCategories: ['bond'] })` → 构建投资池筛选树（保留信用债类型且归属债券大类的池及其上级；树默认收起）。
 3. `loadPoolPage()` → `apiPost('/api/v1/batchSecurityPoolAdjust/queryPoolPage', {...})`（当前用户可调整的启用叶子池，`pool_type` 为 `credit_bond`，`variety_codes` 包含 `bond`）。
 
 ---
@@ -250,7 +250,7 @@ POST /api/v1/batchSecurityPoolAdjust/checkAdjust
 
 | 路径 | 请求体字段 | 返回结构 | 用途 |
 |---|---|---|---|
-| `common/queryPoolTreeList` | `{ includePoolTypes: ['credit_bond'], includeVarietyCodes: ['bond'] }` | `List<PoolTreeDto>` | 主页面投资池筛选树，默认收起，保留信用债类型下投资品种包含债券的池及其上级 |
+| `common/queryPoolTreeList` | `{ includePoolTypes: ['credit_bond'], includePoolCategories: ['bond'] }` | `List<PoolTreeDto>` | 主页面投资池筛选树，默认收起，保留信用债类型且归属债券大类的池及其上级 |
 | `batchSecurityPoolAdjust/queryPoolPage` | currentUserId, poolIds, pageIndex, pageSize | `PageResult<BatchSecurityPoolDto>`（records:[id/poolName/poolFullName/poolType/marketCodes/varietyCodes/description/maxCapacity/currentCount], total） | 分页查询当前用户可调整的启用叶子投资池；`pool_type` 为 `credit_bond`，`variety_codes` 包含 `bond` |
 | `batchSecurityPoolAdjust/querySecurityPage` | currentUserId, poolId, direction(in/out), securityCode, securityShortName, securityFullName, issuerCode, marketCodes, bondYesFlags, pageIndex, pageSize | `PageResult<BatchSecurityCandidateDto>` | 分页查询目标池候选证券；特征多选按 AND |
 | `batchSecurityPoolAdjust/querySelfSelectedRightsHolderPage` | companyCode, companyName, pageIndex, pageSize | `PageResult<SelfSelectedRightsHolderDto>` | 分页筛选 ABS 自选权益人 |

@@ -300,13 +300,14 @@
 
     <!-- ═══════════ 目标池解析 ═══════════ -->
 
-    <!-- 按父池名称 + 子池名称解析启用叶子投资池；证券导入根叶子池时两列均填池名 -->
+    <!-- 按父池名称 + 子池名称解析归属债券大类的启用叶子投资池；证券导入根叶子池时两列均填池名 -->
     <select id="queryEnabledLeafPoolByParentAndChildName" resultType="com.znty.rrs.entity.bo.InvestmentPoolBo">
         SELECT c.id
                , c.parent_id
                , c.pool_code
                , c.pool_name
                , c.pool_type
+               , c.pool_category
                , c.pool_level
                , c.market_codes
                , c.variety_codes
@@ -340,6 +341,7 @@
               AND p.is_deleted = 0
         WHERE c.is_deleted = 0
           AND c.status = 'enabled'
+          AND c.pool_category = 'bond'
           AND c.pool_name = #{childPoolName}
           <if test="!securityImport">
               AND c.pool_type != 'crmw'

@@ -23,6 +23,7 @@ import com.znty.rrs.common.enums.AttachmentCategory;
 
 import com.znty.rrs.common.enums.RelationType;
 import com.znty.rrs.common.enums.MaterialExemptionType;
+import com.znty.rrs.common.enums.PoolCategory;
 import com.znty.rrs.common.enums.PoolType;
 import com.znty.rrs.common.enums.PermissionType;
 import com.znty.rrs.common.enums.HandlerType;
@@ -691,7 +692,7 @@ public class SecurityPoolAdjustService {
      * 执行顺序：
      * 1. 解析当前用户 ID
      * 2. 判断当前用户是否为管理员
-     * 3. 只保留投资品种包含债券的池，父级没有债券品种时仍保留，便于展开到下级
+     * 3. 只保留归属债券大类的池，父级大类不一致时只要下级命中仍保留祖先，便于展开到下级
      * 4. 调入方向额外：releaseRules=false 时，信用债大库池需满足主体债入库矩阵才显示可调
      * 5. 查询所有互斥关系，按池 ID 分组后挂载到对应 PoolDto，供前端渲染调库约束提示
      * 6. 查询各投资池当前有效证券数量
@@ -717,8 +718,8 @@ public class SecurityPoolAdjustService {
             }
         }
 
-        // 3. 只保留投资品种包含债券的池，父级没有债券品种时仍保留，便于展开到下级
-        allPools = retainPoolsContainingVariety(allPools, CategoryType.BOND.getCode());
+        // 3. 只保留归属债券大类的池，父级大类不一致时只要下级命中仍保留祖先，便于展开到下级
+        allPools = retainPoolsByCategory(allPools, PoolCategory.BOND.getCode());
         if (allPools.isEmpty()) {
             return new ArrayList<>();
         }
@@ -930,23 +931,23 @@ public class SecurityPoolAdjustService {
     }
 
     /**
-     * 保留投资品种包含指定大类的池，并补齐这些池的祖先节点
+     * 保留归属指定投资池大类的池，并补齐这些池的祖先节点
      *
      * 执行顺序：
-     * 1. variety_codes 是 JSON 数组，带引号匹配，避免 bond 命中其他编码的子串
-     * 2. 父级自己可以不含该品种，只要下级命中就留下，选池树才还能展开
+     * 1. 按 pool_category 精确匹配目标大类
+     * 2. 父级大类不一致时，只要下级命中就留下，选池树才还能展开
      * 3. 按原列表顺序输出，保持投资池既有排序
      *
      * @param pools 待过滤的投资池
-     * @param varietyCode 投资品种编码，如 bond
-     * @return 命中品种的池及其祖先
+     * @param poolCategory 投资池大类编码，如 bond
+     * @return 命中大类的池及其祖先
      */
-    private List<InvestmentPoolBo> retainPoolsContainingVariety(List<InvestmentPoolBo> pools, String varietyCode) {
-        if (pools == null || pools.isEmpty() || varietyCode == null || varietyCode.trim().isEmpty()) {
+    private List<InvestmentPoolBo> retainPoolsByCategory(List<InvestmentPoolBo> pools, String poolCategory) {
+        if (pools == null || pools.isEmpty() || poolCategory == null || poolCategory.trim().isEmpty()) {
             return pools == null ? new ArrayList<InvestmentPoolBo>() : pools;
         }
-        // 1. variety_codes 是 JSON 数组，带引号匹配，避免 bond 命中其他编码的子串
-        String token = "\"" + varietyCode.trim() + "\"";
+        // 1. 按 pool_category 精确匹配目标大类
+        String targetCategory = poolCategory.trim();
         Map<Long, InvestmentPoolBo> poolMap = new HashMap<Long, InvestmentPoolBo>();
         Set<Long> matchedIds = new HashSet<Long>();
         for (InvestmentPoolBo pool : pools) {
@@ -954,11 +955,11 @@ public class SecurityPoolAdjustService {
                 continue;
             }
             poolMap.put(pool.getId(), pool);
-            if (pool.getVarietyCodes() != null && pool.getVarietyCodes().contains(token)) {
+            if (targetCategory.equals(pool.getPoolCategory())) {
                 matchedIds.add(pool.getId());
             }
         }
-        // 2. 父级自己可以不含该品种，只要下级命中就留下，选池树才还能展开
+        // 2. 父级大类不一致时，只要下级命中就留下，选池树才还能展开
         Set<Long> retainedIds = new HashSet<Long>();
         for (Long poolId : matchedIds) {
             InvestmentPoolBo current = poolMap.get(poolId);
@@ -4328,8 +4329,8 @@ public class SecurityPoolAdjustService {
             ctx.setRequestOutPoolIds(projectedOutPoolIds);
             String failure;
             if (AdjustMode.IN.getCode().equals(log.getAdjustMode())) {
-                // 规则：目标池已锁定（lock_flag=1），再规则：证券是否已在目标池中
-                failure = firstFailure(inCheckPoolLocked(ctx), inCheckSecurityAlreadyInPool(ctx),
+                // 规则：目标池已锁定（lock_flag=1）、目标池归属债券大类，再规则：证券是否已在目标池中
+                failure = firstFailure(inCheckPoolLocked(ctx), checkPoolCategory(ctx), inCheckSecurityAlreadyInPool(ctx),
                         // 规则：投资品种（variety_codes），再规则：来源池限制，再规则：调入限制池（in_restrict）
                         inCheckVariety(ctx), inCheckSourcePool(ctx), inCheckRestrictPool(ctx),
                         // 规则：全局禁止池（forbidden 禁投池）
@@ -4337,8 +4338,8 @@ public class SecurityPoolAdjustService {
             } else {
                 ctx.setTargetPoolEntryTime(securityPoolAdjustMapper.queryPoolEntryTime(
                         log.getSecurityCode(), pool.getId()));
-                // 规则：目标池已锁定（lock_flag=1），再规则：证券是否不在目标池中
-                failure = firstFailure(outCheckPoolLocked(ctx), outCheckSecurityNotInPool(ctx),
+                // 规则：目标池已锁定（lock_flag=1）、目标池归属债券大类，再规则：证券是否不在目标池中
+                failure = firstFailure(outCheckPoolLocked(ctx), checkPoolCategory(ctx), outCheckSecurityNotInPool(ctx),
                         // 规则：调出限制池（out_restrict），再规则：调出冻结期（frozen_period_in）
                         outCheckRestrictPool(ctx), outCheckFrozenPeriod(ctx));
             }
@@ -5054,6 +5055,20 @@ public class SecurityPoolAdjustService {
     private String outCheckFrozenPeriod(AdjustCheckContext ctx) {
         // 获取规则组件，直接构造服务时沿用显式注入的依赖
         return checkRules().outCheckFrozenPeriod(ctx);
+    }
+
+    /**
+     * 规则：投资池大类（pool_category）
+     *
+     * 执行顺序：
+     * 1. 委托校验规则检查目标池是否归属债券大类
+     *
+     * @param ctx 调库校验上下文
+     * @return 大类不匹配时的阻断提示，符合时为 null
+     */
+    private String checkPoolCategory(AdjustCheckContext ctx) {
+        // 委托规则类检查目标池归属大类
+        return checkRules().checkPoolCategory(ctx);
     }
 
     /**

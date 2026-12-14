@@ -218,6 +218,7 @@ public class BatchSecurityAdjustSubmitServiceTest {
             InvestmentPoolBo pool = new InvestmentPoolBo();
             pool.setId(2L);
             pool.setPoolName("一级库");
+            pool.setPoolCategory("bond");
             when(pools.queryPoolList()).thenReturn(Collections.singletonList(pool));
             SecurityPoolAdjustService planner = new SecurityPoolAdjustService();
             ReflectionTestUtils.setField(planner, "securityPoolAdjustMapper", legacy);

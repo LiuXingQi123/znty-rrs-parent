@@ -8,11 +8,12 @@
         结合证券主档（rrs_securityinfo）和池状态（ip_pool_status）查询候选券及 ABS 自选权益人
     -->
 
-    <!-- 分页查询投资品种包含债券的启用信用债叶子池 -->
+    <!-- 分页查询归属债券大类的启用信用债叶子池 -->
     <select id="queryPoolPage" resultType="com.znty.rrs.entity.batchsecuritypooladjust.BatchSecurityPoolDto">
         SELECT p.id
                , p.pool_name
                , p.pool_type
+               , p.pool_category
                , p.market_codes
                , p.variety_codes
                , p.description
@@ -27,7 +28,7 @@
         WHERE p.status = 'enabled'
           AND p.is_deleted = 0
           AND p.pool_type = 'credit_bond'
-          AND JSON_CONTAINS(p.variety_codes, '"bond"')
+          AND p.pool_category = 'bond'
         <if test="poolIds != null and poolIds.size() > 0">
           AND p.id IN
             <foreach collection="poolIds" item="poolId" open="(" separator="," close=")">
@@ -193,14 +194,14 @@
         ORDER BY si.carry_date DESC
     </select>
 
-    <!-- 查询指定投资池是否为投资品种包含债券的启用叶子池 -->
+    <!-- 查询指定投资池是否为归属债券大类的启用叶子池 -->
     <select id="queryEnabledLeafPoolCount" resultType="int">
         SELECT COUNT(1)
         FROM ip_investment_pool p
         WHERE p.id = #{poolId}
           AND p.status = 'enabled'
           AND p.is_deleted = 0
-          AND JSON_CONTAINS(p.variety_codes, '"bond"')
+          AND p.pool_category = 'bond'
           AND NOT EXISTS (
               SELECT 1
               FROM ip_investment_pool child

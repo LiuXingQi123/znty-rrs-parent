@@ -16,6 +16,7 @@ import com.znty.rrs.common.enums.FlowStatus;
 import com.znty.rrs.common.enums.HandlerType;
 import com.znty.rrs.common.enums.NodeType;
 import com.znty.rrs.common.enums.PermissionType;
+import com.znty.rrs.common.enums.PoolCategory;
 import com.znty.rrs.common.enums.PoolType;
 import com.znty.rrs.common.enums.ProcessAction;
 import com.znty.rrs.common.enums.RelationType;
@@ -2427,7 +2428,7 @@ public class StockPoolAdjustService {
      * 使用当前或整批已读取的股票状态执行单池调库规则，对齐债券全局禁止池、顶级池组在途及调出互斥阻断
      *
      * 执行顺序：
-     * 1. 核对池配置、行业评级准入、在池状态及全局禁止池
+     * 1. 核对池配置、股票大类、行业评级准入、在池状态及全局禁止池
      * 2. 核对容量、顶级根池组在途、来源池、限制池、调出互斥与同批互斥冲突
      * 3. 核对开放日、冻结期及发布流程
      *
@@ -2455,12 +2456,15 @@ public class StockPoolAdjustService {
             failures.add("调整方向不合法");
             return failures;
         }
-        // 1. 校验目标池状态及对股票品种、股票市场的准入配置
+        // 1. 校验目标池状态、股票大类及对股票品种、股票市场的准入配置
         if (!ENABLED.equals(pool.getStatus())) {
             failures.add("投资池未启用");
         }
         if (Integer.valueOf(1).equals(pool.getLockFlag())) {
             failures.add("投资池已锁定");
+        }
+        if (!PoolCategory.STOCK.getCode().equals(pool.getPoolCategory())) {
+            failures.add("目标投资池不属于股票大类");
         }
         if (pool.getVarietyCodes() == null || !pool.getVarietyCodes().contains(STOCK_VARIETY_TOKEN)) {
             failures.add("投资池不支持股票品种");
@@ -3327,14 +3331,14 @@ public class StockPoolAdjustService {
     }
 
     /**
-     * 保留支持股票和股票市场的池及其祖先
+     * 保留归属股票大类且支持当前市场的池及其祖先
      *
      * 执行顺序：
-     * 1. 仅保留支持股票品种及当前市场的启用池，并补齐其祖先节点
+     * 1. 仅保留归属股票大类且支持当前市场的启用池，并补齐其祖先节点
      *
      * @param pools 待筛选的投资池列表
      * @param marketCode 当前股票所属市场编码
-     * @return 支持股票及其市场的投资池列表
+     * @return 归属股票大类且支持当前市场的投资池列表
      */
     private List<InvestmentPoolBo> retainStockPoolsAndAncestors(List<InvestmentPoolBo> pools, String marketCode) {
         Map<Long, InvestmentPoolBo> poolMap = pools.stream()
@@ -3342,10 +3346,10 @@ public class StockPoolAdjustService {
                 .collect(Collectors.toMap(InvestmentPoolBo::getId, pool -> pool));
         Set<Long> retained = new HashSet<>();
         String marketToken = "\"" + marketCode + "\"";
-        // 仅保留支持股票品种及当前市场的启用池，并补齐其祖先节点
+        // 仅保留归属股票大类且支持当前市场的启用池，并补齐其祖先节点
         for (InvestmentPoolBo pool : pools) {
-            if (!ENABLED.equals(pool.getStatus()) || pool.getVarietyCodes() == null
-                    || !pool.getVarietyCodes().contains(STOCK_VARIETY_TOKEN)
+            if (!ENABLED.equals(pool.getStatus())
+                    || !PoolCategory.STOCK.getCode().equals(pool.getPoolCategory())
                     || pool.getMarketCodes() == null || !pool.getMarketCodes().contains(marketToken)) {
                 continue;
             }

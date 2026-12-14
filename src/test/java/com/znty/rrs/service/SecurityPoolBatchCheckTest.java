@@ -142,6 +142,7 @@ public class SecurityPoolBatchCheckTest {
         InvestmentPoolBo otherPool = new InvestmentPoolBo();
         otherPool.setId(10L);
         otherPool.setStatus("enabled");
+        otherPool.setPoolCategory("bond");
         otherPool.setPoolType("observe");
         when(fixture.pools.queryPoolList()).thenReturn(Arrays.asList(fixture.target, otherPool));
         AdjustCheckReq otherDirection = request("A.SH");
@@ -222,6 +223,7 @@ public class SecurityPoolBatchCheckTest {
                 .mapToObj(i -> request("B" + i)).collect(Collectors.toList());
         InvestmentPoolBo forbidden = new InvestmentPoolBo();
         forbidden.setId(15L);
+        forbidden.setPoolCategory("bond");
         forbidden.setPoolType("forbidden");
         forbidden.setIsDeleted(0);
         when(fixture.pools.queryPoolList()).thenReturn(Arrays.asList(fixture.target, forbidden));
@@ -390,6 +392,7 @@ public class SecurityPoolBatchCheckTest {
         fixture.target.setMaxCapacity(1L);
         InvestmentPoolBo forbidden = new InvestmentPoolBo();
         forbidden.setId(15L);
+        forbidden.setPoolCategory("bond");
         forbidden.setPoolType("forbidden");
         forbidden.setIsDeleted(0);
         when(fixture.pools.queryPoolList()).thenReturn(Arrays.asList(fixture.target, forbidden));
@@ -672,6 +675,7 @@ public class SecurityPoolBatchCheckTest {
         InvestmentPoolBo mutex = new InvestmentPoolBo();
         mutex.setId(10L);
         mutex.setStatus("enabled");
+        mutex.setPoolCategory("bond");
         mutex.setPoolType("observe");
         PoolRelationBo relation = new PoolRelationBo();
         relation.setPoolId(fixture.target.getId());
@@ -778,6 +782,7 @@ public class SecurityPoolBatchCheckTest {
         InvestmentPoolBo protectedPool = new InvestmentPoolBo();
         protectedPool.setId(11L);
         protectedPool.setStatus("enabled");
+        protectedPool.setPoolCategory("bond");
         when(fixture.pools.queryPoolList()).thenReturn(Arrays.asList(fixture.target, linked, protectedPool));
         Row existing = new Row();
         existing.setSecurityCode("B1");
@@ -841,6 +846,7 @@ public class SecurityPoolBatchCheckTest {
             ReflectionTestUtils.setField(service, "securityPoolCheckRules", rules);
             target.setId(9L);
             target.setStatus("enabled");
+            target.setPoolCategory("bond");
             target.setPoolType("observe");
             target.setMarketCodes("[\"NIB\"]");
             target.setVarietyCodes("[\"bond\"]");
@@ -909,6 +915,7 @@ public class SecurityPoolBatchCheckTest {
             InvestmentPoolBo linked = new InvestmentPoolBo();
             linked.setId(10L);
             linked.setStatus("enabled");
+            linked.setPoolCategory("bond");
             linked.setPoolType("observe");
             PoolRelationBo relation = new PoolRelationBo();
             relation.setPoolId(target.getId());

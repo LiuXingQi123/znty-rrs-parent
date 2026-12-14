@@ -79,6 +79,7 @@ public class SecurityPoolAdjustCrossMarketTest {
         pool = new InvestmentPoolBo();
         pool.setId(4L);
         pool.setPoolName("三级库");
+        pool.setPoolCategory("bond");
         pool.setPoolType("credit_bond");
         pool.setInnerSort(3);
         pool.setVarietyCodes("[\"bond\"]");

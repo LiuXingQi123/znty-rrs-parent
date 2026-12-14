@@ -211,6 +211,7 @@ public class SecurityPoolExcelImportServiceTest {
         InvestmentPoolBo pool = new InvestmentPoolBo();
         pool.setId(16L);
         pool.setPoolName("观察池");
+        pool.setPoolCategory("bond");
         pool.setStatus("enabled");
         pool.setVarietyCodes("[\"bond\",\"company\"]");
         when(investmentPoolMapper.queryPoolList()).thenReturn(Collections.singletonList(pool));

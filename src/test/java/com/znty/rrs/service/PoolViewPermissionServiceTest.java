@@ -67,6 +67,27 @@ public class PoolViewPermissionServiceTest {
         assertThat(result).extracting(PoolTreeDto::getId).containsExactly(1L, 15L);
     }
 
+    /** 投资池大类过滤保留命中大类的节点及其祖先，去掉其他大类节点 */
+    @Test
+    public void queryPoolTreeListShouldKeepPoolCategoryAncestors() {
+        CommonMapper mapper = mock(CommonMapper.class);
+        CommonService service = AbsIdentityTestSupport.withIdentity(new CommonService());
+        ReflectionTestUtils.setField(service, "commonMapper", mapper);
+        CommonReq req = new CommonReq();
+        req.setIncludePoolCategories(Collections.singletonList("bond"));
+        PoolTreeDto root = node(1L, null);
+        root.setPoolCategory("stock");
+        PoolTreeDto bond = node(2L, 1L);
+        bond.setPoolCategory("bond");
+        PoolTreeDto stock = node(3L, 1L);
+        stock.setPoolCategory("stock");
+        when(mapper.queryPoolTreeList(req)).thenReturn(Arrays.asList(root, bond, stock));
+
+        List<PoolTreeDto> result = service.queryPoolTreeList(req);
+
+        assertThat(result).extracting(PoolTreeDto::getId).containsExactly(1L, 2L);
+    }
+
     /** 投资品种过滤保留包含债券的节点及其祖先，去掉纯股票节点。 */
     @Test
     public void queryPoolTreeListShouldKeepBondVarietyAncestors() {

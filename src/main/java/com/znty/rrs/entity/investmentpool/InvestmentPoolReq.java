@@ -32,6 +32,13 @@ public class InvestmentPoolReq {
     private String poolType;
 
     /**
+     * 投资池大类（归属条线）
+     *
+     * bond=债券、stock=股票、fund=基金
+     */
+    private String poolCategory;
+
+    /**
      * 投资市场编码列表
      *
      * SSE=上海证券交易所、SZSE=深圳证券交易所、NIB=银行间市场、BSE=北京证券交易所、COMPANY=主体、OTC=场外市场、

@@ -7,11 +7,12 @@
         结合股票主档（rrs_stockinfo）和股票池状态（ip_pool_status_stock）筛选调库候选
     -->
 
-    <!-- 分页查询支持股票的启用叶子池，在池数量由服务层按批次汇总回填 -->
+    <!-- 分页查询归属股票大类的启用叶子池，在池数量由服务层按批次汇总回填 -->
     <select id="queryPoolPage" resultType="com.znty.rrs.entity.batchstockpooladjust.BatchStockPoolDto">
         SELECT p.id
                , p.pool_name
                , p.pool_type
+               , p.pool_category
                , p.market_codes
                , p.variety_codes
                , p.description
@@ -20,7 +21,7 @@
         <where>
             AND p.status = 'enabled'
             AND p.is_deleted = 0
-            AND JSON_CONTAINS(p.variety_codes, '"stock"')
+            AND p.pool_category = 'stock'
             AND NOT EXISTS (
                 SELECT 1
                 FROM ip_investment_pool child
@@ -109,14 +110,14 @@
         ORDER BY si.stock_code ASC
     </select>
 
-    <!-- 确认批量主项只调整启用且支持股票的叶子投资池 -->
+    <!-- 确认批量主项只调整归属股票大类的启用叶子投资池 -->
     <select id="queryEnabledStockLeafPoolCount" resultType="int">
         SELECT COUNT(1)
         FROM ip_investment_pool p
         WHERE p.id = #{poolId}
           AND p.status = 'enabled'
           AND p.is_deleted = 0
-          AND JSON_CONTAINS(p.variety_codes, '"stock"')
+          AND p.pool_category = 'stock'
           AND NOT EXISTS (
               SELECT 1
               FROM ip_investment_pool child

@@ -23,6 +23,13 @@ public class PoolTreeDto {
     /** 投资池类型 */
     private String poolType;
 
+    /**
+     * 投资池大类（归属条线）
+     *
+     * bond=债券、stock=股票、fund=基金
+     */
+    private String poolCategory;
+
     /** 投资池编码 */
     private String poolCode;
 

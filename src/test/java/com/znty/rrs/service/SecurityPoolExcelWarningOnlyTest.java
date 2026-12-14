@@ -128,6 +128,7 @@ public class SecurityPoolExcelWarningOnlyTest {
             InvestmentPoolBo pool = new InvestmentPoolBo();
             pool.setId(poolId);
             pool.setPoolName("池" + poolId);
+            pool.setPoolCategory("bond");
             data.pools.put(poolId, pool);
         }
         data.activePools.put(bond.getWindCode(), Collections.singleton(16L));
@@ -390,6 +391,7 @@ public class SecurityPoolExcelWarningOnlyTest {
             ReflectionTestUtils.setField(service, "securityMarketService", markets);
             pool.setId(100L);
             pool.setStatus("enabled");
+            pool.setPoolCategory("bond");
             pool.setPoolType("other");
             pool.setPoolName("测试池");
             security.setWindCode("BOND.IB");

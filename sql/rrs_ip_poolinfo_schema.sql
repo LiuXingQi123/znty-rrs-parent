@@ -181,7 +181,7 @@ ORDER BY diff_type, full_pool_name;
 --   4. 审批流程字段（*_flow_id）暂保留携宁原模板 ID（key/name 置 NULL），如需对接新流程定义可后续更新
 -- ----------------------------------------------------------------------------
 INSERT INTO `ip_investment_pool` (
-    `id`, `parent_id`, `pool_code`, `pool_name`, `pool_type`, `pool_level`, `market_codes`,
+    `id`, `parent_id`, `pool_code`, `pool_name`, `pool_type`, `pool_category`, `pool_level`, `market_codes`,
     `variety_codes`, `hs_pool_name`, `in_flow_id`, `in_flow_key`, `in_flow_name`, `out_flow_id`,
     `out_flow_key`, `out_flow_name`, `simple_in_flow_id`, `simple_in_flow_key`,
     `simple_in_flow_name`, `simple_out_flow_id`, `simple_out_flow_key`, `simple_out_flow_name`,
@@ -234,6 +234,11 @@ SELECT
         WHEN p.type = 2 THEN 'fund'
         ELSE 'other'
     END AS pool_type,
+    CASE
+        WHEN p.type = 1 THEN 'stock'
+        WHEN p.type = 2 THEN 'fund'
+        ELSE 'bond'
+    END AS pool_category,
     COALESCE(p.poollevel, pt.depth, CASE WHEN p.parentid IS NULL OR p.parentid <= 0 THEN 1 ELSE 2 END) AS pool_level,
     CASE
         WHEN TRIM(p.name) LIKE '%境外债%' OR COALESCE(pt.root_name, '') LIKE '%境外债%' THEN JSON_ARRAY('JWCW')

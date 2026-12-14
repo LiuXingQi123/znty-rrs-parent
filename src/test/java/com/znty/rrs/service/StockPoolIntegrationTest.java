@@ -133,8 +133,8 @@ public class StockPoolIntegrationTest {
                 "INSERT INTO wf_flow_node(id,flow_id) VALUES(101,10),(102,10),(103,10),(104,10),(105,10),(201,20),(202,20),(205,20)");
         stock("600001.SH"); stock("600002.SH"); stock("600003.SH");
         for (int id=1; id<=3; id++) {
-            jdbc.update("INSERT INTO ip_investment_pool(id,pool_name,pool_code,pool_type,market_codes,variety_codes,status,is_deleted,in_flow_id,in_flow_key,out_flow_id,out_flow_key,simple_in_flow_id,simple_in_flow_key,simple_out_flow_id,simple_out_flow_key,in_report_restriction,out_report_restriction) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    id,"股票池"+id,"stock_"+id,"stock","[\"SSE\"]","[\"stock\"]","enabled",0,10,"stock_normal",10,"stock_normal",20,"stock_fast",20,"stock_fast","none","none");
+            jdbc.update("INSERT INTO ip_investment_pool(id,pool_name,pool_code,pool_type,pool_category,market_codes,variety_codes,status,is_deleted,in_flow_id,in_flow_key,out_flow_id,out_flow_key,simple_in_flow_id,simple_in_flow_key,simple_out_flow_id,simple_out_flow_key,in_report_restriction,out_report_restriction) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    id,"股票池"+id,"stock_"+id,"stock","stock","[\"SSE\"]","[\"stock\"]","enabled",0,10,"stock_normal",10,"stock_normal",20,"stock_fast",20,"stock_fast","none","none");
         }
         adjustments = session.getMapper(StockPoolAdjustMapper.class);
         InvestmentPoolMapper pools = session.getMapper(InvestmentPoolMapper.class);

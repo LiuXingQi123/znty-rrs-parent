@@ -131,7 +131,7 @@
 
 证券基本信息下方只读展示“发行主体最近三年及一期财务数据”：复用 `queryIssuerFinancialList`。按中国标准时间的当前自然年确定四期：默认前三列为前三年年报，第四列为数据库最新一期；最新一期恰好为上一年年报，或主体完全没有财报时，显示前四年年报。缺失期保留报告日期，指标为空，不以季报或其他年份替代。支持城投债/产业债指标口径切换，不提供编辑控件，不参与审批提交。
 
-可调入池树默认仅展开「信用债大库(new)」，其他根节点默认收起；可调出池树仍默认全部展开。选池接口与申请页相同，只保留投资品种包含债券的池及其上级。
+可调入池树默认仅展开「信用债大库(new)」，其他根节点默认收起；可调出池树仍默认全部展开。选池接口与申请页相同，只保留归属债券大类（`pool_category = 'bond'`）的池及其上级。
 
 随后串行调用：
 - `loadLogAttachments(adjustLogList)` — 收集并去重全部日志 ID，一次调用 `POST /api/v1/attachments/queryAttachmentList {adjustLogIds}`，按返回的 `mainId` 与 `attachmentCategory` 分组为 `attachmentFiles`（信评报告）/`materialFiles`（其他材料）。

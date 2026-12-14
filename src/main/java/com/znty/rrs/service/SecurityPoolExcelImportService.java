@@ -14,6 +14,7 @@ import com.znty.rrs.common.enums.FlowType;
 import com.znty.rrs.common.enums.HandlerType;
 import com.znty.rrs.common.enums.ItemType;
 import com.znty.rrs.common.enums.PermissionType;
+import com.znty.rrs.common.enums.PoolCategory;
 import com.znty.rrs.common.util.BatchAdjustFlowOptionHelper;
 import com.znty.rrs.common.util.CreditBondSpecialInboundRule;
 import com.znty.rrs.common.util.ExcelImportHelper;
@@ -2061,10 +2062,10 @@ public class SecurityPoolExcelImportService {
      *
      * 执行顺序：
      * 1. 查询当前用户可导入的投资池范围，供同批多个池复用
-     * 2. 查询投资池列表
+     * 2. 查询投资池列表并筛选启用、归属债券大类、有导入权限的末级池
      *
      * @param currentUserId 当前用户 ID
-     * @return 整理后的键值映射
+     * @return 按池 ID 索引的可清空债券叶子池映射
      */
     private Map<Long, InvestmentPoolBo> queryClearablePools(String currentUserId) {
         // 查询当前用户可导入的投资池范围，供同批多个池复用
@@ -2074,9 +2075,7 @@ public class SecurityPoolExcelImportService {
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         return pools.stream().filter(pool -> "enabled".equals(pool.getStatus()))
                 .filter(pool -> !parentIds.contains(pool.getId()))
-                .filter(pool -> pool.getVarietyCodes() != null
-                        && (pool.getVarietyCodes().contains("\"bond\"")
-                        || pool.getVarietyCodes().contains("\"company\"")))
+                .filter(pool -> PoolCategory.BOND.getCode().equals(pool.getPoolCategory()))
                 .filter(pool -> ADMIN_USER_ID.equals(currentUserId.trim()) || permittedPools.contains(pool.getId()))
                 .collect(Collectors.toMap(InvestmentPoolBo::getId, pool -> pool));
     }

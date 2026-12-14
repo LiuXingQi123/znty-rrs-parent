@@ -90,10 +90,10 @@ public class FundPoolAdjustSnapshotPersistenceTest {
         jdbc.execute("CREATE TABLE dict_security_type (id BIGINT PRIMARY KEY,security_type VARCHAR(64)"
                 + ",security_type_name VARCHAR(100),category_type VARCHAR(32),sort_order INT,is_deleted INT)");
         jdbc.execute("INSERT INTO dict_security_type VALUES (1,'open_fund','开放式基金','fund',1,0)");
-        jdbc.update("INSERT INTO ip_investment_pool(id,pool_name,pool_code,pool_type,market_codes,variety_codes"
+        jdbc.update("INSERT INTO ip_investment_pool(id,pool_name,pool_code,pool_type,pool_category,market_codes,variety_codes"
                         + ",status,is_deleted,in_flow_id,in_flow_key,out_flow_id,out_flow_key,simple_in_flow_id"
                         + ",simple_in_flow_key,simple_out_flow_id,simple_out_flow_key,in_report_restriction"
-                        + ",out_report_restriction) VALUES (1,'基金基础池','fund_1','fund','[\"OTC\"]','[\"fund\"]'"
+                        + ",out_report_restriction) VALUES (1,'基金基础池','fund_1','fund','fund','[\"OTC\"]','[\"fund\"]'"
                         + ",'enabled',0,10,'fund_normal',10,'fund_normal',20,'fund_fast',20,'fund_fast','none','none')");
         jdbc.update("INSERT INTO rrs_fundinfo(fund_code,fund_name,fund_short_name,security_type,market_code"
                 + ",fund_manager_names,fund_administrator,latest_nav,accumulated_nav,latest_scale,security_status"
