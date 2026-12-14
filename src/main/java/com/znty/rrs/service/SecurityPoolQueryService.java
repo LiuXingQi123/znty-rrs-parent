@@ -157,6 +157,10 @@ public class SecurityPoolQueryService {
             // 转换是否展示文字，再判断数值标志是否为是
             target.setInrightLabel(yesNo(isOne(source.getInrightFlag())));
             // 转换是否展示文字，再判断数值标志是否为是
+            target.setRepurchaseLabel(yesNo(isOne(source.getRepurchaseFlag())));
+            // 转换是否展示文字，再判断数值标志是否为是
+            target.setRedemptionLabel(yesNo(isOne(source.getRedemptionFlag())));
+            // 转换是否展示文字，再判断数值标志是否为是
             target.setStdCreditLabel(yesNo(isOne(source.getStdCreditFlag())));
             result.add(target);
         }

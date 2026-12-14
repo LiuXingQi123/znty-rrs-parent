@@ -231,20 +231,26 @@ public class TempSecurityCodePersistenceTest {
         req.setCjFlag(1);
         req.setPrivateFlag(1);
         req.setInrightFlag(1);
+        req.setRedemptionFlag(1);
+        req.setRepurchaseFlag(1);
         req.setStdCreditFlag(1);
         service.addTempSecurityCode(req);
 
-        String sql = "SELECT guarant_flag, yx_flag, cj_flag, issue_type, inright_flag, std_credit_flag,"
+        String sql = "SELECT guarant_flag, yx_flag, cj_flag, private_flag, issue_type, inright_flag, redemption_flag, repurchase_flag, std_credit_flag,"
                 + " issuer_code, inner_issuer_rating, guarantor, guarantor_id, inner_guarantor_rating"
                 + " FROM rrs_securityinfo WHERE wind_code = ?";
         assertThat(jdbc.queryForMap(sql, "TEMP-NO.IB")).containsEntry("guarant_flag", 0)
-                .containsEntry("yx_flag", 0).containsEntry("cj_flag", 0).containsEntry("issue_type", null)
-                .containsEntry("inright_flag", 0).containsEntry("std_credit_flag", 0)
+                .containsEntry("yx_flag", 0).containsEntry("cj_flag", 0).containsEntry("private_flag", 0)
+                .containsEntry("issue_type", null)
+                .containsEntry("inright_flag", 0).containsEntry("redemption_flag", 0).containsEntry("repurchase_flag", 0)
+                .containsEntry("std_credit_flag", 0)
                 .containsEntry("guarantor", null).containsEntry("guarantor_id", null)
                 .containsEntry("inner_guarantor_rating", null);
         assertThat(jdbc.queryForMap(sql, "TEMP-YES.IB")).containsEntry("guarant_flag", 1)
-                .containsEntry("yx_flag", 1).containsEntry("cj_flag", 1).containsEntry("issue_type", "私募")
-                .containsEntry("inright_flag", 1).containsEntry("std_credit_flag", 1)
+                .containsEntry("yx_flag", 1).containsEntry("cj_flag", 1).containsEntry("private_flag", 1)
+                .containsEntry("issue_type", "私募")
+                .containsEntry("inright_flag", 1).containsEntry("redemption_flag", 1).containsEntry("repurchase_flag", 1)
+                .containsEntry("std_credit_flag", 1)
                 .containsEntry("issuer_code", "C10001").containsEntry("inner_issuer_rating", "3")
                 .containsEntry("guarantor", "测试担保人").containsEntry("guarantor_id", "C10002")
                 .containsEntry("inner_guarantor_rating", "1");

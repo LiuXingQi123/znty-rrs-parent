@@ -75,6 +75,8 @@
                , si.issue_type
                , si.inner_class
                , si.inright_flag
+               , si.redemption_flag
+               , si.repurchase_flag
                , si.std_credit_flag
                , ips.crmw_name
                , ips.crmw_scode
@@ -138,6 +140,12 @@
             <if test="bondYesFlags != null and bondYesFlags.contains('inright')">
                 AND COALESCE(si.inright_flag, 0) = 1
             </if>
+            <if test="bondYesFlags != null and bondYesFlags.contains('repurchase')">
+                AND COALESCE(si.repurchase_flag, 0) = 1
+            </if>
+            <if test="bondYesFlags != null and bondYesFlags.contains('redemption')">
+                AND COALESCE(si.redemption_flag, 0) = 1
+            </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('stdCredit')">
                 AND si.std_credit_flag = 1
             </if>
@@ -184,6 +192,8 @@
                , bond.issue_type
                , bond.inner_class
                , bond.inright_flag
+               , bond.redemption_flag
+               , bond.repurchase_flag
                , bond.std_credit_flag
                , crmw.short_name AS crmwName
                , crmw.wind_code AS crmwScode
@@ -276,6 +286,12 @@
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('inright')">
                 AND COALESCE(bond.inright_flag, 0) = 1
+            </if>
+            <if test="bondYesFlags != null and bondYesFlags.contains('repurchase')">
+                AND COALESCE(bond.repurchase_flag, 0) = 1
+            </if>
+            <if test="bondYesFlags != null and bondYesFlags.contains('redemption')">
+                AND COALESCE(bond.redemption_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('stdCredit')">
                 AND bond.std_credit_flag = 1

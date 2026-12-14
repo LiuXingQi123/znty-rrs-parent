@@ -738,7 +738,8 @@ public class TempSecurityCodeService {
         validateSecurityType(req.getTempSecurityType());
         // 4. 校验债券标记、担保人必填和临时代码唯一性
         if (Stream.of(req.getGuarantFlag(), req.getYxFlag(), req.getCjFlag(), req.getPrivateFlag(),
-                req.getInrightFlag(), req.getStdCreditFlag()).anyMatch(flag -> flag != null && flag != 0 && flag != 1)) {
+                req.getInrightFlag(), req.getRepurchaseFlag(), req.getRedemptionFlag(), req.getStdCreditFlag())
+                .anyMatch(flag -> flag != null && flag != 0 && flag != 1)) {
             throw new BizException("债券标记只能为0或1");
         }
         if (Integer.valueOf(1).equals(req.getGuarantFlag())) {

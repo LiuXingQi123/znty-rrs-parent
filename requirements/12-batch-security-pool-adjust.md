@@ -76,7 +76,7 @@
 | 文本输入 | `securityFullName` | 证券全称 |
 | 文本输入 | `issuerCode` | 主体编码 |
 | 多选 | `marketCodes` | 市场（SSE=上海证券交易所 / SZSE=深圳证券交易所 / NIB=银行间市场 / BSE=北京证券交易所 / COMPANY=主体 / OTC=场外市场 / QDII=其他QDII市场 / OTHER=其他） |
-| 多选 | `bondYesFlags` | 是否特征：ABS/担保/永续/次级/私募/含权/标准信用债；勾选即筛「是」，多选 AND |
+| 多选 | `bondYesFlags` | 是否特征：ABS/担保/永续/次级/私募/含权/回售/赎回/标准信用债；勾选即筛「是」，多选 AND |
 
 主体全称输入框支持回车查询；查询时回到第一页，重置及重新进入调入/调出工作台时清空主体全称条件。
 
@@ -86,7 +86,7 @@
   "issuer": null, "securityCode": null, "securityShortName": null, "securityFullName": null, "issuerCode": null, "marketCodes": null, "bondYesFlags": null,
   "pageIndex": 1, "pageSize": 20 }
 ```
-返回 `{ records:[...], total, pageIndex, pageSize }`，`records` 为 `BatchSecurityCandidateDto`（含证券基础信息及 ABS/担保/永续/次级/私募/含权/标准信用债原始字段；`dateExists` 为剩余期限天数，`dateExistsStr` 为直接展示并供年口径判断解析的证券期限文本）。候选表按证券池调整页样式展示六个「是/否」Tag。
+返回 `{ records:[...], total, pageIndex, pageSize }`，`records` 为 `BatchSecurityCandidateDto`（含证券基础信息及 ABS/担保/永续/次级/私募/含权/回售/赎回/标准信用债原始字段；`dateExists` 为剩余期限天数，`dateExistsStr` 为直接展示并供年口径判断解析的证券期限文本）。候选表按证券池调整页样式展示九个「是/否」Tag。
 候选证券包含 CRMW 凭证，排除主体。CRMW 池的调入和调出候选沿用现有的在池状态与查询条件。
 
 > 选择页 `batch_security_pool_adjust_select.html` 的筛选条件与查询接口一致（路径同为 `querySecurityPage`），区别仅在独立屏布局与 mock 报告数据。

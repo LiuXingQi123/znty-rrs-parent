@@ -27,6 +27,8 @@
                , sb.issue_type
                , sb.inner_class
                , sb.inright_flag
+               , sb.redemption_flag
+               , sb.repurchase_flag
                , sb.std_credit_flag
                , al.adjust_type
                , al.adjust_mode
@@ -92,6 +94,12 @@
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('inright')">
                 AND COALESCE(sb.inright_flag, 0) = 1
+            </if>
+            <if test="bondYesFlags != null and bondYesFlags.contains('repurchase')">
+                AND COALESCE(sb.repurchase_flag, 0) = 1
+            </if>
+            <if test="bondYesFlags != null and bondYesFlags.contains('redemption')">
+                AND COALESCE(sb.redemption_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('stdCredit')">
                 AND sb.std_credit_flag = 1

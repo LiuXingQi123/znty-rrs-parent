@@ -22,10 +22,12 @@ import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 债券特征查询 Mapper SQL 口径测试。 */
+/**
+ * 债券特征查询 Mapper SQL 口径测试
+ */
 public class BondFeatureQueryMapperSqlTest {
 
-    /** 八类页面的九条查询均应返回并支持筛选七项债券特征。 */
+    /** 八类页面的九条查询均应返回并支持筛选九项债券特征 */
     @Test
     public void targetQueriesShouldReturnAndFilterBondFeatures() throws Exception {
         // 核对单笔证券、可绑定标的及禁投 ABS 债查询
@@ -44,7 +46,7 @@ public class BondFeatureQueryMapperSqlTest {
     }
 
     /**
-     * 校验指定查询返回特征原始字段，并按统一 bondYesFlags 口径追加过滤。
+     * 校验指定查询返回特征原始字段，并按统一 bondYesFlags 口径追加过滤
      *
      * @param mapperFile Mapper XML 文件名
      * @param queryId 查询 ID
@@ -57,23 +59,30 @@ public class BondFeatureQueryMapperSqlTest {
 
         // SELECT * 的单笔查询由主档实体继承全部原始字段
         if (!select.contains(securityAlias + ".*")) {
-            assertThat(select.substring(0, select.indexOf("FROM")))
-                    .contains(securityAlias + ".std_credit_flag");
+            int wherePos = select.indexOf("<where>");
+            String selectPart = wherePos > 0 ? select.substring(0, wherePos) : select;
+            assertThat(selectPart)
+                    .contains(securityAlias + ".std_credit_flag")
+                    .contains(securityAlias + ".redemption_flag")
+                    .contains(securityAlias + ".repurchase_flag");
         }
         assertThat(select)
                 .contains(securityAlias + ".abs_flag")
                 .contains(securityAlias + ".guarant_flag")
                 .contains(securityAlias + ".yx_flag")
                 .contains(securityAlias + ".cj_flag")
-                .contains(securityAlias + ".issue_type")
-                .contains(securityAlias + ".inner_class")
+                .contains(securityAlias + ".private_flag")
                 .contains(securityAlias + ".inright_flag")
+                .contains(securityAlias + ".repurchase_flag")
+                .contains(securityAlias + ".redemption_flag")
                 .contains("bondYesFlags.contains('abs')")
                 .contains("bondYesFlags.contains('guarant')")
                 .contains("bondYesFlags.contains('yx')")
                 .contains("bondYesFlags.contains('cj')")
                 .contains("bondYesFlags.contains('private')")
                 .contains("bondYesFlags.contains('inright')")
+                .contains("bondYesFlags.contains('repurchase')")
+                .contains("bondYesFlags.contains('redemption')")
                 .contains("bondYesFlags.contains('stdCredit')");
 
         Configuration configuration = new Configuration();
@@ -85,19 +94,25 @@ public class BondFeatureQueryMapperSqlTest {
             params.put("bondYesFlags", flags);
             BoundSql sql = driver.createSqlSource(configuration, script, Map.class).getBoundSql(params);
             assertThat(sql.getSql()).doesNotContain(securityAlias + ".std_credit_flag = 1");
+            assertThat(sql.getSql()).doesNotContain("COALESCE(" + securityAlias + ".repurchase_flag, 0) = 1");
+            assertThat(sql.getSql()).doesNotContain("COALESCE(" + securityAlias + ".redemption_flag, 0) = 1");
         }
         params.put("bondYesFlags", Collections.singletonList("stdCredit"));
         BoundSql standard = driver.createSqlSource(configuration, script, Map.class).getBoundSql(params);
         assertThat(standard.getSql()).contains("AND " + securityAlias + ".std_credit_flag = 1");
-        params.put("bondYesFlags", Arrays.asList("stdCredit", "guarant"));
+        params.put("bondYesFlags", Arrays.asList("stdCredit", "guarant", "repurchase", "redemption"));
         BoundSql combined = driver.createSqlSource(configuration, script, Map.class).getBoundSql(params);
         assertThat(combined.getSql()).contains("AND " + securityAlias + ".std_credit_flag = 1")
-                .contains("AND COALESCE(" + securityAlias + ".guarant_flag, 0) = 1");
+                .contains("AND COALESCE(" + securityAlias + ".guarant_flag, 0) = 1")
+                .contains("AND COALESCE(" + securityAlias + ".repurchase_flag, 0) = 1")
+                .contains("AND COALESCE(" + securityAlias + ".redemption_flag, 0) = 1");
 
         Matcher resultType = Pattern.compile("resultType=\"([^\"]+)\"").matcher(select);
         assertThat(resultType.find()).isTrue();
         MetaClass dto = MetaClass.forClass(Class.forName(resultType.group(1)), configuration.getReflectorFactory());
         assertThat(dto.getSetterType("stdCreditFlag")).isEqualTo(Integer.class);
+        assertThat(dto.getSetterType("redemptionFlag")).isEqualTo(Integer.class);
+        assertThat(dto.getSetterType("repurchaseFlag")).isEqualTo(Integer.class);
         assertThat(dto.getSetterType("stdCreditFlag")).isEqualTo(dto.getSetterType("inrightFlag"));
         Object response = Class.forName(resultType.group(1)).getDeclaredConstructor().newInstance();
         MetaObject properties = configuration.newMetaObject(response);
@@ -105,8 +120,12 @@ public class BondFeatureQueryMapperSqlTest {
         for (Integer value : Arrays.asList(1, 0, null)) {
             properties.setValue("stdCreditFlag", value);
             properties.setValue("inrightFlag", value);
+            properties.setValue("repurchaseFlag", value);
+            properties.setValue("redemptionFlag", value);
             JsonNode json = objectMapper.valueToTree(response);
             assertThat(json.get("stdCreditFlag")).isEqualTo(json.get("inrightFlag"));
+            assertThat(json.get("repurchaseFlag")).isEqualTo(json.get("inrightFlag"));
+            assertThat(json.get("redemptionFlag")).isEqualTo(json.get("inrightFlag"));
             assertThat(json.get("stdCreditFlag").isNull()).isEqualTo(value == null);
             if (value != null) {
                 assertThat(json.get("stdCreditFlag").isInt()).isTrue();
@@ -115,7 +134,7 @@ public class BondFeatureQueryMapperSqlTest {
     }
 
     /**
-     * 截取指定 MyBatis select 标签内容。
+     * 截取指定 MyBatis select 标签内容
      *
      * @param xml Mapper XML 全文
      * @param queryId 查询 ID

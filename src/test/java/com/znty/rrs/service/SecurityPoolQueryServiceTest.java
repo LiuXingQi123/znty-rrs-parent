@@ -19,13 +19,16 @@ import java.util.Collections;
 import java.util.Date;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-/** 证券池查询服务测试。 */
+/**
+ * 证券池查询服务测试
+ */
 public class SecurityPoolQueryServiceTest {
 
-    /** 验证导出使用模板并转换页面展示字段。 */
+    /** 验证导出使用模板并转换页面展示字段 */
     @Test
     public void exportSecurityPoolExcelShouldFillTemplateWithDisplayValues() throws Exception {
         SecurityPoolQueryMapper queryMapper = mock(SecurityPoolQueryMapper.class);
@@ -40,6 +43,8 @@ public class SecurityPoolQueryServiceTest {
         row.setSecurityStatus("L"); row.setAbsFlag(1);
         row.setMaturityDate("20310101");
         row.setDelistDate("20000101");
+        row.setRepurchaseFlag(1);
+        row.setRedemptionFlag(1);
         row.setStdCreditFlag(1);
         SecurityPoolQueryDto nonStandard = new SecurityPoolQueryDto();
         nonStandard.setStdCreditFlag(0);
@@ -47,7 +52,7 @@ public class SecurityPoolQueryServiceTest {
         SecurityPoolQueryDto undetermined = new SecurityPoolQueryDto();
         undetermined.setSecurityStatus("U");
         row.setEntryTime(new Date());
-        when(queryMapper.querySecurityPoolPage(org.mockito.ArgumentMatchers.any(SecurityPoolQueryReq.class)))
+        when(queryMapper.querySecurityPoolPage(any(SecurityPoolQueryReq.class)))
                 .thenReturn(Arrays.asList(row, nonStandard, undetermined));
         when(investmentPoolService.queryPoolFullNameMap()).thenReturn(Collections.singletonMap(2L, "一级池/二级池"));
 
@@ -67,7 +72,7 @@ public class SecurityPoolQueryServiceTest {
             assertThat(workbook.getSheetAt(0).getRow(0).getCell(0).getCellStyle().getBorderBottom()).isEqualTo(BorderStyle.NONE);
             assertThat(workbook.getSheetAt(0).getRow(1).getCell(0).getCellStyle().getBorderBottom()).isEqualTo(BorderStyle.NONE);
             assertThat(workbook.getSheetAt(0).isDisplayGridlines()).isTrue();
-            assertThat(workbook.getSheetAt(0).getSheetConditionalFormatting().getNumConditionalFormattings()).isEqualTo(7);
+            assertThat(workbook.getSheetAt(0).getSheetConditionalFormatting().getNumConditionalFormattings()).isEqualTo(9);
             assertThat(workbook.getSheetAt(0).getRow(1).getCell(0).getStringCellValue()).isEqualTo("测试债券");
             assertThat(workbook.getSheetAt(0).getRow(1).getCell(4).getStringCellValue()).isEqualTo("一级池/二级池");
             assertThat(workbook.getSheetAt(0).getRow(0).getCell(11).getStringCellValue()).isEqualTo("到期日");
@@ -80,11 +85,19 @@ public class SecurityPoolQueryServiceTest {
             assertThat(workbook.getSheetAt(0).getRow(1).getCell(12).getStringCellValue()).isEqualTo("1年");
             assertThat(workbook.getSheetAt(0).getRow(1).getCell(13).getStringCellValue()).isEqualTo("存续");
             assertThat(workbook.getSheetAt(0).getRow(1).getCell(16).getStringCellValue()).isEqualTo("是");
-            assertThat(workbook.getSheetAt(0).getRow(0).getCell(22).getStringCellValue()).isEqualTo("是否标准信用债");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(22).getStringCellValue()).isEqualTo("是否回售");
             assertThat(workbook.getSheetAt(0).getRow(1).getCell(22).getStringCellValue()).isEqualTo("是");
             assertThat(workbook.getSheetAt(0).getRow(2).getCell(22).getStringCellValue()).isEqualTo("否");
-            assertThat(workbook.getSheetAt(0).getRow(3).getCell(22).getStringCellValue()).isEqualTo("否");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(23).getStringCellValue()).isEqualTo("是否赎回");
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(23).getStringCellValue()).isEqualTo("是");
+            assertThat(workbook.getSheetAt(0).getRow(2).getCell(23).getStringCellValue()).isEqualTo("否");
+            assertThat(workbook.getSheetAt(0).getRow(0).getCell(24).getStringCellValue()).isEqualTo("是否标准信用债");
+            assertThat(workbook.getSheetAt(0).getRow(1).getCell(24).getStringCellValue()).isEqualTo("是");
+            assertThat(workbook.getSheetAt(0).getRow(2).getCell(24).getStringCellValue()).isEqualTo("否");
+            assertThat(workbook.getSheetAt(0).getRow(3).getCell(24).getStringCellValue()).isEqualTo("否");
             assertThat(workbook.getSheetAt(0).getColumnWidth(22)).isEqualTo(18 * 256);
+            assertThat(workbook.getSheetAt(0).getColumnWidth(23)).isEqualTo(18 * 256);
+            assertThat(workbook.getSheetAt(0).getColumnWidth(24)).isEqualTo(18 * 256);
         }
     }
 }

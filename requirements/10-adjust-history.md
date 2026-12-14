@@ -34,7 +34,7 @@
 | `securityType` | `''` | 下拉 | 动态加载 |
 | `adjustTimeRange` | `null` | 日期范围 | 调整时间（提交时间） |
 | `adjusterName` / `issuer` | `''` | 文本输入 | |
-| `bondYesFlags` | `[]` | 是否特征多选 | 可选 ABS/担保/永续/次级/私募/含权/标准信用债；勾选即筛「是」，多选 AND |
+| `bondYesFlags` | `[]` | 是否特征多选 | 可选 ABS/担保/永续/次级/私募/含权/回售/赎回/标准信用债；勾选即筛「是」，多选 AND |
 | `adjustMode` | `''` | 下拉 | 调入/调出 |
 | `auditStatus` | `''` | 下拉 | 8 种审核状态 |
 | `myBonds` | `false` | 复选框 | 我的调整，change 即查询 |
@@ -88,7 +88,7 @@
 | 主体编码 | `issuerCode` | tooltip |
 | 主体全称 | `issuer` | tooltip |
 | 证券全称 | `fullName` | tooltip |
-| 是否ABS/担保/永续/次级/私募/含权/标准信用债 | `absFlag` 等 | 与证券池调整页一致的「是/否」Tag；私募按 `issueType` 或 `innerClass` 含“私募”，ABS 兼容类型 `abs` |
+| 是否ABS/担保/永续/次级/私募/含权/回售/赎回/标准信用债 | `absFlag` 等 | 与证券池调整页一致的「是/否」Tag；私募按 `private_flag=1`，回售按 `repurchase_flag=1`，赎回按 `redemption_flag=1`，ABS 兼容类型 `abs` |
 | 调整类型 | `adjustType` | 直接显示（手工调整/联动调整/互斥调整/关联调整/Excel导入/清空目标池/手动批量调整） |
 | 调整方向 | `adjustMode` | `调入`→绿色 `el-tag--success`；`调出`→红色 `el-tag--danger`；其他空 |
 | 调整原因 | `adjustReason` | tooltip |

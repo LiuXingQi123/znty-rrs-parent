@@ -66,8 +66,8 @@ public class BatchCrmwPoolAdjustMapperTest {
         jdbc.execute("CREATE TABLE rrs_securityinfo (wind_code VARCHAR(30), short_name VARCHAR(100), "
                 + "security_type VARCHAR(20), security_status VARCHAR(10), issuer VARCHAR(100), "
                 + "rating_bond VARCHAR(20), rating_bondissuer VARCHAR(20), inner_issuer_rating VARCHAR(20), "
-                + "abs_flag INT, guarant_flag INT, yx_flag INT, cj_flag INT, issue_type VARCHAR(20), inner_class VARCHAR(20), "
-                + "inright_flag INT, std_credit_flag INT, maturity_date VARCHAR(20), date_exists DECIMAL(10,2), "
+                + "abs_flag INT, guarant_flag INT, yx_flag INT, cj_flag INT, private_flag INT, issue_type VARCHAR(20), inner_class VARCHAR(20), "
+                + "inright_flag INT, redemption_flag INT, repurchase_flag INT, std_credit_flag INT, maturity_date VARCHAR(20), date_exists DECIMAL(10,2), "
                 + "date_exists_str VARCHAR(30), guarantor VARCHAR(100), guarantor_id VARCHAR(30), "
                 + "security_source VARCHAR(20), market VARCHAR(20))");
         jdbc.update("INSERT INTO ip_investment_pool VALUES (101, NULL, 'bond_product_root', 0), "

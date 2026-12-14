@@ -114,6 +114,8 @@ public class SecurityPoolAdjustHistoryService {
             target.setCjLabel(QueryListExportHelper.yesNo(QueryListExportHelper.isOne(source.getCjFlag())));
             target.setPrivateLabel(QueryListExportHelper.yesNo(QueryListExportHelper.isOne(source.getPrivateFlag())));
             target.setInrightLabel(QueryListExportHelper.yesNo(QueryListExportHelper.isOne(source.getInrightFlag())));
+            target.setRepurchaseLabel(QueryListExportHelper.yesNo(QueryListExportHelper.isOne(source.getRepurchaseFlag())));
+            target.setRedemptionLabel(QueryListExportHelper.yesNo(QueryListExportHelper.isOne(source.getRedemptionFlag())));
             target.setStdCreditLabel(QueryListExportHelper.yesNo(QueryListExportHelper.isOne(source.getStdCreditFlag())));
             result.add(target);
         }

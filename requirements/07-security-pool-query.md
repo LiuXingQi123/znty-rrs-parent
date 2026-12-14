@@ -49,7 +49,7 @@ this.loadList();                  // 列表数据
 | `entryTimeRange` | `null` | 日期范围 | 入池时间 |
 | `adjusterName` | `''` | 文本输入 | 调整人 |
 | `issuer` | `''` | 文本输入 | 主体全称 |
-| `bondYesFlags` | `[]` | 是否特征多选 | 可选 ABS/担保/永续/次级/私募/含权/标准信用债；勾选即筛「是」，多选 AND |
+| `bondYesFlags` | `[]` | 是否特征多选 | 可选 ABS/担保/永续/次级/私募/含权/回售/赎回/标准信用债；勾选即筛「是」，多选 AND |
 | `mySecurities` | `false` | 复选框 | 仅看我的证券，change 即触发查询 |
 | `currentUserId` | `'1'` | — | TODO：对接实际登录用户 |
 
@@ -118,7 +118,7 @@ this.loadList();                  // 列表数据
 | 起息日 | `carryDate` | 居中 |
 | 到期日 | `maturityDate` | yyyyMMdd，居中 |
 | 证券期限 | `dateExistsStr` | 库字段 `date_exists_str`（展示串）；列表只读展示，空则空。原 `dateExists`/`date_exists`（天）仍保留供业务校验，列表不再展示 |
-| 是否ABS/担保/永续/次级/私募/含权/标准信用债 | `absFlag` 等 | 与证券池调整页一致的「是/否」Tag；私募按 `issueType` 或 `innerClass` 含“私募”，ABS 兼容类型 `abs` |
+| 是否ABS/担保/永续/次级/私募/含权/回售/赎回/标准信用债 | `absFlag` 等 | 与证券池调整页一致的「是/否」Tag；私募按 `private_flag=1`，回售按 `repurchase_flag=1`，赎回按 `redemption_flag=1`，ABS 兼容类型 `abs` |
 | 证券状态 | `securityStatus` | D 显示到期，其他状态显示存续 |
 | 摘牌日 | `delistDate` | 业务到期日，yyyyMMdd，居中 |
 | 行权日期（回售） | `repurchaseDate` | 居中 |
@@ -207,7 +207,7 @@ this.loadList();                  // 列表数据
   - `securityType` → `=`
   - `entryTimeStart`/`entryTimeEnd` → `>=` / `<=`
   - `issuer` → `bi.issuer LIKE`
-  - `bondYesFlags` → 对 `guarant_flag/inright_flag/yx_flag/cj_flag/std_credit_flag`、私募文案、ABS 标志逐项追加条件，多选 AND
+  - `bondYesFlags` → 对 `guarant_flag/inright_flag/repurchase_flag/redemption_flag/yx_flag/cj_flag/private_flag/std_credit_flag` 与 ABS 标志逐项追加条件，多选 AND
   - `mySecurities==true` → `mbp.id IS NOT NULL`
 - **SELECT**：读取主档 `security_status`、`maturity_date` 和 `delist_date`；`mySecurityPoolId` 取 `mbp.id`。
 - **排序**：`entry_time DESC, id DESC`

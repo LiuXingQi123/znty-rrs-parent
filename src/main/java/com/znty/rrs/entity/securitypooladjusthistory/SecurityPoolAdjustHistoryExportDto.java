@@ -59,6 +59,12 @@ public class SecurityPoolAdjustHistoryExportDto {
     /** 是否含权 */
     private String inrightLabel;
 
+    /** 是否回售 */
+    private String repurchaseLabel;
+
+    /** 是否赎回 */
+    private String redemptionLabel;
+
     /** 是否标准信用债 */
     private String stdCreditLabel;
 }

@@ -31,6 +31,12 @@
             <if test="bondYesFlags != null and bondYesFlags.contains('inright')">
                 AND COALESCE(si.inright_flag, 0) = 1
             </if>
+            <if test="bondYesFlags != null and bondYesFlags.contains('repurchase')">
+                AND COALESCE(si.repurchase_flag, 0) = 1
+            </if>
+            <if test="bondYesFlags != null and bondYesFlags.contains('redemption')">
+                AND COALESCE(si.redemption_flag, 0) = 1
+            </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('stdCredit')">
                 AND si.std_credit_flag = 1
             </if>

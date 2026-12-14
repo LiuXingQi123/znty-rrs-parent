@@ -38,6 +38,8 @@
                , bi.issue_type
                , bi.inner_class
                , bi.inright_flag
+               , bi.redemption_flag
+               , bi.repurchase_flag
                , bi.std_credit_flag
                , bi.security_status
                , bi.delist_date
@@ -104,6 +106,12 @@
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('inright')">
                 AND COALESCE(bi.inright_flag, 0) = 1
+            </if>
+            <if test="bondYesFlags != null and bondYesFlags.contains('repurchase')">
+                AND COALESCE(bi.repurchase_flag, 0) = 1
+            </if>
+            <if test="bondYesFlags != null and bondYesFlags.contains('redemption')">
+                AND COALESCE(bi.redemption_flag, 0) = 1
             </if>
             <if test="bondYesFlags != null and bondYesFlags.contains('stdCredit')">
                 AND bi.std_credit_flag = 1

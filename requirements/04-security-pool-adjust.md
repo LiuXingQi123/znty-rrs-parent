@@ -70,7 +70,7 @@
 
 - 路径：`POST /api/v1/securityPoolAdjust/querySecurityPage`
 - 请求体：`{ securityCode, securityShortName, securityFullName, issuerCode, securityType, issuer, bondYesFlags, pageIndex, pageSize }`
-- 后端：`SecurityPoolAdjustService.querySecurityPage`，`PageHelper.startPage` 分页，SQL 限定 **`dict_security_type.category_type=bond`（债券大类，包含 CRMW 凭证）**，主体、股票、基金由大类过滤，固定排除主档状态为 `D` 的证券。`L` 上市中、`N` 待上市、`U` 未知均可进入候选；按 `wind_code` 前缀匹配，按 `short_name` / `issuer` 包含匹配，`securityType` 精确匹配 `si.security_type`（列表无固定 ORDER BY），INNER JOIN `dict_security_type` 取 `security_type_name`。可选 `bondYesFlags` 多选（`guarant`/`inright`/`yx`/`private`/`abs`/`cj`/`stdCredit`）：勾选即筛对应「是」，多选 AND；`private` 对齐发行方式或内部分类含「私募」，`abs` 为 `absFlag=1` 或类型 `abs`（`abs_all` 不算）。CRMW 凭证可作为人工单券候选，禁投池旗下债券统计与联动也包含 CRMW。
+- 后端：`SecurityPoolAdjustService.querySecurityPage`，`PageHelper.startPage` 分页，SQL 限定 **`dict_security_type.category_type=bond`（债券大类，包含 CRMW 凭证）**，主体、股票、基金由大类过滤，固定排除主档状态为 `D` 的证券。`L` 上市中、`N` 待上市、`U` 未知均可进入候选；按 `wind_code` 前缀匹配，按 `short_name` / `issuer` 包含匹配，`securityType` 精确匹配 `si.security_type`（列表无固定 ORDER BY），INNER JOIN `dict_security_type` 取 `security_type_name`。可选 `bondYesFlags` 多选（`guarant`/`inright`/`repurchase`/`redemption`/`yx`/`private`/`abs`/`cj`/`stdCredit`）：勾选即筛对应「是」，多选 AND；`private` 为 `private_flag=1`，`repurchase` 为 `repurchase_flag=1`，`redemption` 为 `redemption_flag=1`，`abs` 为 `absFlag=1` 或类型 `abs`（`abs_all` 不算）。CRMW 凭证可作为人工单券候选，禁投池旗下债券统计与联动也包含 CRMW。
 - 返回：`PageResult<SecurityInfoDto>`，前端取 `data.records` 与 `data.total`。
 - 参数传递：`SecurityPoolAdjustService.querySecurityPage` 将完整 `SecurityPoolAdjustReq` 传给 Mapper，证券全称和主体编码与其他筛选条件一起绑定，避免拆分参数时遗漏
 

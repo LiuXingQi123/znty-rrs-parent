@@ -105,6 +105,20 @@ public class BatchSecurityCandidateDto {
     private Integer inrightFlag;
 
     /**
+     * 是否可赎回
+     *
+     * 1=是、0=否
+     */
+    private Integer redemptionFlag;
+
+    /**
+     * 可回售性
+     *
+     * 1=是、0=否
+     */
+    private Integer repurchaseFlag;
+
+    /**
      * 是否标准信用债
      *
      * 1=是、0=否、null=未判定

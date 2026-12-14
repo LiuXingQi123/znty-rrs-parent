@@ -45,7 +45,7 @@ public class BatchCrmwPoolAdjustReq extends PageRequest {
     /**
      * 标的证券特征多选（勾选即筛「是」，多个条件同时满足）
      *
-     * guarant=担保、inright=含权、yx=永续、private=私募、abs=ABS、cj=次级、stdCredit=标准信用债
+     * guarant=担保、inright=含权、repurchase=回售、redemption=赎回、yx=永续、private=私募、abs=ABS、cj=次级、stdCredit=标准信用债
      */
     private List<String> bondYesFlags;
 }

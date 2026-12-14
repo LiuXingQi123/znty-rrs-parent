@@ -30,7 +30,7 @@ public class CrmwPoolAdjustReq extends PageRequest {
     /**
      * 是否特征多选（勾选即筛「是」，多选 AND；可绑定证券列表使用）
      *
-     * abs=ABS、guarant=担保、yx=永续、cj=次级、private=私募、inright=含权、stdCredit=标准信用债
+     * abs=ABS、guarant=担保、yx=永续、cj=次级、private=私募、inright=含权、repurchase=回售、redemption=赎回、stdCredit=标准信用债
      */
     private List<String> bondYesFlags;
 

@@ -75,6 +75,20 @@ public class BatchCrmwCandidateDto {
     private Integer inrightFlag;
 
     /**
+     * 标的证券是否可赎回
+     *
+     * 1=是、0=否
+     */
+    private Integer redemptionFlag;
+
+    /**
+     * 标的证券可回售性
+     *
+     * 1=是、0=否
+     */
+    private Integer repurchaseFlag;
+
+    /**
      * 是否标准信用债
      * 接口保留原值，页面仅把 1 显示为是
      *

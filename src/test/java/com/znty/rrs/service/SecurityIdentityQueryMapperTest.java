@@ -68,7 +68,7 @@ public class SecurityIdentityQueryMapperTest {
                 + "rating_bond VARCHAR(20), rating_bondissuer VARCHAR(20), inner_issuer_rating VARCHAR(20), "
                 + "coupon_rate VARCHAR(20), firstissue_date VARCHAR(20), carry_date VARCHAR(20), maturity_date VARCHAR(20), "
                 + "delist_date VARCHAR(20), repurchase_date VARCHAR(20), date_exists DECIMAL(10,2), date_exists_str VARCHAR(30), "
-                + "abs_flag INT, guarant_flag INT, yx_flag INT, cj_flag INT, inright_flag INT, std_credit_flag INT, "
+                + "abs_flag INT, guarant_flag INT, yx_flag INT, cj_flag INT, private_flag INT, inright_flag INT, redemption_flag INT, repurchase_flag INT, std_credit_flag INT, "
                 + "issue_type VARCHAR(30), inner_class VARCHAR(30), guarantor VARCHAR(100), guarantor_id VARCHAR(30), inner_guarantor_rating VARCHAR(20))");
         jdbc.execute("CREATE TABLE dict_security_type (security_type VARCHAR(20), security_type_name VARCHAR(50), "
                 + "category_type VARCHAR(20), is_deleted INT, sort_order INT)");

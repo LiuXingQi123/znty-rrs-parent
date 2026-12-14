@@ -42,7 +42,7 @@ public class SecurityPoolAdjustReq extends PageRequest {
     /**
      * 是否特征多选（勾选即筛「是」，多选 AND）
      *
-     * guarant=担保、inright=含权、yx=永续、private=私募、abs=ABS、cj=次级、stdCredit=标准信用债
+     * guarant=担保、inright=含权、repurchase=回售、redemption=赎回、yx=永续、private=私募、abs=ABS、cj=次级、stdCredit=标准信用债
      */
     private List<String> bondYesFlags;
 
