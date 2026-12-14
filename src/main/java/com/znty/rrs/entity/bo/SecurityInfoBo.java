@@ -43,10 +43,10 @@ public class SecurityInfoBo {
     /** 发行人类型 */
     private String compType;
 
-    /** 发行人 */
+    /** 发行人（ABS 上游初始默认为空，首次调库审批通过后回写选定的权益人/自选权益人，全部出库后保留，再次审批通过可覆盖） */
     private String issuer;
 
-    /** 发行人代码 */
+    /** 发行人代码（ABS 上游初始默认为空，首次调库审批通过后回写选定的权益人/自选权益人代码） */
     private String issuerCode;
 
     /** 币种 */
@@ -190,7 +190,7 @@ public class SecurityInfoBo {
     /** 证券评级 */
     private String ratingBond;
 
-    /** 主体评级 */
+    /** 主体评级（ABS 上游初始默认为空，审批通过后回写权益人主体外评） */
     private String ratingBondissuer;
 
     /** 展望评级 */
@@ -199,7 +199,7 @@ public class SecurityInfoBo {
     /** 证券评级机构 */
     private String ratingBondAgency;
 
-    /** 主体评级机构 */
+    /** 主体评级机构（ABS 上游初始默认为空，审批通过后回写权益人主体外评机构） */
     private String ratingBondissuerAgency;
 
     /** 中债隐含评级 */
@@ -252,7 +252,7 @@ public class SecurityInfoBo {
     /** 质押比率(%) */
     private BigDecimal infoPledgeRatio;
 
-    /** 主体内评分 */
+    /** 主体内评分（ABS 上游初始默认为空，审批通过后回写权益人主体内评） */
     private String innerIssuerRating;
 
     /** 担保人主体内评分 */
@@ -322,4 +322,10 @@ public class SecurityInfoBo {
 
     /** 转股溢价率(%) */
     private BigDecimal convertPremiumRate;
+
+    /** ABS 实际发行人名称（计划管理人/信托/SPV，上游提供且仅展示，非 ABS 为空；ABS 风控权益人存 issuer/issuer_code） */
+    private String absIssuer;
+
+    /** ABS 实际发行人代码（计划管理人/信托/SPV，上游提供且仅展示，非 ABS 为空；ABS 风控权益人存 issuer/issuer_code） */
+    private String absIssuerCode;
 }

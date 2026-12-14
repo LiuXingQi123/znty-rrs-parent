@@ -42,10 +42,12 @@ public interface BatchSecurityCheckMapper {
     List<SelfSelectedRightsHolderDto> querySelfSelectedCompanies(@Param("companyCodes") List<String> companyCodes);
 
     /**
-     * 查询 ABS 的主档确认、在库和在途申请使用的主体
+     * 查询 ABS 当前在库已确认、在库未确认和在途申请占用的主体
+     *
+     * 仅当 ABS 在普通池或 CRMW 池生效在库时返回主档主体代码，全部出库且无在途时不占用主体
      *
      * @param securityCodes 主券与同券实际代码
-     * @return 主体占用记录
+     * @return 主体占用记录列表
      */
     List<Row> queryAbsIdentities(@Param("securityCodes") List<String> securityCodes);
 

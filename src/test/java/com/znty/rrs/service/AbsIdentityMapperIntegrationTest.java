@@ -377,7 +377,7 @@ public class AbsIdentityMapperIntegrationTest {
         }
     }
 
-    /** 成功入库固定主体，完全出清后仍不能更换，原主体继续允许申请 */
+    /** 成功入库后在库期间锁定主体，全部出库且无在途时解锁可换选，同时主档保留上次权益人 */
     @Test
     public void identityLifecycleShouldPersistOnlyOnApprovalAndRemainBoundAfterClear() {
         jdbc.update("INSERT INTO ip_adjust_log(id,security_code,security_type,target_pool_id,audit_status,is_deleted) VALUES (1,'ABS1','abs',101,'00',0)");
@@ -386,6 +386,7 @@ public class AbsIdentityMapperIntegrationTest {
             AbsIdentityService service = new AbsIdentityService();
             ReflectionTestUtils.setField(service, "absIdentityMapper", session.getMapper(AbsIdentityMapper.class));
             ReflectionTestUtils.setField(service, "securityPoolAdjustMapper", session.getMapper(SecurityPoolAdjustMapper.class));
+            // 1. 审批通过前主档未写入，但在途快照占用主体 A，阻止切换为 B
             assertThat(jdbc.queryForObject("SELECT issuer_code FROM rrs_securityinfo", String.class)).isNull();
             assertThatThrownBy(() -> service.validateIdentity("ABS1", "B")).hasMessageContaining("主体[A]");
             IpAdjustLogBo log = new IpAdjustLogBo();
@@ -394,18 +395,21 @@ public class AbsIdentityMapperIntegrationTest {
             log.setAdjustMode("调入");
             service.approveIdentities(Collections.singletonList(log));
             session.commit();
+            // 2. 审批通过落池后，主档回写五字段且在库期间锁定主体 A
             assertThat(jdbc.queryForObject("SELECT issuer_code FROM rrs_securityinfo", String.class)).isEqualTo("A");
             assertThat(jdbc.queryForObject("SELECT rating_bondissuer_agency FROM rrs_securityinfo", String.class)).isEqualTo("R1");
             jdbc.update("UPDATE ip_adjust_log SET audit_status='20'");
             jdbc.update("INSERT INTO ip_pool_status(id,security_code,security_type,target_pool_id,audit_status,is_deleted) VALUES(1,'ABS1','abs',101,'20',0)");
-            assertThatThrownBy(() -> service.validateIdentity("ABS1", "B")).hasMessageContaining("主体[A]");
-            session.rollback(true);
-            jdbc.update("UPDATE ip_pool_status SET is_deleted=1");
             assertThatThrownBy(() -> service.validateIdentity("ABS1", "B"))
                     .hasMessageContaining("主体[A]").hasMessageContaining("不能更换主体");
+            session.rollback(true);
+            // 3. 全部出库且无在途时解锁，允许换选 B，同时主档保留上次权益人 A 且不视为锁定占用
+            jdbc.update("UPDATE ip_pool_status SET is_deleted=1");
+            service.validateIdentity("ABS1", "B");
             service.validateIdentity("ABS1", "A");
             SecurityInfoBo master = session.getMapper(SecurityPoolAdjustMapper.class).querySecurityBoByCode("ABS1");
-            assertThat(service.queryCurrentIdentity(master).getIssuerCode()).isEqualTo("A");
+            assertThat(master.getIssuerCode()).isEqualTo("A");
+            assertThat(service.queryCurrentIdentity(master)).isNull();
             session.rollback(true);
             assertThat(jdbc.queryForObject("SELECT issuer_code FROM ip_adjust_security_snapshot WHERE adjust_log_id=1", String.class)).isEqualTo("A");
         }

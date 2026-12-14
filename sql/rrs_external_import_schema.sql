@@ -37,8 +37,8 @@ CREATE TABLE `rrs_securityinfo`
     `form_desc`                  varchar(20)     DEFAULT NULL COMMENT '证券形式',
     `sec_typename`               varchar(300)    DEFAULT NULL COMMENT '品种类别',
     `comp_type`                  varchar(100)    DEFAULT NULL COMMENT '发行人类型',
-    `issuer`                     varchar(100)    DEFAULT NULL COMMENT '发行人',
-    `issuer_code`                varchar(20)     DEFAULT NULL COMMENT '发行人代码，允许 NULL，不使用空字符串',
+    `issuer`                     varchar(100)    DEFAULT NULL COMMENT '发行人（ABS 上游初始默认为空，首次调库审批通过后回写选定的权益人/自选权益人，全部出库后保留，再次审批通过可覆盖）',
+    `issuer_code`                varchar(20)     DEFAULT NULL COMMENT '发行人代码，允许 NULL，不使用空字符串（ABS 上游初始默认为空，首次调库审批通过后回写选定的权益人/自选权益人代码）',
 
     -- ==========================================
     -- 发行与基本条款信息
@@ -95,10 +95,10 @@ CREATE TABLE `rrs_securityinfo`
     -- 评级相关字段
     -- ==========================================
     `rating_bond`                varchar(10)     DEFAULT NULL COMMENT '债券评级',
-    `rating_bondissuer`          varchar(10)     DEFAULT NULL COMMENT '主体评级',
+    `rating_bondissuer`          varchar(10)     DEFAULT NULL COMMENT '主体评级（ABS 上游初始默认为空，审批通过后回写权益人主体外评）',
     `rating_outlook`             varchar(10)     DEFAULT NULL COMMENT '展望评级',
     `rating_bond_agency`         varchar(400)    DEFAULT NULL COMMENT '债券评级机构',
-    `rating_bondissuer_agency`   varchar(400)    DEFAULT NULL COMMENT '主体评级机构',
+    `rating_bondissuer_agency`   varchar(400)    DEFAULT NULL COMMENT '主体评级机构（ABS 上游初始默认为空，审批通过后回写权益人主体外评机构）',
     `rating_cnbd`                varchar(400)    DEFAULT NULL COMMENT '中债隐含评级',
 
     -- ==========================================
@@ -128,7 +128,7 @@ CREATE TABLE `rrs_securityinfo`
     -- 扩展字段
     -- ==========================================
     `info_pledge_ratio`          decimal(10, 4)  DEFAULT NULL COMMENT '质押比率(%)',
-    `inner_issuer_rating`        varchar(50)     DEFAULT NULL COMMENT '主体内评分',
+    `inner_issuer_rating`        varchar(50)     DEFAULT NULL COMMENT '主体内评分（ABS 上游初始默认为空，审批通过后回写权益人主体内评）',
     `inner_guarantor_rating`     varchar(50)     DEFAULT NULL COMMENT '担保人主体内评分',
     `prompt_reason`              longtext        DEFAULT NULL COMMENT '观察事项',
     `issuer_analysis`            longtext        DEFAULT NULL COMMENT '主体分析，最大输入长度 5000 字',
@@ -146,6 +146,8 @@ CREATE TABLE `rrs_securityinfo`
     `value_analysis`             varchar(1000)   DEFAULT NULL COMMENT '价值投资分析',
     `convert_price`              decimal(10, 4)  DEFAULT NULL COMMENT '转股价(元)',
     `convert_premium_rate`       decimal(10, 4)  DEFAULT NULL COMMENT '转股溢价率(%)',
+    `abs_issuer`                 varchar(256)    DEFAULT NULL COMMENT 'ABS实际发行人名称（计划管理人/信托/SPV，上游提供且仅展示，非 ABS 为空；ABS 风控权益人存 issuer/issuer_code）',
+    `abs_issuer_code`            varchar(20)     DEFAULT NULL COMMENT 'ABS实际发行人代码（计划管理人/信托/SPV，上游提供且仅展示，非 ABS 为空；ABS 风控权益人存 issuer/issuer_code）',
 
     PRIMARY KEY (`wind_code`)
 ) ENGINE = InnoDB

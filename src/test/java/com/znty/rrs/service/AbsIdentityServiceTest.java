@@ -200,14 +200,27 @@ public class AbsIdentityServiceTest {
         return item;
     }
 
-    /** 成功入库留下的 A 永久固定，其他主体在调整说明中展示不可调整原因 */
+    /** 在库或在途占用 A 时锁定不可改选；全部出库且无在途时解锁，允许换选 B 并在审批通过后覆盖回写五字段 */
     @Test
     public void historicalIdentityShouldRemainBoundAfterAllPoolsAndFlowsEnd() {
+        // 1. 在库或在途占用 A 时锁定不可改选，拒绝切换为主体 B
         when(mapper.queryOccupiedIdentityCodes("ABS1")).thenReturn(Collections.singletonList("A"));
         service.validateIdentity("ABS1", "A");
         assertThat(service.queryIdentityFailure("ABS1", "B")).contains("主体[A]", "不能更换主体");
         assertThatThrownBy(() -> service.validateIdentity("ABS1", "B")).isInstanceOf(BizException.class);
         verify(mapper, never()).editApprovedIdentity(any());
+
+        // 2. 全部出库且无在途时 queryOccupiedIdentityCodes 返回空，解除锁定并允许换选 B 后覆盖回写主档五字段
+        when(mapper.queryOccupiedIdentityCodes("ABS1")).thenReturn(Collections.emptyList());
+        assertThat(service.queryCurrentIdentity(master)).isNull();
+        assertThat(service.queryIdentityFailure("ABS1", "B")).isNull();
+        service.validateIdentity("ABS1", "B");
+        when(securityMapper.querySecuritySnapshotDetailByAdjustLogId(12L, "ABS1")).thenReturn(snapshot("B"));
+        service.approveIdentities(Collections.singletonList(log(12L, "调入")));
+        ArgumentCaptor<SecurityInfoBo> captor = ArgumentCaptor.forClass(SecurityInfoBo.class);
+        verify(mapper).editApprovedIdentity(captor.capture());
+        assertThat(captor.getValue().getIssuerCode()).isEqualTo("B");
+        assertThat(captor.getValue().getIssuer()).isEqualTo("主体B");
     }
 
     /** 自动联动入池暂未确认主体时，不把空身份当成冲突 */

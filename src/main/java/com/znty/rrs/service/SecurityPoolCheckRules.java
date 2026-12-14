@@ -636,22 +636,29 @@ class SecurityPoolCheckRules {
     }
 
     /**
-     * 有已确认主体时使用该主体，其余使用全部候选及本次选择
+     * 计算批量校验时 ABS 参与风险判断的主体代码
      *
      * 执行顺序：
-     * 1. 主档已有发行主体时，仅返回该主体代码
-     * 2. 仍未确认时收集批量读取的有效候选，再补入本次证券选择的主体并去重
+     * 1. 仅当 ABS 当前在普通池或 CRMW 池生效在库且主档已有主体代码时，返回该唯一主体代码
+     * 2. 否则收集批量读取的有效关联候选，再补入本次证券选择的主体并去重
      *
      * @param security 本次证券
      * @param data 本批共享数据
-     * @return 筛选出的列表
+     * @return 参与风险校验的主体代码列表
      */
     private List<String> batchAbsRiskCompanies(SecurityInfoBo security, BatchSecurityCheckData data) {
         String code = security.getWindCode();
         SecurityInfoBo master = data.securities.get(code);
-        if (master != null && StringUtils.hasText(master.getIssuerCode())) {
+        // 1. 仅当 ABS 当前在普通池或 CRMW 池生效在库时，主档 issuer_code 才作为唯一已确认风险主体
+        boolean activeInPool = !data.activePools.getOrDefault(code, Collections.emptySet()).isEmpty()
+                || data.absIdentities.getOrDefault(code, Collections.emptyList()).stream()
+                        .anyMatch(row -> !row.isUnconfirmedIdentity() && StringUtils.hasText(row.getCompanyCode())
+                                && master != null && row.getCompanyCode().trim().equals(
+                                        master.getIssuerCode() == null ? null : master.getIssuerCode().trim()));
+        if (activeInPool && master != null && StringUtils.hasText(master.getIssuerCode())) {
             return Collections.singletonList(master.getIssuerCode().trim());
         }
+        // 2. 未在库时合并批量读取的关联候选和本次所选主体
         Set<String> companies = data.ratingCompanies.getOrDefault(code, Collections.emptyList()).stream()
                 .map(RelatedRatingCompanyDto::getCompanyCode).filter(StringUtils::hasText)
                 .collect(Collectors.toCollection(LinkedHashSet::new));

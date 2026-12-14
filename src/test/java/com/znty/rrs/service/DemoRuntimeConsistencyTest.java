@@ -171,12 +171,10 @@ public class DemoRuntimeConsistencyTest {
         verifyGradingScan();
     }
 
-    /** 已成功 ABS 全部出库仍固定主体，首次驳回或撤回不会绑定主档 */
+    /** 已成功 ABS 在库时锁定主体、全部出库且无在途后解锁，首次驳回或撤回不会绑定主档 */
     @Test
     public void absDemoShouldRespectPermanentIdentityAfterExitAndFailedFirstApplications() throws Exception {
-        // 清空已成功样本的当前池，保留历史入库日志和主档身份
-        execute("DELETE FROM ip_pool_status WHERE security_code='108008901.IB'");
-        execute("DELETE FROM ip_pool_status_crmw WHERE security_code='108008901.IB'");
+        // 1. 仍在库时锁定主档权益人 C10008，禁止更换为 C10010
         try (SqlSession session = factory.openSession()) {
             AbsIdentityMapper mapper = session.getMapper(AbsIdentityMapper.class);
             AbsIdentityService identity = new AbsIdentityService();
@@ -184,6 +182,17 @@ public class DemoRuntimeConsistencyTest {
             assertThat(mapper.queryOccupiedIdentityCodes("108008901.IB")).contains("C10008");
             assertThat(identity.queryIdentityFailure("108008901.IB", "C10008")).isNull();
             assertThat(identity.queryIdentityFailure("108008901.IB", "C10010")).contains("C10008");
+        }
+        // 2. 清空当前池且无在途时解锁（主档保留上次权益人不清空），允许换选新权益人 C10010
+        execute("DELETE FROM ip_pool_status WHERE security_code='108008901.IB'");
+        execute("DELETE FROM ip_pool_status_crmw WHERE security_code='108008901.IB'");
+        try (SqlSession session = factory.openSession()) {
+            AbsIdentityMapper mapper = session.getMapper(AbsIdentityMapper.class);
+            AbsIdentityService identity = new AbsIdentityService();
+            ReflectionTestUtils.setField(identity, "absIdentityMapper", mapper);
+            assertThat(mapper.queryOccupiedIdentityCodes("108008901.IB")).isEmpty();
+            assertThat(identity.queryIdentityFailure("108008901.IB", "C10008")).isNull();
+            assertThat(identity.queryIdentityFailure("108008901.IB", "C10010")).isNull();
         }
         for (String status : new String[]{"21", "99"}) {
             // 为从未成功的另一条 ABS 准备终态申请和所选主体快照，不向主档写入身份
@@ -269,7 +278,7 @@ public class DemoRuntimeConsistencyTest {
                     .as("%s ABS 或担保债快照必须记录单一本次评级主体", suffix).isZero();
             assertThat(count("SELECT COUNT(*) FROM ip_adjust_security_snapshot" + suffix + " s"
                     + " WHERE (s.abs_flag=1 OR s.security_type='abs') AND s.guarantor_id<>s.issuer_code"))
-                    .as("%s ABS 评级主体与永久固定主体一致", suffix).isZero();
+                    .as("%s ABS 评级主体与本次选定主体一致", suffix).isZero();
         }
         assertThat(count("SELECT COUNT(*) FROM ip_adjust_log l WHERE l.security_type<>'company' AND"
                 + " ((l.pool_type<>'crmw' AND (SELECT COUNT(*) FROM ip_adjust_security_snapshot s WHERE s.adjust_log_id=l.id AND s.wind_code=l.security_code AND s.is_deleted=0)<>1)"

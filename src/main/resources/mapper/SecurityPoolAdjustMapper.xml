@@ -1599,28 +1599,30 @@
     <insert id="addAdjustSecuritySnapshot" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO ip_adjust_security_snapshot (
             adjust_log_id, submitter_id, submit_time, wind_code, full_name, short_name
-            , issuer, issuer_code, issue_amountplan, coupon_rate, date_inright_exists, carry_date
-            , maturity_date, info_pledge_ratio, rating_bond_agency, rating_bond, rating_bondissuer, rating_outlook
-            , guarantor, guarantor_id, agency_name, inner_issuer_rating, security_type, sec_typename
-            , date_call_exists, inner_guarantor_rating, date_exists, date_exists_str, fund_use, prompt_reason
-            , issuer_analysis, security_analysis, value_analysis, convert_price, convert_premium_rate, date_next
-            , delist_date, term_year, term_day, maturityembedded_desc, comp_type, issue_amountact
-            , date_repurchase_exists, abs_flag, private_flag, yx_flag, cj_flag, inright_flag
-            , std_credit_flag, guarant_flag, guarant_type, rating_bondissuer_agency, agency_nameid, bond_biz_type, abs_originator_name
-            , abs_share_ratio, expected_maturity_date, legal_maturity_date, abs_report_org, abs_custodian, company_selector
-            , extra_ind_1, extra_ind_2, extra_ind_3, is_deleted, crte_time, updt_time
+            , issuer, issuer_code, abs_issuer, abs_issuer_code, issue_amountplan, coupon_rate
+            , date_inright_exists, carry_date, maturity_date, info_pledge_ratio, rating_bond_agency, rating_bond
+            , rating_bondissuer, rating_outlook, guarantor, guarantor_id, agency_name, inner_issuer_rating
+            , security_type, sec_typename, date_call_exists, inner_guarantor_rating, date_exists, date_exists_str
+            , fund_use, prompt_reason, issuer_analysis, security_analysis, value_analysis, convert_price
+            , convert_premium_rate, date_next, delist_date, term_year, term_day, maturityembedded_desc
+            , comp_type, issue_amountact, date_repurchase_exists, abs_flag, private_flag, yx_flag
+            , cj_flag, inright_flag, std_credit_flag, guarant_flag, guarant_type, rating_bondissuer_agency
+            , agency_nameid, bond_biz_type, abs_originator_name, abs_share_ratio, expected_maturity_date, legal_maturity_date
+            , abs_report_org, abs_custodian, company_selector, extra_ind_1, extra_ind_2, extra_ind_3
+            , is_deleted, crte_time, updt_time
         ) VALUES (
             #{adjustLogId}, #{submitterId}, #{submitTime}, #{windCode}, #{fullName}, #{shortName}
-            , #{issuer}, #{issuerCode}, #{issueAmountplan}, #{couponRate}, #{dateInrightExists}, #{carryDate}
-            , #{maturityDate}, #{infoPledgeRatio}, #{ratingBondAgency}, #{ratingBond}, #{ratingBondissuer}, #{ratingOutlook}
-            , #{guarantor}, #{guarantorId}, #{agencyName}, #{innerIssuerRating}, #{securityType}, #{secTypename}
-            , #{dateCallExists}, #{innerGuarantorRating}, #{dateExists}, #{dateExistsStr}, #{fundUse}, #{promptReason}
-            , #{issuerAnalysis}, #{securityAnalysis}, #{valueAnalysis}, #{convertPrice}, #{convertPremiumRate}, #{dateNext}
-            , #{delistDate}, #{termYear}, #{termDay}, #{maturityembeddedDesc}, #{compType}, #{issueAmountact}
-            , #{dateRepurchaseExists}, #{absFlag}, #{privateFlag}, #{yxFlag}, #{cjFlag}, #{inrightFlag}
-            , #{stdCreditFlag}, #{guarantFlag}, #{guarantType}, #{ratingBondissuerAgency}, #{agencyNameid}, #{bondBizType}, #{absOriginatorName}
-            , #{absShareRatio}, #{expectedMaturityDate}, #{legalMaturityDate}, #{absReportOrg}, #{absCustodian}, #{companySelector}
-            , #{extraInd1}, #{extraInd2}, #{extraInd3}, #{isDeleted}, #{crteTime}, #{updtTime}
+            , #{issuer}, #{issuerCode}, #{absIssuer}, #{absIssuerCode}, #{issueAmountplan}, #{couponRate}
+            , #{dateInrightExists}, #{carryDate}, #{maturityDate}, #{infoPledgeRatio}, #{ratingBondAgency}, #{ratingBond}
+            , #{ratingBondissuer}, #{ratingOutlook}, #{guarantor}, #{guarantorId}, #{agencyName}, #{innerIssuerRating}
+            , #{securityType}, #{secTypename}, #{dateCallExists}, #{innerGuarantorRating}, #{dateExists}, #{dateExistsStr}
+            , #{fundUse}, #{promptReason}, #{issuerAnalysis}, #{securityAnalysis}, #{valueAnalysis}, #{convertPrice}
+            , #{convertPremiumRate}, #{dateNext}, #{delistDate}, #{termYear}, #{termDay}, #{maturityembeddedDesc}
+            , #{compType}, #{issueAmountact}, #{dateRepurchaseExists}, #{absFlag}, #{privateFlag}, #{yxFlag}
+            , #{cjFlag}, #{inrightFlag}, #{stdCreditFlag}, #{guarantFlag}, #{guarantType}, #{ratingBondissuerAgency}
+            , #{agencyNameid}, #{bondBizType}, #{absOriginatorName}, #{absShareRatio}, #{expectedMaturityDate}, #{legalMaturityDate}
+            , #{absReportOrg}, #{absCustodian}, #{companySelector}, #{extraInd1}, #{extraInd2}, #{extraInd3}
+            , #{isDeleted}, #{crteTime}, #{updtTime}
         )
     </insert>
 
@@ -1632,6 +1634,8 @@
                , snap.short_name
                , snap.issuer
                , snap.issuer_code
+               , snap.abs_issuer
+               , snap.abs_issuer_code
                , snap.issue_amountplan
                , snap.coupon_rate
                , snap.date_inright_exists
@@ -1697,6 +1701,8 @@
                , snap.short_name
                , snap.issuer
                , snap.issuer_code
+               , snap.abs_issuer
+               , snap.abs_issuer_code
                , snap.issue_amountplan
                , snap.coupon_rate
                , snap.date_inright_exists

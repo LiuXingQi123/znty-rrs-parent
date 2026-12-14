@@ -8,20 +8,39 @@
         维护联动提醒（ip_grade_rule_alert）和待确认入池日志（ip_adjust_log）
     -->
 
-    <!-- 只返回已确认或在途申请中的非空主体，自动联动入池的未确认身份不占用主体代码 -->
+    <!-- 返回当前在库或存在在途申请时占用的 ABS 主体代码；全部出库且无在途时解锁，允许换选新权益人 -->
     <select id="queryOccupiedIdentityCodes" resultType="java.lang.String">
         SELECT si.issuer_code
         FROM rrs_securityinfo si
         WHERE si.wind_code = #{securityCode}
           AND si.issuer_code IS NOT NULL
+          AND (
+              EXISTS (
+                  SELECT 1
+                  FROM ip_pool_status ps
+                  WHERE ps.security_code = si.wind_code
+                    AND ps.audit_status = '20'
+                    AND ps.is_deleted = 0
+              )
+              OR EXISTS (
+                  SELECT 1
+                  FROM ip_pool_status_crmw ps
+                  WHERE ps.security_code = si.wind_code
+                    AND ps.audit_status = '20'
+                    AND ps.is_deleted = 0
+              )
+          )
         UNION ALL
         SELECT snap.issuer_code
         FROM ip_adjust_log log
         LEFT JOIN ip_adjust_security_snapshot snap ON snap.adjust_log_id = log.id
                                                   AND snap.wind_code = log.security_code
                                                   AND snap.is_deleted = 0
-        WHERE log.security_code = #{securityCode} AND log.audit_status IN ('00', '11') AND log.is_deleted = 0
-          AND snap.issuer_code IS NOT NULL AND TRIM(snap.issuer_code) != ''
+        WHERE log.security_code = #{securityCode}
+          AND log.audit_status IN ('00', '11')
+          AND log.is_deleted = 0
+          AND snap.issuer_code IS NOT NULL
+          AND TRIM(snap.issuer_code) != ''
           AND (log.pool_type IS NULL OR log.pool_type != 'crmw' OR log.crmw_scode IS NULL)
         UNION ALL
         SELECT snap.issuer_code
@@ -29,18 +48,37 @@
         LEFT JOIN ip_adjust_security_snapshot_crmw snap ON snap.adjust_log_id = log.id
                                                        AND snap.wind_code = log.security_code
                                                        AND snap.is_deleted = 0
-        WHERE log.security_code = #{securityCode} AND log.audit_status IN ('00', '11') AND log.is_deleted = 0
-          AND snap.issuer_code IS NOT NULL AND TRIM(snap.issuer_code) != ''
+        WHERE log.security_code = #{securityCode}
+          AND log.audit_status IN ('00', '11')
+          AND log.is_deleted = 0
+          AND snap.issuer_code IS NOT NULL
+          AND TRIM(snap.issuer_code) != ''
           AND log.pool_type = 'crmw'
           AND log.crmw_scode IS NOT NULL
     </select>
 
-    <!-- 从证券主档读取非空白的主体代码 -->
+    <!-- 仅当 ABS 当前在普通池或 CRMW 池生效在库时返回已确认主体代码，全部出库后返回空以便按新选权益人校验 -->
     <select id="queryConfirmedIdentityCode" resultType="java.lang.String">
         SELECT si.issuer_code
         FROM rrs_securityinfo si
         WHERE si.wind_code = #{securityCode}
           AND si.issuer_code IS NOT NULL
+          AND (
+              EXISTS (
+                  SELECT 1
+                  FROM ip_pool_status ps
+                  WHERE ps.security_code = si.wind_code
+                    AND ps.audit_status = '20'
+                    AND ps.is_deleted = 0
+              )
+              OR EXISTS (
+                  SELECT 1
+                  FROM ip_pool_status_crmw ps
+                  WHERE ps.security_code = si.wind_code
+                    AND ps.audit_status = '20'
+                    AND ps.is_deleted = 0
+              )
+          )
         LIMIT 1
     </select>
 

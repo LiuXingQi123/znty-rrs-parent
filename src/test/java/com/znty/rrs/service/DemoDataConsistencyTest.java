@@ -66,10 +66,10 @@ public class DemoDataConsistencyTest {
         }
     }
 
-    /** 从未成功的 ABS 五字段留空，曾成功入库的 ABS 永久保留主体身份 */
+    /** 从未成功的 ABS 五字段留空，曾成功入库的 ABS 主档保留上次选定的权益人五字段 */
     @Test
     public void absDemoShouldMatchSuccessfulInboundHistory() throws Exception {
-        // 永久身份由成功入库历史决定，全部出库后仍不能按未在库样本清空
+        // 曾成功入库的 ABS 全部出库后主档仍保留上次权益人五字段（供预选和定时任务读取，不再清空）
         Set<String> successfulCodes = new HashSet<>();
         for (Map<String, String> log : readRows("rrs_security_pool_adjust_demo_data.sql", "ip_adjust_log")) {
             if ("20".equals(log.get("audit_status")) && "调入".equals(log.get("adjust_mode"))) {

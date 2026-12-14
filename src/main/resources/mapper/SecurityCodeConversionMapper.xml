@@ -307,7 +307,7 @@
     <insert id="addSecuritySnapshotFromSource">
         INSERT INTO ip_adjust_security_snapshot (
             adjust_log_id, submitter_id, submit_time, wind_code, full_name, short_name
-            , issuer, issuer_code, issue_amountplan, coupon_rate, date_inright_exists, carry_date
+            , issuer, issuer_code, abs_issuer, abs_issuer_code, issue_amountplan, coupon_rate, date_inright_exists, carry_date
             , maturity_date, info_pledge_ratio, rating_bond_agency, rating_bond, rating_bondissuer, rating_outlook
             , guarantor, guarantor_id, agency_name, inner_issuer_rating, security_type, sec_typename
             , date_call_exists, inner_guarantor_rating, date_exists, date_exists_str, fund_use, prompt_reason
@@ -326,6 +326,8 @@
                , CASE WHEN #{formal} = 1 THEN #{bo.shortName} ELSE source_row.short_name END
                , source_row.issuer
                , source_row.issuer_code
+               , source_row.abs_issuer
+               , source_row.abs_issuer_code
                , source_row.issue_amountplan
                , source_row.coupon_rate
                , source_row.date_inright_exists
@@ -396,7 +398,7 @@
     <insert id="addSecuritySnapshotFromMaster">
         INSERT INTO ip_adjust_security_snapshot (
             adjust_log_id, submitter_id, submit_time, wind_code, full_name, short_name
-            , issuer, issuer_code, issue_amountplan, coupon_rate, date_inright_exists, carry_date
+            , issuer, issuer_code, abs_issuer, abs_issuer_code, issue_amountplan, coupon_rate, date_inright_exists, carry_date
             , maturity_date, info_pledge_ratio, rating_bond_agency, rating_bond, rating_bondissuer, rating_outlook
             , guarantor, guarantor_id, agency_name, inner_issuer_rating, security_type, sec_typename
             , date_call_exists, inner_guarantor_rating, date_exists, date_exists_str, fund_use, prompt_reason
@@ -415,6 +417,8 @@
                , source_row.short_name
                , source_row.issuer
                , source_row.issuer_code
+               , source_row.abs_issuer
+               , source_row.abs_issuer_code
                , source_row.issue_amountplan
                , source_row.coupon_rate
                , source_row.date_inright_exists
@@ -606,7 +610,7 @@
         INSERT INTO ip_adjust_security_snapshot_crmw (
             adjust_log_id, submitter_id, submit_time, crmw_name, crmw_scode, crmw_mktcode
             , crmw_stype, wind_code, full_name, short_name, issuer, issuer_code
-            , issue_amountplan, coupon_rate, date_inright_exists, carry_date, maturity_date, info_pledge_ratio
+            , abs_issuer, abs_issuer_code, issue_amountplan, coupon_rate, date_inright_exists, carry_date, maturity_date, info_pledge_ratio
             , rating_bond_agency, rating_bond, rating_bondissuer, rating_outlook, guarantor, guarantor_id
             , agency_name, inner_issuer_rating, security_type, sec_typename, date_call_exists, inner_guarantor_rating
             , date_exists, date_exists_str, fund_use, prompt_reason, issuer_analysis, security_analysis
@@ -645,6 +649,8 @@
                , CASE WHEN #{formal} = 1 THEN #{bo.shortName} ELSE source_row.short_name END
                , source_row.issuer
                , source_row.issuer_code
+               , source_row.abs_issuer
+               , source_row.abs_issuer_code
                , source_row.issue_amountplan
                , source_row.coupon_rate
                , source_row.date_inright_exists
@@ -716,7 +722,7 @@
         INSERT INTO ip_adjust_security_snapshot_crmw (
             adjust_log_id, submitter_id, submit_time, crmw_name, crmw_scode, crmw_mktcode
             , crmw_stype, wind_code, full_name, short_name, issuer, issuer_code
-            , issue_amountplan, coupon_rate, date_inright_exists, carry_date, maturity_date, info_pledge_ratio
+            , abs_issuer, abs_issuer_code, issue_amountplan, coupon_rate, date_inright_exists, carry_date, maturity_date, info_pledge_ratio
             , rating_bond_agency, rating_bond, rating_bondissuer, rating_outlook, guarantor, guarantor_id
             , agency_name, inner_issuer_rating, security_type, sec_typename, date_call_exists, inner_guarantor_rating
             , date_exists, date_exists_str, fund_use, prompt_reason, issuer_analysis, security_analysis
@@ -739,6 +745,8 @@
                , source_row.short_name
                , source_row.issuer
                , source_row.issuer_code
+               , source_row.abs_issuer
+               , source_row.abs_issuer_code
                , source_row.issue_amountplan
                , source_row.coupon_rate
                , source_row.date_inright_exists

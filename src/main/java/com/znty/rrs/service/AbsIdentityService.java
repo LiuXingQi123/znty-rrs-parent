@@ -33,7 +33,7 @@ import java.util.TreeMap;
  * 校验 ABS 债券的主体身份，并保存申请快照和审批通过后的主体信息
  *
  * 承担身份判定、选择校验、位置占用查询、审批落档与申请快照五类职责：
- * 同一 ABS 的全部有效在库与未结束申请只能有一个主体代码，首次审核通过后永久固定
+ * 同一 ABS 的全部有效在库与未结束申请只能有一个主体代码，全部出库且无在途申请时解锁可换选
  * 主体联动与规则提醒见 {@link AbsCompanySyncService}，评级主体候选缓存见 {@link AbsRatingCompanyCache}
  */
 @Service
@@ -257,7 +257,7 @@ public class AbsIdentityService {
      *
      * 执行顺序：
      * 1. 查询所有池的有效在库和在途身份
-     * 2. 检查主体是否与成功入库后固定的主档及未结束申请一致
+     * 2. 检查主体是否与当前在库或未结束申请占用的主体一致
      *
      * @param securityCode 证券代码
      * @param companyCode 本次主体代码
@@ -352,7 +352,7 @@ public class AbsIdentityService {
             if (code == null || code.trim().isEmpty()) continue;
             if (!companyCode.equals(code)) {
                 return "ABS[" + securityCode + "]已绑定或存在在途主体[" + code
-                        + "]，不能以主体[" + companyCode + "]调整；首次人工确认主体成功入库后，即使全部出库且流程结束也不能更换主体";
+                        + "]，不能以主体[" + companyCode + "]调整；ABS 在库或存在在途申请期间不能更换主体，全部出库且无在途流程后方可换选";
             }
         }
         return null;
@@ -615,7 +615,7 @@ public class AbsIdentityService {
     }
 
     /**
-     * 为申请页面提供已固定或在途占用的主体，成功入库后出清仍沿用原主体
+     * 为申请页面提供当前在库或在途占用的主体，全部出库且无在途时返回空以便自由换选
      *
      * 执行顺序：
      * 1. 检查所有在库和在途身份是否一致
@@ -663,7 +663,7 @@ public class AbsIdentityService {
     }
 
     /**
-     * 批量筛选 ABS 并恢复固定或在途占用的唯一主体
+     * 批量筛选 ABS 并恢复当前在库或在途占用的唯一主体
      *
      * 执行顺序：
      * 1. 每批最多一千个代码读取 ABS 主档

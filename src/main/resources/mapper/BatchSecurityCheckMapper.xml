@@ -109,12 +109,28 @@
                 #{code}
             </foreach>
         )
-        <!-- 合并主档已确认主体、在池未确认记录和普通及 CRMW 在途快照，标记主体是否未确认 -->
+        <!-- 合并当前在库已确认主体、在池未确认记录和普通及 CRMW 在途快照；全部出库且无在途时解锁 -->
         SELECT si.wind_code AS security_code
                , si.issuer_code AS company_code
                , 0 AS unconfirmed_identity
         FROM requested_security si
         WHERE si.issuer_code IS NOT NULL
+          AND (
+              EXISTS (
+                  SELECT 1
+                  FROM ip_pool_status ps
+                  WHERE ps.security_code = si.wind_code
+                    AND ps.audit_status = '20'
+                    AND ps.is_deleted = 0
+              )
+              OR EXISTS (
+                  SELECT 1
+                  FROM ip_pool_status_crmw ps
+                  WHERE ps.security_code = si.wind_code
+                    AND ps.audit_status = '20'
+                    AND ps.is_deleted = 0
+              )
+          )
         UNION ALL
         SELECT si.wind_code
                , NULL

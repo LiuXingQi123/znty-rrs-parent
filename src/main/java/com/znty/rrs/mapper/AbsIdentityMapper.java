@@ -17,19 +17,19 @@ import java.util.List;
 public interface AbsIdentityMapper {
 
     /**
-     * 查询 ABS 已确认或被在途申请占用的主体代码
+     * 查询 ABS 当前在库或被在途申请占用的主体代码
      *
-     * 读取主档及普通、CRMW 在途快照，排除空白主体代码。同一主体可能来自多条记录
+     * 仅当 ABS 在普通池或 CRMW 池生效在库时读取主档主体代码，再合并普通及 CRMW 在途快照并排除空白主体代码，全部出库且无在途时返回空列表
      *
      * @param securityCode ABS 证券代码
-     * @return 已确认或被在途申请占用的主体代码列表
+     * @return 当前在库或被在途申请占用的主体代码列表
      */
     List<String> queryOccupiedIdentityCodes(@Param("securityCode") String securityCode);
 
     /**
      * 判断 ABS 是否存在主体未确认的在池记录或在途申请
      *
-     * 普通池和 CRMW 池的在池记录按主档判断。在途申请没有有效快照，或快照中的主体代码为空白时，也视为未确认
+     * 普通池和 CRMW 池的在池记录按主档判断，在途申请没有有效快照或快照中的主体代码为空白时也视为未确认
      *
      * @param securityCode ABS 证券代码
      * @return 存在未确认主体的生效池状态或未结束申请时为 true
@@ -37,10 +37,12 @@ public interface AbsIdentityMapper {
     boolean queryUnconfirmedActiveOrPending(@Param("securityCode") String securityCode);
 
     /**
-     * 查询 ABS 主档中已确认的主体代码
+     * 查询 ABS 当前在库且主档已确认的主体代码
+     *
+     * 仅当 ABS 在普通池或 CRMW 池生效在库时返回主档非空白主体代码，全部出库后返回 null
      *
      * @param securityCode ABS 证券代码
-     * @return 非空白的主档主体代码，未找到时为 null
+     * @return 当前在库时的主档主体代码，未在库或未确认时为 null
      */
     String queryConfirmedIdentityCode(@Param("securityCode") String securityCode);
 

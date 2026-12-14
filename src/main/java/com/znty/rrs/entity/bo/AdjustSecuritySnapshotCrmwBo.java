@@ -46,11 +46,17 @@ public class AdjustSecuritySnapshotCrmwBo {
     /** 证券简称 */
     private String shortName;
 
-    /** 发行人 */
+    /** 发行人（ABS 主档初始为空，调库提交快照存本次选定的权益人/自选权益人） */
     private String issuer;
 
-    /** 发行人代码 */
+    /** 发行人代码（ABS 主档初始为空，调库提交快照存本次选定的权益人/自选权益人代码） */
     private String issuerCode;
+
+    /** ABS 实际发行人名称（计划管理人/信托/SPV，仅展示，非 ABS 为空） */
+    private String absIssuer;
+
+    /** ABS 实际发行人代码（计划管理人/信托/SPV，仅展示，非 ABS 为空） */
+    private String absIssuerCode;
 
     /** 发行规模(亿元) */
     private BigDecimal issueAmountplan;
