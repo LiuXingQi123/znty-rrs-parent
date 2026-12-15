@@ -4,7 +4,7 @@
 -- 独立股票脚本，不纳入 INIT_SCHEMA / INIT_DEMO / RESET_ALL。
 -- 说明：
 --   1. 覆盖全部 6 种审核状态（00/11/20/21/99/-1）与全部 6 种调整类型
---      （手工调整/联动调整/互斥调整/手工批量调整/Excel导入/清空目标池）
+--      （手工调整/联动调整/互斥调整/手动批量调整/Excel导入/清空目标池）
 --   2. 覆盖特殊校验前置场景：
 --      - 同顶级池组在途冲突（STOCK001.SH 在 109 审批中，STOCK007.SH 在 108 调出审批中）
 --      - 驳回待修改（STOCK002.SZ 在 109 停在 11504 修改节点）
@@ -14,7 +14,7 @@
 --      - 硬性调出限制（STOCK018.SZ 同时在 124 与 109，调出 124 受 out_restrict=109 阻断）
 --      - 弹性调入提示 & 调出互斥阻断（STOCK021.SH 同时在 133 与 108）
 --   3. 仅单笔手工/联动/互斥日志写入 ip_adjust_stock_snapshot（含历史价格快照差异）；
---      手工批量调整/Excel导入/清空目标池不写快照（详情页自动回退实时主档）
+--      手动批量调整/Excel导入/清空目标池不写快照（详情页自动回退实时主档）
 -- ============================================================
 USE `znty_rrs`;
 SET NAMES utf8mb4;
@@ -37,7 +37,7 @@ TRUNCATE TABLE `ip_pool_status_stock`;
 TRUNCATE TABLE `ip_adjust_log_stock`;
 
 -- ----------------------------------------------------------------------------
--- 股票调库记录样例（36 条）
+-- 股票调库记录样例（37 条）
 -- ----------------------------------------------------------------------------
 INSERT INTO `ip_adjust_log_stock` (
     `id`, `stock_code`, `stock_name`, `stock_short_name`, `security_type`, `industry_code`,
@@ -49,7 +49,7 @@ INSERT INTO `ip_adjust_log_stock` (
 (1, 'STOCK001.SH', '晨曦林业股份有限公司', '晨曦林业', 'a_share', 'A02', '林业', 'buy', 'overweight', '手工调整', '调入', 'STOCK_DEMO_001', 106, '基础库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '20', '2', '研究员1', '独立股票调库演示：20', '演示研究意见', DATE_SUB(NOW(), INTERVAL 40 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY), 0, DATE_SUB(NOW(), INTERVAL 40 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY)),
 (2, 'STOCK002.SZ', '海蓝渔业股份有限公司', '海蓝渔业', 'a_share', 'A04', '渔业', 'overweight', 'buy', '手工调整', '调入', 'STOCK_DEMO_002', 106, '基础库', 'stock', 117, 'stock:fast-inbound', 'fastInbound', '20', '5', '研究员4', '独立股票调库演示：20', '演示研究意见', DATE_SUB(NOW(), INTERVAL 38 DAY), DATE_SUB(NOW(), INTERVAL 38 DAY), DATE_SUB(NOW(), INTERVAL 38 DAY), 0, DATE_SUB(NOW(), INTERVAL 38 DAY), DATE_SUB(NOW(), INTERVAL 38 DAY)),
 (3, 'STOCK003.SH', '远景科技股份有限公司', '远景科技', 'a_share', 'I65', '软件和信息技术服务业', 'neutral', 'overweight', '手工调整', '调入', 'STOCK_DEMO_003', 107, '重点库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '20', '2', '研究员1', '独立股票调库演示：20', '演示研究意见', DATE_SUB(NOW(), INTERVAL 36 DAY), DATE_SUB(NOW(), INTERVAL 35 DAY), DATE_SUB(NOW(), INTERVAL 35 DAY), 0, DATE_SUB(NOW(), INTERVAL 36 DAY), DATE_SUB(NOW(), INTERVAL 35 DAY)),
-(4, 'STOCK004.SZ', '华信制造股份有限公司', '华信制造', 'a_share', 'C35', '专用设备制造业', 'underweight', 'neutral', '手工调整', '调入', 'STOCK_DEMO_004', 109, '核心库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '20', '5', '研究员4', '独立股票调库演示：20（历史已入核心库，已过冻结期）', '演示研究意见', DATE_SUB(NOW(), INTERVAL 45 DAY), DATE_SUB(NOW(), INTERVAL 44 DAY), DATE_SUB(NOW(), INTERVAL 44 DAY), 0, DATE_SUB(NOW(), INTERVAL 45 DAY), DATE_SUB(NOW(), INTERVAL 44 DAY)),
+(4, 'STOCK004.SZ', '华信制造股份有限公司', '华信制造', 'a_share', 'C35', '专用设备制造业', 'overweight', 'buy', '手工调整', '调入', 'STOCK_DEMO_004', 109, '核心库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '20', '5', '研究员4', '独立股票调库演示：20（历史已入核心库，已过冻结期）', '演示研究意见', DATE_SUB(NOW(), INTERVAL 45 DAY), DATE_SUB(NOW(), INTERVAL 44 DAY), DATE_SUB(NOW(), INTERVAL 44 DAY), 0, DATE_SUB(NOW(), INTERVAL 45 DAY), DATE_SUB(NOW(), INTERVAL 44 DAY)),
 (5, 'STOCK005.HK', '港湾医药控股有限公司', '港湾医药', 'hk_share', 'C27', '医药制造业', 'buy', 'neutral', '手工调整', '调入', 'STOCK_DEMO_005', 141, '港股基础库', 'stock', 117, 'stock:fast-inbound', 'fastInbound', '20', '2', '研究员1', '独立股票调库演示：20', '演示研究意见', DATE_SUB(NOW(), INTERVAL 32 DAY), DATE_SUB(NOW(), INTERVAL 32 DAY), DATE_SUB(NOW(), INTERVAL 32 DAY), 0, DATE_SUB(NOW(), INTERVAL 32 DAY), DATE_SUB(NOW(), INTERVAL 32 DAY)),
 (6, 'STOCK006.HK', '星河科技控股有限公司', '星河科技', 'hk_share', 'I65', '软件和信息技术服务业', 'overweight', 'buy', '手工调整', '调入', 'STOCK_DEMO_006', 120, '兴业科技创新产品库H股', 'stock_product', 115, 'stock:normal-inbound', 'normalInbound', '20', '5', '研究员4', '独立股票调库演示：20（符合科技行业限制）', '演示研究意见', DATE_SUB(NOW(), INTERVAL 30 DAY), DATE_SUB(NOW(), INTERVAL 29 DAY), DATE_SUB(NOW(), INTERVAL 29 DAY), 0, DATE_SUB(NOW(), INTERVAL 30 DAY), DATE_SUB(NOW(), INTERVAL 29 DAY)),
 (7, 'STOCK007.SH', '青山食品股份有限公司', '青山食品', 'a_share', 'C14', '食品制造业', 'sell', 'underweight', '手工调整', '调入', 'STOCK_DEMO_007', 108, '限制类股票库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '20', '2', '研究员1', '触发风控纳入限制类股票库，同步互斥调出基础库', '演示研究意见', DATE_SUB(NOW(), INTERVAL 28 DAY), DATE_SUB(NOW(), INTERVAL 27 DAY), DATE_SUB(NOW(), INTERVAL 27 DAY), 0, DATE_SUB(NOW(), INTERVAL 28 DAY), DATE_SUB(NOW(), INTERVAL 27 DAY)),
@@ -62,7 +62,7 @@ INSERT INTO `ip_adjust_log_stock` (
 (14, 'STOCK014.SH', '缺行情林业股份有限公司', '缺行情林业', 'a_share', 'A02', '林业', NULL, NULL, '手工调整', '调入', 'STOCK_DEMO_014', 107, '重点库', 'stock', 117, 'stock:fast-inbound', 'fastInbound', '20', '5', '研究员4', '缺行情空值边界股快速入库', '演示研究意见', DATE_SUB(NOW(), INTERVAL 19 DAY), DATE_SUB(NOW(), INTERVAL 19 DAY), DATE_SUB(NOW(), INTERVAL 19 DAY), 0, DATE_SUB(NOW(), INTERVAL 19 DAY), DATE_SUB(NOW(), INTERVAL 19 DAY)),
 (15, 'STOCK003.SH', '远景科技股份有限公司', '远景科技', 'a_share', 'I65', '软件和信息技术服务业', 'neutral', 'overweight', '手工调整', '调出', 'STOCK_DEMO_015', 106, '基础库', 'stock', 118, 'stock:fast-outbound', 'fastOutbound', '20', '2', '研究员1', '快速调出基础库演示', '演示研究意见', DATE_SUB(NOW(), INTERVAL 18 DAY), DATE_SUB(NOW(), INTERVAL 18 DAY), NULL, 0, DATE_SUB(NOW(), INTERVAL 18 DAY), DATE_SUB(NOW(), INTERVAL 18 DAY)),
 (16, 'STOCK001.SH', '晨曦林业股份有限公司', '晨曦林业', 'a_share', 'A02', '林业', 'buy', 'overweight', '手工调整', '调入', 'STOCK_DEMO_016', 109, '核心库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '00', '2', '研究员1', '核心库入库审批中（研究员4待复核；测试同池组在途冲突）', '建议纳入核心库', DATE_SUB(NOW(), INTERVAL 1 DAY), NULL, NULL, 0, DATE_SUB(NOW(), INTERVAL 1 DAY), DATE_SUB(NOW(), INTERVAL 1 DAY)),
-(17, 'STOCK002.SZ', '海蓝渔业股份有限公司', '海蓝渔业', 'a_share', 'A04', '渔业', 'overweight', 'buy', '手工调整', '调入', 'STOCK_DEMO_017', 109, '核心库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '11', '5', '研究员4', '申请调入核心库，待修改重提', '请补充内部股票研究报告', DATE_SUB(NOW(), INTERVAL 2 DAY), NULL, NULL, 0, DATE_SUB(NOW(), INTERVAL 2 DAY), DATE_SUB(NOW(), INTERVAL 1 DAY)),
+(17, 'STOCK002.SZ', '海蓝渔业股份有限公司', '海蓝渔业', 'a_share', 'A04', '渔业', 'overweight', 'buy', '手工调整', '调入', 'STOCK_DEMO_017', 109, '核心库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '11', '5', '研究员4', '申请调入核心库，待修改重提', '请补充内部股票研究报告', DATE_SUB(NOW(), INTERVAL 2 DAY), DATE_SUB(NOW(), INTERVAL 1 DAY), NULL, 0, DATE_SUB(NOW(), INTERVAL 2 DAY), DATE_SUB(NOW(), INTERVAL 1 DAY)),
 (18, 'STOCK004.SZ', '华信制造股份有限公司', '华信制造', 'a_share', 'C35', '专用设备制造业', 'underweight', 'neutral', '手工调整', '调入', 'STOCK_DEMO_018', 107, '重点库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '21', '5', '研究员4', '独立股票调库演示：21 审批驳回', '评级偏弱，不同意调入', DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 14 DAY), NULL, 0, DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 14 DAY)),
 (19, 'STOCK005.HK', '港湾医药控股有限公司', '港湾医药', 'hk_share', 'C27', '医药制造业', 'buy', 'neutral', '手工调整', '调入', 'STOCK_DEMO_019', 142, '港股核心库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '99', '2', '研究员1', '独立股票调库演示：99 发起人撤回', '发起人主动撤回', DATE_SUB(NOW(), INTERVAL 14 DAY), DATE_SUB(NOW(), INTERVAL 13 DAY), NULL, 0, DATE_SUB(NOW(), INTERVAL 14 DAY), DATE_SUB(NOW(), INTERVAL 13 DAY)),
 (20, 'STOCK006.HK', '星河科技控股有限公司', '星河科技', 'hk_share', 'I65', '软件和信息技术服务业', 'overweight', 'buy', '手工调整', '调入', 'STOCK_DEMO_020', 143, '港股重点库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '-1', '5', '研究员4', '独立股票调库演示：-1 无效草稿', '作废记录', DATE_SUB(NOW(), INTERVAL 13 DAY), NULL, NULL, 0, DATE_SUB(NOW(), INTERVAL 13 DAY), DATE_SUB(NOW(), INTERVAL 13 DAY)),
@@ -76,16 +76,17 @@ INSERT INTO `ip_adjust_log_stock` (
 (27, 'STOCK018.SZ', '华润清洁能源股份有限公司', '清洁能源', 'a_share', 'D44', '电力、热力生产和供应业', 'buy', 'overweight', '手工调整', '调入', 'STOCK_DEMO_027', 106, '基础库', 'stock', 117, 'stock:fast-inbound', 'fastInbound', '20', '5', '研究员4', '清洁能源纳入基础库', '快速通过', DATE_SUB(NOW(), INTERVAL 42 DAY), DATE_SUB(NOW(), INTERVAL 42 DAY), DATE_SUB(NOW(), INTERVAL 42 DAY), 0, DATE_SUB(NOW(), INTERVAL 42 DAY), DATE_SUB(NOW(), INTERVAL 42 DAY)),
 (28, 'STOCK018.SZ', '华润清洁能源股份有限公司', '清洁能源', 'a_share', 'D44', '电力、热力生产和供应业', 'buy', 'overweight', '手工调整', '调入', 'STOCK_DEMO_028', 109, '核心库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '20', '5', '研究员4', '清洁能源纳入核心库（配合124测试out_restrict硬性调出限制）', '审批通过', DATE_SUB(NOW(), INTERVAL 40 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY), 0, DATE_SUB(NOW(), INTERVAL 40 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY)),
 (29, 'STOCK018.SZ', '华润清洁能源股份有限公司', '清洁能源', 'a_share', 'D44', '电力、热力生产和供应业', 'buy', 'overweight', '手工调整', '调入', 'STOCK_DEMO_029', 124, '兴业高端制造股票池', 'stock_product', 117, 'stock:fast-inbound', 'fastInbound', '20', '5', '研究员4', '清洁能源纳入高端制造股票池（在109核心库时调出124触发out_restrict阻断）', '快速通过', DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 15 DAY), 0, DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 15 DAY)),
-(30, 'STOCK018.SZ', '华润清洁能源股份有限公司', '清洁能源', 'a_share', 'D44', '电力、热力生产和供应业', 'buy', 'overweight', '手工批量调整', '调入', 'STOCK_BATCH_030', 123, '兴业安保优选股票池', 'stock_product', 119, 'stock:batch-inbound', 'batchInbound', '20', '2', '研究员1', '批量调入安保优选股票池（满容样本1，不写快照）', '批量直通生效', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), 0, DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
-(31, 'STOCK019.SH', '新途智能汽车股份有限公司', '新途汽车', 'a_share', 'C36', '汽车制造业', 'buy', NULL, '手工批量调整', '调入', 'STOCK_BATCH_031', 123, '兴业安保优选股票池', 'stock_product', 119, 'stock:batch-inbound', 'batchInbound', '20', '2', '研究员1', '批量调入安保优选股票池（满容样本2，使123达max_capacity=2）', '批量直通生效', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), 0, DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
+(30, 'STOCK018.SZ', '华润清洁能源股份有限公司', '清洁能源', 'a_share', 'D44', '电力、热力生产和供应业', 'buy', 'overweight', '手动批量调整', '调入', 'STOCK_BATCH_030', 123, '兴业安保优选股票池', 'stock_product', 115, 'stock:normal-inbound', 'normalInbound', '20', '2', '研究员1', '手动批量调入安保优选股票池（样本1，不写快照）', '审批通过', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), 0, DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
+(31, 'STOCK019.SH', '新途智能汽车股份有限公司', '新途汽车', 'a_share', 'C36', '汽车制造业', 'buy', NULL, '手动批量调整', '调入', 'STOCK_BATCH_031', 123, '兴业安保优选股票池', 'stock_product', 115, 'stock:normal-inbound', 'normalInbound', '20', '2', '研究员1', '手动批量调入安保优选股票池（样本2，不写快照）', '审批通过', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), 0, DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
 (32, 'STOCK019.SH', '新途智能汽车股份有限公司', '新途汽车', 'a_share', 'C36', '汽车制造业', 'buy', NULL, '手工调整', '调入', 'STOCK_DEMO_032', 109, '核心库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '20', '2', '研究员1', '新途汽车调入核心库（仅入池3天 -> 处于30天冻结期内不可调出）', '审批通过', DATE_SUB(NOW(), INTERVAL 4 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY), 0, DATE_SUB(NOW(), INTERVAL 4 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY)),
-(33, 'STOCK019.SH', '新途智能汽车股份有限公司', '新途汽车', 'a_share', 'C36', '汽车制造业', 'buy', NULL, '联动调整', '调入', 'STOCK_DEMO_032', 106, '基础库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '20', '2', '研究员1', '同批联动纳入基础库作为核心库来源', '联动审批通过', DATE_SUB(NOW(), INTERVAL 4 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY), 0, DATE_SUB(NOW(), INTERVAL 4 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY)),
+(33, 'STOCK019.SH', '新途智能汽车股份有限公司', '新途汽车', 'a_share', 'C36', '汽车制造业', 'buy', NULL, '手工调整', '调入', 'STOCK_DEMO_033', 106, '基础库', 'stock', 117, 'stock:fast-inbound', 'fastInbound', '20', '2', '研究员1', '先行纳入基础库作为核心库来源池', '快速通过', DATE_SUB(NOW(), INTERVAL 5 DAY), DATE_SUB(NOW(), INTERVAL 5 DAY), DATE_SUB(NOW(), INTERVAL 5 DAY), 0, DATE_SUB(NOW(), INTERVAL 5 DAY), DATE_SUB(NOW(), INTERVAL 5 DAY)),
 (34, 'STOCK021.SH', '风控预警食品股份有限公司', '预警食品', 'a_share', 'C14', '食品制造业', 'sell', 'underweight', 'Excel导入', '调入', 'STOCK_EXCEL_034', 133, '稳睿888禁投库', 'stock_product', 119, 'stock:batch-inbound', 'batchInbound', '20', '5', '研究员4', 'Excel导入稳睿888禁投库（不写快照；用于127软限制与out_mutex测试）', '导入直通生效', DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY), 0, DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY)),
 (35, 'STOCK021.SH', '风控预警食品股份有限公司', '预警食品', 'a_share', 'C14', '食品制造业', 'sell', 'underweight', 'Excel导入', '调入', 'STOCK_EXCEL_035', 108, '限制类股票库', 'stock', 119, 'stock:batch-inbound', 'batchInbound', '20', '5', '研究员4', 'Excel导入限制类股票库（配合133测试out_mutex调出互斥阻断）', '导入直通生效', DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY), 0, DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY)),
-(36, 'STOCK009.HK', '海岳工业控股有限公司', '海岳工业', 'hk_share', 'C35', '专用设备制造业', 'neutral', 'buy', '清空目标池', '调出', 'STOCK_CLEAR_036', 141, '港股基础库', 'stock', 127, 'stock:no-approval', 'noApproval', '20', '1', '管理员', 'Excel导入清空目标池演示记录', '清空直通完成', DATE_SUB(NOW(), INTERVAL 6 DAY), DATE_SUB(NOW(), INTERVAL 6 DAY), NULL, 0, DATE_SUB(NOW(), INTERVAL 6 DAY), DATE_SUB(NOW(), INTERVAL 6 DAY));
+(36, 'STOCK009.HK', '海岳工业控股有限公司', '海岳工业', 'hk_share', 'C35', '专用设备制造业', 'neutral', 'buy', '清空目标池', '调出', 'STOCK_CLEAR_036', 141, '港股基础库', 'stock', 127, 'stock:no-approval', 'batchOutbound', '20', '1', '管理员', 'Excel导入清空目标池演示记录', '清空直通完成', DATE_SUB(NOW(), INTERVAL 6 DAY), DATE_SUB(NOW(), INTERVAL 6 DAY), NULL, 0, DATE_SUB(NOW(), INTERVAL 6 DAY), DATE_SUB(NOW(), INTERVAL 6 DAY)),
+(37, 'STOCK014.SH', '缺行情林业股份有限公司', '缺行情林业', 'a_share', 'A02', '林业', NULL, NULL, '联动调整', '调入', 'STOCK_DEMO_014', 106, '基础库', 'stock', 117, 'stock:fast-inbound', 'fastInbound', '20', '5', '研究员4', '调入重点库(107)触发联动调入基础库(106)', '联动通过', DATE_SUB(NOW(), INTERVAL 19 DAY), DATE_SUB(NOW(), INTERVAL 19 DAY), DATE_SUB(NOW(), INTERVAL 19 DAY), 0, DATE_SUB(NOW(), INTERVAL 19 DAY), DATE_SUB(NOW(), INTERVAL 19 DAY));
 
 -- ----------------------------------------------------------------------------
--- 股票调库审批步骤记录样例（73 条）
+-- 股票调库审批步骤记录样例（82 条）
 -- ----------------------------------------------------------------------------
 INSERT INTO `ip_adjust_step_stock` (
     `id`, `adjust_log_id`, `adjust_batch_no`, `flow_node_id`, `node_code`, `node_label`,
@@ -137,13 +138,15 @@ INSERT INTO `ip_adjust_step_stock` (
 (43, 17, 'STOCK_DEMO_017', 11503, 'n103', '研究员B复核', 'approval', 'preempt', 3, 'reject', '3', '研究员2', 'reject', '补充研究意见与报告', DATE_SUB(NOW(), INTERVAL 2 DAY), DATE_SUB(NOW(), INTERVAL 1 DAY), DATE_SUB(NOW(), INTERVAL 2 DAY), DATE_SUB(NOW(), INTERVAL 1 DAY)),
 (44, 17, 'STOCK_DEMO_017', 11504, 'n104', '研究员A修改', 'approval', 'initiator', 4, 'pending', '5', '研究员4', NULL, NULL, DATE_SUB(NOW(), INTERVAL 1 DAY), NULL, DATE_SUB(NOW(), INTERVAL 1 DAY), DATE_SUB(NOW(), INTERVAL 1 DAY)),
 (45, 18, 'STOCK_DEMO_018', 11502, 'n102', '研究员A发起', 'approval', 'initiator', 2, 'submit', '5', '研究员4', 'submit', '发起人提交', DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 15 DAY)),
-(46, 18, 'STOCK_DEMO_018', 11503, 'n103', '研究员B复核', 'approval', 'preempt', 3, 'reject', '2', '研究员1', 'reject', '不同意本次调整', DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 14 DAY), DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 14 DAY)),
+(46, 18, 'STOCK_DEMO_018', 11503, 'n103', '研究员B复核', 'approval', 'preempt', 3, 'approve', '2', '研究员1', 'approve', '复核通过，转总监审批', DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 14 DAY), DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 14 DAY)),
+(74, 18, 'STOCK_DEMO_018', 11505, 'n105', '研究总监审批', 'approval', 'preempt', 5, 'reject', '17', '研究总监1', 'reject', '评级偏弱，不同意本次调整', DATE_SUB(NOW(), INTERVAL 14 DAY), DATE_SUB(NOW(), INTERVAL 14 DAY), DATE_SUB(NOW(), INTERVAL 14 DAY), DATE_SUB(NOW(), INTERVAL 14 DAY)),
 (47, 19, 'STOCK_DEMO_019', 11502, 'n102', '研究员A发起', 'approval', 'initiator', 2, 'submit', '2', '研究员1', 'submit', '发起人提交', DATE_SUB(NOW(), INTERVAL 14 DAY), DATE_SUB(NOW(), INTERVAL 14 DAY), DATE_SUB(NOW(), INTERVAL 14 DAY), DATE_SUB(NOW(), INTERVAL 14 DAY)),
 (48, 19, 'STOCK_DEMO_019', 11503, 'n103', '研究员B复核', 'approval', 'preempt', 3, 'canceled', NULL, NULL, NULL, '发起人撤回', DATE_SUB(NOW(), INTERVAL 14 DAY), DATE_SUB(NOW(), INTERVAL 13 DAY), DATE_SUB(NOW(), INTERVAL 14 DAY), DATE_SUB(NOW(), INTERVAL 13 DAY)),
 (49, 21, 'STOCK_DEMO_021', 11602, 'n102', '研究员A发起', 'approval', 'initiator', 2, 'submit', '2', '研究员1', 'submit', '发起人提交', DATE_SUB(NOW(), INTERVAL 1 DAY), DATE_SUB(NOW(), INTERVAL 1 DAY), DATE_SUB(NOW(), INTERVAL 1 DAY), DATE_SUB(NOW(), INTERVAL 1 DAY)),
 (50, 21, 'STOCK_DEMO_021', 11603, 'n103', '研究员B复核', 'approval', 'preempt', 3, 'pending', '5', '研究员4', NULL, NULL, DATE_SUB(NOW(), INTERVAL 1 DAY), NULL, DATE_SUB(NOW(), INTERVAL 1 DAY), DATE_SUB(NOW(), INTERVAL 1 DAY)),
 (51, 22, 'STOCK_DEMO_022', 11602, 'n102', '研究员A发起', 'approval', 'initiator', 2, 'submit', '5', '研究员4', 'submit', '发起人提交', DATE_SUB(NOW(), INTERVAL 12 DAY), DATE_SUB(NOW(), INTERVAL 12 DAY), DATE_SUB(NOW(), INTERVAL 12 DAY), DATE_SUB(NOW(), INTERVAL 12 DAY)),
-(52, 22, 'STOCK_DEMO_022', 11603, 'n103', '研究员B复核', 'approval', 'preempt', 3, 'reject', '2', '研究员1', 'reject', '不同意本次调整', DATE_SUB(NOW(), INTERVAL 12 DAY), DATE_SUB(NOW(), INTERVAL 11 DAY), DATE_SUB(NOW(), INTERVAL 12 DAY), DATE_SUB(NOW(), INTERVAL 11 DAY)),
+(52, 22, 'STOCK_DEMO_022', 11603, 'n103', '研究员B复核', 'approval', 'preempt', 3, 'approve', '2', '研究员1', 'approve', '复核通过，转总监审批', DATE_SUB(NOW(), INTERVAL 12 DAY), DATE_SUB(NOW(), INTERVAL 11 DAY), DATE_SUB(NOW(), INTERVAL 12 DAY), DATE_SUB(NOW(), INTERVAL 11 DAY)),
+(75, 22, 'STOCK_DEMO_022', 11605, 'n105', '研究总监审批', 'approval', 'preempt', 5, 'reject', '17', '研究总监1', 'reject', '继续保留核心配置，驳回调出', DATE_SUB(NOW(), INTERVAL 11 DAY), DATE_SUB(NOW(), INTERVAL 11 DAY), DATE_SUB(NOW(), INTERVAL 11 DAY), DATE_SUB(NOW(), INTERVAL 11 DAY)),
 (53, 23, 'STOCK_DEMO_023', 11602, 'n102', '研究员A发起', 'approval', 'initiator', 2, 'submit', '2', '研究员1', 'submit', '发起人提交', DATE_SUB(NOW(), INTERVAL 11 DAY), DATE_SUB(NOW(), INTERVAL 11 DAY), DATE_SUB(NOW(), INTERVAL 11 DAY), DATE_SUB(NOW(), INTERVAL 11 DAY)),
 (54, 23, 'STOCK_DEMO_023', 11603, 'n103', '研究员B复核', 'approval', 'preempt', 3, 'approve', '5', '研究员4', 'approve', '复核通过', DATE_SUB(NOW(), INTERVAL 11 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 11 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
 (55, 23, 'STOCK_DEMO_023', 11605, 'n105', '研究总监审批', 'approval', 'preempt', 5, 'approve', '17', '研究总监1', 'approve', '总监审批通过', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
@@ -156,18 +159,25 @@ INSERT INTO `ip_adjust_step_stock` (
 (62, 28, 'STOCK_DEMO_028', 11505, 'n105', '研究总监审批', 'approval', 'preempt', 5, 'approve', '17', '研究总监1', 'approve', '总监审批通过', DATE_SUB(NOW(), INTERVAL 39 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY)),
 (63, 28, 'STOCK_DEMO_028', 11506, 'n106', 'O32自动审批', 'approval', 'o32', 6, 'auto_process', NULL, NULL, 'auto_process', '自动审批完成', DATE_SUB(NOW(), INTERVAL 39 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY)),
 (64, 29, 'STOCK_DEMO_029', 11702, 'n102', '研究员A发起', 'approval', 'initiator', 2, 'submit', '5', '研究员4', 'submit', '快速提交', DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 15 DAY)),
-(65, 30, 'STOCK_BATCH_030', 11902, 'n102', '研究员A发起', 'approval', 'initiator', 2, 'submit', '2', '研究员1', 'submit', '批量直通提交', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
-(66, 31, 'STOCK_BATCH_031', 11902, 'n102', '研究员A发起', 'approval', 'initiator', 2, 'submit', '2', '研究员1', 'submit', '批量直通提交', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
+(65, 30, 'STOCK_BATCH_030', 11502, 'n102', '研究员A发起', 'approval', 'initiator', 2, 'submit', '2', '研究员1', 'submit', '手动批量提交', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
+(76, 30, 'STOCK_BATCH_030', 11503, 'n103', '研究员B复核', 'approval', 'preempt', 3, 'approve', '5', '研究员4', 'approve', '复核通过', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
+(77, 30, 'STOCK_BATCH_030', 11505, 'n105', '研究总监审批', 'approval', 'preempt', 5, 'approve', '17', '研究总监1', 'approve', '审批通过', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
+(78, 30, 'STOCK_BATCH_030', 11506, 'n106', 'O32自动审批', 'approval', 'o32', 6, 'auto_process', NULL, NULL, 'auto_process', '自动审批完成', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
+(66, 31, 'STOCK_BATCH_031', 11502, 'n102', '研究员A发起', 'approval', 'initiator', 2, 'submit', '2', '研究员1', 'submit', '手动批量提交', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
+(79, 31, 'STOCK_BATCH_031', 11503, 'n103', '研究员B复核', 'approval', 'preempt', 3, 'approve', '5', '研究员4', 'approve', '复核通过', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
+(80, 31, 'STOCK_BATCH_031', 11505, 'n105', '研究总监审批', 'approval', 'preempt', 5, 'approve', '17', '研究总监1', 'approve', '审批通过', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
+(81, 31, 'STOCK_BATCH_031', 11506, 'n106', 'O32自动审批', 'approval', 'o32', 6, 'auto_process', NULL, NULL, 'auto_process', '自动审批完成', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
 (67, 32, 'STOCK_DEMO_032', 11502, 'n102', '研究员A发起', 'approval', 'initiator', 2, 'submit', '2', '研究员1', 'submit', '发起人提交', DATE_SUB(NOW(), INTERVAL 4 DAY), DATE_SUB(NOW(), INTERVAL 4 DAY), DATE_SUB(NOW(), INTERVAL 4 DAY), DATE_SUB(NOW(), INTERVAL 4 DAY)),
 (68, 32, 'STOCK_DEMO_032', 11503, 'n103', '研究员B复核', 'approval', 'preempt', 3, 'approve', '5', '研究员4', 'approve', '复核通过', DATE_SUB(NOW(), INTERVAL 4 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY), DATE_SUB(NOW(), INTERVAL 4 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY)),
 (69, 32, 'STOCK_DEMO_032', 11505, 'n105', '研究总监审批', 'approval', 'preempt', 5, 'approve', '18', '研究总监2', 'approve', '总监审批通过', DATE_SUB(NOW(), INTERVAL 3 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY)),
 (70, 32, 'STOCK_DEMO_032', 11506, 'n106', 'O32自动审批', 'approval', 'o32', 6, 'auto_process', NULL, NULL, 'auto_process', '自动审批完成', DATE_SUB(NOW(), INTERVAL 3 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY)),
 (71, 34, 'STOCK_EXCEL_034', 11902, 'n102', '研究员A发起', 'approval', 'initiator', 2, 'submit', '5', '研究员4', 'submit', 'Excel导入提交', DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY)),
 (72, 35, 'STOCK_EXCEL_035', 11902, 'n102', '研究员A发起', 'approval', 'initiator', 2, 'submit', '5', '研究员4', 'submit', 'Excel导入提交', DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY)),
-(73, 36, 'STOCK_CLEAR_036', 12702, 'n102', '研究员A发起', 'approval', 'initiator', 2, 'submit', '1', '管理员', 'submit', '清空目标池直通提交', DATE_SUB(NOW(), INTERVAL 6 DAY), DATE_SUB(NOW(), INTERVAL 6 DAY), DATE_SUB(NOW(), INTERVAL 6 DAY), DATE_SUB(NOW(), INTERVAL 6 DAY));
+(73, 36, 'STOCK_CLEAR_036', 12702, 'n102', '研究员A发起', 'approval', 'initiator', 2, 'submit', '1', '管理员', 'submit', '清空目标池直通提交', DATE_SUB(NOW(), INTERVAL 6 DAY), DATE_SUB(NOW(), INTERVAL 6 DAY), DATE_SUB(NOW(), INTERVAL 6 DAY), DATE_SUB(NOW(), INTERVAL 6 DAY)),
+(82, 33, 'STOCK_DEMO_033', 11702, 'n102', '研究员A发起', 'approval', 'initiator', 2, 'submit', '2', '研究员1', 'submit', '快速提交基础库', DATE_SUB(NOW(), INTERVAL 5 DAY), DATE_SUB(NOW(), INTERVAL 5 DAY), DATE_SUB(NOW(), INTERVAL 5 DAY), DATE_SUB(NOW(), INTERVAL 5 DAY));
 
 -- ----------------------------------------------------------------------------
--- 股票当前池状态样例（23 条，严格对齐审核通过的调入日志且无重复）
+-- 股票当前池状态样例（24 条，严格对齐审核通过的调入日志且无重复）
 -- ----------------------------------------------------------------------------
 INSERT INTO `ip_pool_status_stock` (
     `id`, `stock_code`, `stock_name`, `stock_short_name`, `security_type`, `industry_code`,
@@ -180,7 +190,7 @@ INSERT INTO `ip_pool_status_stock` (
 (1, 'STOCK001.SH', '晨曦林业股份有限公司', '晨曦林业', 'a_share', 'A02', '林业', 'buy', 'overweight', '手工调整', '调入', 'STOCK_DEMO_001', 1, 106, '基础库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '20', '2', '研究员1', '独立股票调库演示：20', '演示研究意见', DATE_SUB(NOW(), INTERVAL 40 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY), 0, DATE_SUB(NOW(), INTERVAL 40 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY)),
 (2, 'STOCK002.SZ', '海蓝渔业股份有限公司', '海蓝渔业', 'a_share', 'A04', '渔业', 'overweight', 'buy', '手工调整', '调入', 'STOCK_DEMO_002', 2, 106, '基础库', 'stock', 117, 'stock:fast-inbound', 'fastInbound', '20', '5', '研究员4', '独立股票调库演示：20', '演示研究意见', DATE_SUB(NOW(), INTERVAL 38 DAY), DATE_SUB(NOW(), INTERVAL 38 DAY), DATE_SUB(NOW(), INTERVAL 38 DAY), 0, DATE_SUB(NOW(), INTERVAL 38 DAY), DATE_SUB(NOW(), INTERVAL 38 DAY)),
 (3, 'STOCK003.SH', '远景科技股份有限公司', '远景科技', 'a_share', 'I65', '软件和信息技术服务业', 'neutral', 'overweight', '手工调整', '调入', 'STOCK_DEMO_003', 3, 107, '重点库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '20', '2', '研究员1', '独立股票调库演示：20', '演示研究意见', DATE_SUB(NOW(), INTERVAL 36 DAY), DATE_SUB(NOW(), INTERVAL 35 DAY), DATE_SUB(NOW(), INTERVAL 35 DAY), 0, DATE_SUB(NOW(), INTERVAL 36 DAY), DATE_SUB(NOW(), INTERVAL 35 DAY)),
-(4, 'STOCK004.SZ', '华信制造股份有限公司', '华信制造', 'a_share', 'C35', '专用设备制造业', 'underweight', 'neutral', '手工调整', '调入', 'STOCK_DEMO_004', 4, 109, '核心库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '20', '5', '研究员4', '独立股票调库演示：20（历史已入核心库，已过冻结期）', '演示研究意见', DATE_SUB(NOW(), INTERVAL 45 DAY), DATE_SUB(NOW(), INTERVAL 44 DAY), DATE_SUB(NOW(), INTERVAL 44 DAY), 0, DATE_SUB(NOW(), INTERVAL 45 DAY), DATE_SUB(NOW(), INTERVAL 44 DAY)),
+(4, 'STOCK004.SZ', '华信制造股份有限公司', '华信制造', 'a_share', 'C35', '专用设备制造业', 'overweight', 'buy', '手工调整', '调入', 'STOCK_DEMO_004', 4, 109, '核心库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '20', '5', '研究员4', '独立股票调库演示：20（历史已入核心库，已过冻结期）', '演示研究意见', DATE_SUB(NOW(), INTERVAL 45 DAY), DATE_SUB(NOW(), INTERVAL 44 DAY), DATE_SUB(NOW(), INTERVAL 44 DAY), 0, DATE_SUB(NOW(), INTERVAL 45 DAY), DATE_SUB(NOW(), INTERVAL 44 DAY)),
 (5, 'STOCK005.HK', '港湾医药控股有限公司', '港湾医药', 'hk_share', 'C27', '医药制造业', 'buy', 'neutral', '手工调整', '调入', 'STOCK_DEMO_005', 5, 141, '港股基础库', 'stock', 117, 'stock:fast-inbound', 'fastInbound', '20', '2', '研究员1', '独立股票调库演示：20', '演示研究意见', DATE_SUB(NOW(), INTERVAL 32 DAY), DATE_SUB(NOW(), INTERVAL 32 DAY), DATE_SUB(NOW(), INTERVAL 32 DAY), 0, DATE_SUB(NOW(), INTERVAL 32 DAY), DATE_SUB(NOW(), INTERVAL 32 DAY)),
 (6, 'STOCK006.HK', '星河科技控股有限公司', '星河科技', 'hk_share', 'I65', '软件和信息技术服务业', 'overweight', 'buy', '手工调整', '调入', 'STOCK_DEMO_006', 6, 120, '兴业科技创新产品库H股', 'stock_product', 115, 'stock:normal-inbound', 'normalInbound', '20', '5', '研究员4', '独立股票调库演示：20（符合科技行业限制）', '演示研究意见', DATE_SUB(NOW(), INTERVAL 30 DAY), DATE_SUB(NOW(), INTERVAL 29 DAY), DATE_SUB(NOW(), INTERVAL 29 DAY), 0, DATE_SUB(NOW(), INTERVAL 30 DAY), DATE_SUB(NOW(), INTERVAL 29 DAY)),
 (7, 'STOCK007.SH', '青山食品股份有限公司', '青山食品', 'a_share', 'C14', '食品制造业', 'sell', 'underweight', '手工调整', '调入', 'STOCK_DEMO_007', 7, 108, '限制类股票库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '20', '2', '研究员1', '触发风控纳入限制类股票库，同步互斥调出基础库', '演示研究意见', DATE_SUB(NOW(), INTERVAL 28 DAY), DATE_SUB(NOW(), INTERVAL 27 DAY), DATE_SUB(NOW(), INTERVAL 27 DAY), 0, DATE_SUB(NOW(), INTERVAL 28 DAY), DATE_SUB(NOW(), INTERVAL 27 DAY)),
@@ -194,12 +204,13 @@ INSERT INTO `ip_pool_status_stock` (
 (15, 'STOCK018.SZ', '华润清洁能源股份有限公司', '清洁能源', 'a_share', 'D44', '电力、热力生产和供应业', 'buy', 'overweight', '手工调整', '调入', 'STOCK_DEMO_027', 27, 106, '基础库', 'stock', 117, 'stock:fast-inbound', 'fastInbound', '20', '5', '研究员4', '清洁能源纳入基础库', '快速通过', DATE_SUB(NOW(), INTERVAL 42 DAY), DATE_SUB(NOW(), INTERVAL 42 DAY), DATE_SUB(NOW(), INTERVAL 42 DAY), 0, DATE_SUB(NOW(), INTERVAL 42 DAY), DATE_SUB(NOW(), INTERVAL 42 DAY)),
 (16, 'STOCK018.SZ', '华润清洁能源股份有限公司', '清洁能源', 'a_share', 'D44', '电力、热力生产和供应业', 'buy', 'overweight', '手工调整', '调入', 'STOCK_DEMO_028', 28, 109, '核心库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '20', '5', '研究员4', '清洁能源纳入核心库（配合124测试out_restrict硬性调出限制）', '审批通过', DATE_SUB(NOW(), INTERVAL 40 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY), 0, DATE_SUB(NOW(), INTERVAL 40 DAY), DATE_SUB(NOW(), INTERVAL 39 DAY)),
 (17, 'STOCK018.SZ', '华润清洁能源股份有限公司', '清洁能源', 'a_share', 'D44', '电力、热力生产和供应业', 'buy', 'overweight', '手工调整', '调入', 'STOCK_DEMO_029', 29, 124, '兴业高端制造股票池', 'stock_product', 117, 'stock:fast-inbound', 'fastInbound', '20', '5', '研究员4', '清洁能源纳入高端制造股票池（在109核心库时调出124触发out_restrict阻断）', '快速通过', DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 15 DAY), 0, DATE_SUB(NOW(), INTERVAL 15 DAY), DATE_SUB(NOW(), INTERVAL 15 DAY)),
-(18, 'STOCK018.SZ', '华润清洁能源股份有限公司', '清洁能源', 'a_share', 'D44', '电力、热力生产和供应业', 'buy', 'overweight', '手工批量调整', '调入', 'STOCK_BATCH_030', 30, 123, '兴业安保优选股票池', 'stock_product', 119, 'stock:batch-inbound', 'batchInbound', '20', '2', '研究员1', '批量调入安保优选股票池（满容样本1，不写快照）', '批量直通生效', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), 0, DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
-(19, 'STOCK019.SH', '新途智能汽车股份有限公司', '新途汽车', 'a_share', 'C36', '汽车制造业', 'buy', NULL, '手工批量调整', '调入', 'STOCK_BATCH_031', 31, 123, '兴业安保优选股票池', 'stock_product', 119, 'stock:batch-inbound', 'batchInbound', '20', '2', '研究员1', '批量调入安保优选股票池（满容样本2，使123达max_capacity=2）', '批量直通生效', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), 0, DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
+(18, 'STOCK018.SZ', '华润清洁能源股份有限公司', '清洁能源', 'a_share', 'D44', '电力、热力生产和供应业', 'buy', 'overweight', '手动批量调整', '调入', 'STOCK_BATCH_030', 30, 123, '兴业安保优选股票池', 'stock_product', 115, 'stock:normal-inbound', 'normalInbound', '20', '2', '研究员1', '手动批量调入安保优选股票池（样本1，不写快照）', '审批通过', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), 0, DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
+(19, 'STOCK019.SH', '新途智能汽车股份有限公司', '新途汽车', 'a_share', 'C36', '汽车制造业', 'buy', NULL, '手动批量调整', '调入', 'STOCK_BATCH_031', 31, 123, '兴业安保优选股票池', 'stock_product', 115, 'stock:normal-inbound', 'normalInbound', '20', '2', '研究员1', '手动批量调入安保优选股票池（样本2，不写快照）', '审批通过', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), 0, DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
 (20, 'STOCK019.SH', '新途智能汽车股份有限公司', '新途汽车', 'a_share', 'C36', '汽车制造业', 'buy', NULL, '手工调整', '调入', 'STOCK_DEMO_032', 32, 109, '核心库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '20', '2', '研究员1', '新途汽车调入核心库（仅入池3天 -> 处于30天冻结期内不可调出）', '审批通过', DATE_SUB(NOW(), INTERVAL 4 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY), 0, DATE_SUB(NOW(), INTERVAL 4 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY)),
-(21, 'STOCK019.SH', '新途智能汽车股份有限公司', '新途汽车', 'a_share', 'C36', '汽车制造业', 'buy', NULL, '联动调整', '调入', 'STOCK_DEMO_032', 33, 106, '基础库', 'stock', 115, 'stock:normal-inbound', 'normalInbound', '20', '2', '研究员1', '同批联动纳入基础库作为核心库来源', '联动审批通过', DATE_SUB(NOW(), INTERVAL 4 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY), 0, DATE_SUB(NOW(), INTERVAL 4 DAY), DATE_SUB(NOW(), INTERVAL 3 DAY)),
+(21, 'STOCK019.SH', '新途智能汽车股份有限公司', '新途汽车', 'a_share', 'C36', '汽车制造业', 'buy', NULL, '手工调整', '调入', 'STOCK_DEMO_033', 33, 106, '基础库', 'stock', 117, 'stock:fast-inbound', 'fastInbound', '20', '2', '研究员1', '先行纳入基础库作为核心库来源池', '快速通过', DATE_SUB(NOW(), INTERVAL 5 DAY), DATE_SUB(NOW(), INTERVAL 5 DAY), DATE_SUB(NOW(), INTERVAL 5 DAY), 0, DATE_SUB(NOW(), INTERVAL 5 DAY), DATE_SUB(NOW(), INTERVAL 5 DAY)),
 (22, 'STOCK021.SH', '风控预警食品股份有限公司', '预警食品', 'a_share', 'C14', '食品制造业', 'sell', 'underweight', 'Excel导入', '调入', 'STOCK_EXCEL_034', 34, 133, '稳睿888禁投库', 'stock_product', 119, 'stock:batch-inbound', 'batchInbound', '20', '5', '研究员4', 'Excel导入稳睿888禁投库（不写快照；用于127软限制与out_mutex测试）', '导入直通生效', DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY), 0, DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY)),
-(23, 'STOCK021.SH', '风控预警食品股份有限公司', '预警食品', 'a_share', 'C14', '食品制造业', 'sell', 'underweight', 'Excel导入', '调入', 'STOCK_EXCEL_035', 35, 108, '限制类股票库', 'stock', 119, 'stock:batch-inbound', 'batchInbound', '20', '5', '研究员4', 'Excel导入限制类股票库（配合133测试out_mutex调出互斥阻断）', '导入直通生效', DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY), 0, DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY));
+(23, 'STOCK021.SH', '风控预警食品股份有限公司', '预警食品', 'a_share', 'C14', '食品制造业', 'sell', 'underweight', 'Excel导入', '调入', 'STOCK_EXCEL_035', 35, 108, '限制类股票库', 'stock', 119, 'stock:batch-inbound', 'batchInbound', '20', '5', '研究员4', 'Excel导入限制类股票库（配合133测试out_mutex调出互斥阻断）', '导入直通生效', DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY), 0, DATE_SUB(NOW(), INTERVAL 8 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY)),
+(24, 'STOCK014.SH', '缺行情林业股份有限公司', '缺行情林业', 'a_share', 'A02', '林业', NULL, NULL, '联动调整', '调入', 'STOCK_DEMO_014', 37, 106, '基础库', 'stock', 117, 'stock:fast-inbound', 'fastInbound', '20', '5', '研究员4', '调入重点库(107)触发联动调入基础库(106)', '联动通过', DATE_SUB(NOW(), INTERVAL 19 DAY), DATE_SUB(NOW(), INTERVAL 19 DAY), DATE_SUB(NOW(), INTERVAL 19 DAY), 0, DATE_SUB(NOW(), INTERVAL 19 DAY), DATE_SUB(NOW(), INTERVAL 19 DAY));
 
 -- ----------------------------------------------------------------------------
 -- 股票调库信息快照样例（仅单笔手工/联动/互斥日志写快照；批量/Excel/清空不写快照）
@@ -220,9 +231,21 @@ SELECT l.`id`, l.`adjuster_id`, l.`submit_time`, s.`stock_code`, s.`stock_name`,
             WHEN l.`id` = 10 THEN 18.600000
             WHEN l.`id` = 32 THEN 26.800000
             ELSE s.`previous_close_price` END,
-       s.`high_price`, s.`low_price`, s.`average_price`, s.`turnover_rate`, s.`trade_volume`,
+       CASE WHEN l.`id` = 1 THEN 10.750000
+            WHEN l.`id` = 10 THEN 19.300000
+            WHEN l.`id` = 32 THEN 27.600000
+            ELSE s.`high_price` END,
+       CASE WHEN l.`id` = 1 THEN 10.050000
+            WHEN l.`id` = 10 THEN 18.200000
+            WHEN l.`id` = 32 THEN 26.300000
+            ELSE s.`low_price` END,
+       CASE WHEN l.`id` = 1 THEN 10.400000
+            WHEN l.`id` = 10 THEN 18.750000
+            WHEN l.`id` = 32 THEN 26.950000
+            ELSE s.`average_price` END,
+       s.`turnover_rate`, s.`trade_volume`,
        s.`trade_market_value`, s.`total_shares`,
-       CASE WHEN l.`id` = 1 THEN 1210.0000
+       CASE WHEN l.`id` = 1 THEN 1035.2500
             WHEN l.`id` = 10 THEN 2046.0000
             WHEN l.`id` = 32 THEN 6968.0000
             ELSE s.`total_market_value` END,
@@ -301,3 +324,31 @@ WHERE NOT EXISTS
     SELECT 1 FROM `my_security_pool`
     WHERE `security_code` = 'STOCK_LONG_DEMO_CODE_2026_EXTENDED_001.SZ' AND `user_id` = '1' AND `status` = 'use'
 );
+
+INSERT INTO `my_security_pool` (
+    `security_code`, `security_type`, `market`, `user_id`, `status`, `remark`, `create_time`,
+    `update_time`
+)
+SELECT 'STOCK001.SH', 'a_share', 'SSE', '1', 'use', '管理员在池股票自选演示', NOW(), NOW()
+WHERE NOT EXISTS
+(
+    SELECT 1 FROM `my_security_pool`
+    WHERE `security_code` = 'STOCK001.SH' AND `user_id` = '1' AND `status` = 'use'
+);
+
+-- ----------------------------------------------------------------------------
+-- 股票调库报告附件绑定样例（8 条，含在途 id=16 满足核心库内部报告校验）
+-- ----------------------------------------------------------------------------
+INSERT INTO `sys_attachment` (
+    `table_name`, `main_id`, `attachment_category`, `file_type`, `original_file_name`,
+    `new_file_name`, `file_size`, `content_type`, `full_url`, `file_name`, `uploader_id`,
+    `is_deleted`, `crte_time`, `updt_time`
+) VALUES
+('ip_adjust_log_stock', 3, 'stock_report_in', 'pdf', '远景科技软件行业内部研究报告.pdf', 'report_file_in_stock_003.pdf', 1640000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260922/report_file_in_stock_003.pdf', '2', 0, NOW(), NOW()),
+('ip_adjust_log_stock', 4, 'stock_report_hand', 'pdf', '华信制造核心库入库研究报告.pdf', 'stock_report_hand_4.pdf', 1320000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260918/stock_report_hand_4.pdf', '5', 0, NOW(), NOW()),
+('ip_adjust_log_stock', 10, 'stock_report_in', 'pdf', '安宁能源核心库出池内部评估报告.pdf', 'report_file_in_stock_010.pdf', 1310000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260926/report_file_in_stock_010.pdf', '5', 0, NOW(), NOW()),
+('ip_adjust_log_stock', 11, 'stock_report_in', 'pdf', '晨曦林业内部深度入库报告.pdf', 'report_file_in_stock_001.pdf', 1520000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260920/report_file_in_stock_001.pdf', '2', 0, NOW(), NOW()),
+('ip_adjust_log_stock', 14, 'stock_report_hand', 'pdf', '缺行情林业重点库入库说明报告.pdf', 'stock_report_hand_14.pdf', 780000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260921/stock_report_hand_14.pdf', '5', 0, NOW(), NOW()),
+('ip_adjust_log_stock', 16, 'stock_report_in', 'pdf', '晨曦林业内部深度入库报告.pdf', 'report_file_in_stock_001.pdf', 1520000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260920/report_file_in_stock_001.pdf', '2', 0, NOW(), NOW()),
+('ip_adjust_log_stock', 28, 'stock_report_hand', 'pdf', '清洁能源核心库入库研究报告.pdf', 'stock_report_hand_28.pdf', 1460000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260919/stock_report_hand_28.pdf', '5', 0, NOW(), NOW()),
+('ip_adjust_log_stock', 32, 'stock_report_hand', 'pdf', '新途汽车核心库入库研究报告.pdf', 'stock_report_hand_32.pdf', 1510000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260924/stock_report_hand_32.pdf', '2', 0, NOW(), NOW());

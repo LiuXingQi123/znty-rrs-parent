@@ -3257,9 +3257,10 @@ public class ScriptToolService {
         return "INSERT INTO ip_adjust_step (adjust_log_id, adjust_batch_no, flow_node_id, node_code, node_label, node_type, approval_strategy, sort_order, "
                 + "step_status, handler_id, handler_name, process_action, start_time, process_time, crte_time, updt_time) "
                 + "SELECT l.id, l.adjust_batch_no, n.id, n.node_id, n.label, n.node_type, cfg.approval_strategy, n.sort_order, " + state
-                + ", u.id, u.name, CASE WHEN (" + state + ") = 'pending' THEN NULL ELSE " + state + " END, "
+                + ", u.id, u.name, CASE WHEN (" + state + ") IN ('pending', 'canceled') THEN NULL ELSE " + state + " END, "
                 + "l.submit_time, CASE WHEN (" + state + ") = 'pending' THEN NULL ELSE NOW() END, NOW(), NOW() "
-                + "FROM ip_adjust_log l INNER JOIN wf_flow_node n ON n.flow_id = l.flow_id "
+                + "FROM ip_adjust_log l INNER JOIN wf_flow_version v ON v.flow_id = l.flow_id AND v.status = 'active' "
+                + "INNER JOIN wf_flow_node n ON n.flow_id = l.flow_id AND n.version_id = v.id "
                 + "LEFT JOIN wf_node_approval_config cfg ON cfg.node_id = n.id LEFT JOIN ais_inv_analysis.t_sys_user u ON u.id = (" + actor + ") "
                 + "WHERE l.adjust_batch_no = '" + batchNo + "' AND l.adjust_type = '手工调整' AND n.flow_id = " + flowId + " AND " + path + " ORDER BY n.sort_order";
     }
@@ -3275,7 +3276,7 @@ public class ScriptToolService {
      * @return 两类快照的插入语句
      */
     private List<String> buildDemoSnapshotInserts(String batchNo) {
-        String columns = "wind_code, full_name, short_name, issuer, issuer_code, issue_amountplan, coupon_rate, date_inright_exists, carry_date, maturity_date, "
+        String columns = "wind_code, full_name, short_name, issuer, issuer_code, abs_issuer, abs_issuer_code, issue_amountplan, coupon_rate, date_inright_exists, carry_date, maturity_date, "
                 + "info_pledge_ratio, rating_bond_agency, rating_bond, rating_bondissuer, rating_outlook, guarantor, guarantor_id, agency_name, inner_issuer_rating, "
                 + "security_type, sec_typename, date_call_exists, inner_guarantor_rating, date_exists, date_exists_str, fund_use, prompt_reason, issuer_analysis, security_analysis, "
                 + "value_analysis, convert_price, convert_premium_rate, date_next, delist_date, "

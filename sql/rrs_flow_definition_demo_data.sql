@@ -565,7 +565,3 @@ INSERT INTO `wf_node_approval_handler` (
 (122051, 12205, 'role', 11, '研究总监', 1, '2026-05-20 09:00:00', '2026-05-20 09:00:00'),
 (122061, 12206, 'role', 12, 'O32系统自动审批', 1, '2026-05-20 09:00:00', '2026-05-20 09:00:00');
 
--- 校验
-SELECT COUNT(*) AS total_definition_count FROM `wf_flow_definition`;
-SELECT `category`, COUNT(*) AS category_count FROM `wf_flow_definition` GROUP BY `category`;
-SELECT `approval_strategy`, COUNT(*) AS cnt FROM `wf_node_approval_config` GROUP BY `approval_strategy`;

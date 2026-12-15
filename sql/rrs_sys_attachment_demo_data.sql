@@ -21,7 +21,7 @@ TRUNCATE TABLE `rrs_report_in`;
 TRUNCATE TABLE `sys_attachment`;
 
 -- ----------------------------------------------------------------------------
--- 内部报告库样例（8 条）
+-- 内部报告库样例（21 条）
 -- ----------------------------------------------------------------------------
 INSERT INTO `rrs_report_in` (
     `author_name`, `report_title`, `report_type`, `security_code`, `company_code`, `security_type`,
@@ -48,10 +48,11 @@ INSERT INTO `rrs_report_in` (
 ('研究员1', '远景科技软件行业内部研究报告', 'stock_in_report', 'STOCK003.SH', NULL, 'stock', 'uploaded', 0, '2026-09-22 14:10:00', '2026-09-22 14:10:00'),
 ('权益1', '仁和医药核心管线内部入库报告', 'stock_in_report', 'STOCK016.SZ', NULL, 'stock', 'uploaded', 0, '2026-09-24 11:20:00', '2026-09-24 11:20:00'),
 ('研究员1', '智云科技云计算内部研究报告', 'stock_in_report', 'STOCK017.SH', NULL, 'stock', 'uploaded', 0, '2026-09-25 16:00:00', '2026-09-25 16:00:00'),
-('研究员4', '安宁能源核心库出池内部评估报告', 'stock_out_report', 'STOCK010.SH', NULL, 'stock', 'uploaded', 0, '2026-09-26 13:45:00', '2026-09-26 13:45:00');
+('研究员4', '安宁能源核心库出池内部评估报告', 'stock_out_report', 'STOCK010.SH', NULL, 'stock', 'uploaded', 0, '2026-09-26 13:45:00', '2026-09-26 13:45:00'),
+('研究员1', '消费优选LOF核心池内部评估报告', 'fund_in_report', 'FUND010.SZ', NULL, 'fund', 'uploaded', 0, '2026-09-19 10:30:00', '2026-09-19 10:30:00');
 
 -- ----------------------------------------------------------------------------
--- 外部报告库样例（8 条）
+-- 外部报告库样例（18 条）
 -- ----------------------------------------------------------------------------
 INSERT INTO `rrs_report_out` (
     `author_name`, `source_org_name`, `report_title`, `report_type`, `security_code`,
@@ -96,7 +97,7 @@ INSERT INTO `sys_attachment` (
 ('ip_adjust_log', 7, 'material_hand', 'pdf', 'material_crmw001.pdf', 'material_20260301093000_7.pdf', 409600, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260301/material_20260301093000_7.pdf', '1', 0, NOW(), NOW());
 
 -- ----------------------------------------------------------------------------
--- 系统附件关联样例（15 条）
+-- 系统附件关联样例（38 条）
 -- ----------------------------------------------------------------------------
 INSERT INTO `sys_attachment` (
     `table_name`, `main_id`, `attachment_category`, `file_type`, `original_file_name`,
@@ -140,4 +141,28 @@ INSERT INTO `sys_attachment` (
 ('rrs_report_out', 15, 'report_out', 'pdf', '港湾医药港股外部跟踪研报.pdf', 'report_file_out_stock_005.pdf', 1470000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260922/report_file_out_stock_005.pdf', '2', 0, NOW(), NOW()),
 ('rrs_report_out', 16, 'report_out', 'pdf', '仁和医药创新药管线外部研报.pdf', 'report_file_out_stock_016.pdf', 1830000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260924/report_file_out_stock_016.pdf', '11', 0, NOW(), NOW()),
 ('rrs_report_out', 17, 'report_out', 'pdf', '智云科技AI算力外部深度研报.pdf', 'report_file_out_stock_017.pdf', 1540000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260925/report_file_out_stock_017.pdf', '2', 0, NOW(), NOW()),
-('rrs_report_out', 18, 'report_out', 'pdf', '维港医药港股出海外部点评.pdf', 'report_file_out_stock_020.pdf', 1390000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260927/report_file_out_stock_020.pdf', '11', 0, NOW(), NOW());
+('rrs_report_out', 18, 'report_out', 'pdf', '维港医药港股出海外部点评.pdf', 'report_file_out_stock_020.pdf', 1390000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260927/report_file_out_stock_020.pdf', '11', 0, NOW(), NOW()),
+('rrs_report_in', 21, 'report_in', 'pdf', '消费优选LOF核心池内部评估报告.pdf', 'report_file_in_fund_010.pdf', 1240000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260919/report_file_in_fund_010.pdf', '2', 0, NOW(), NOW());
+
+-- ----------------------------------------------------------------------------
+-- 基金与股票调库报告附件绑定样例（14 条）
+-- ----------------------------------------------------------------------------
+INSERT INTO `sys_attachment` (
+    `table_name`, `main_id`, `attachment_category`, `file_type`, `original_file_name`,
+    `new_file_name`, `file_size`, `content_type`, `full_url`, `file_name`, `uploader_id`,
+    `is_deleted`, `crte_time`, `updt_time`
+) VALUES
+('ip_adjust_log_fund', 910003, 'fund_report_in', 'pdf', '成长LOF核心池入池内部评估报告.pdf', 'report_file_in_fund_002.pdf', 1350000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260912/report_file_in_fund_002.pdf', '2', 0, NOW(), NOW()),
+('ip_adjust_log_fund', 910008, 'fund_report_in', 'pdf', '红利低波ETF内部出池复盘报告.pdf', 'report_file_in_fund_006.pdf', 1120000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260916/report_file_in_fund_006.pdf', '2', 0, NOW(), NOW()),
+('ip_adjust_log_fund', 910012, 'fund_report_hand', 'pdf', '消费优选LOF多策略入池研究报告.pdf', 'fund_report_hand_910012.pdf', 1080000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260910/fund_report_hand_910012.pdf', '2', 0, NOW(), NOW()),
+('ip_adjust_log_fund', 910014, 'fund_report_in', 'pdf', '消费优选LOF核心池内部评估报告.pdf', 'report_file_in_fund_010.pdf', 1240000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260919/report_file_in_fund_010.pdf', '2', 0, NOW(), NOW()),
+('ip_adjust_log_fund', 910016, 'fund_report_in', 'pdf', '拟发科创混合临时基金内部预研报告.pdf', 'report_file_in_tfund_001.pdf', 890000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260919/report_file_in_tfund_001.pdf', '2', 0, NOW(), NOW()),
+('ip_adjust_log_fund', 910017, 'fund_report_hand', 'pdf', '拟发沪港深红利临时基金预研报告.pdf', 'fund_report_hand_910017.pdf', 920000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260920/fund_report_hand_910017.pdf', '2', 0, NOW(), NOW()),
+('ip_adjust_log_stock', 3, 'stock_report_in', 'pdf', '远景科技软件行业内部研究报告.pdf', 'report_file_in_stock_003.pdf', 1640000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260922/report_file_in_stock_003.pdf', '2', 0, NOW(), NOW()),
+('ip_adjust_log_stock', 4, 'stock_report_hand', 'pdf', '华信制造核心库入库研究报告.pdf', 'stock_report_hand_4.pdf', 1320000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260918/stock_report_hand_4.pdf', '5', 0, NOW(), NOW()),
+('ip_adjust_log_stock', 10, 'stock_report_in', 'pdf', '安宁能源核心库出池内部评估报告.pdf', 'report_file_in_stock_010.pdf', 1310000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260926/report_file_in_stock_010.pdf', '5', 0, NOW(), NOW()),
+('ip_adjust_log_stock', 11, 'stock_report_in', 'pdf', '晨曦林业内部深度入库报告.pdf', 'report_file_in_stock_001.pdf', 1520000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260920/report_file_in_stock_001.pdf', '2', 0, NOW(), NOW()),
+('ip_adjust_log_stock', 14, 'stock_report_hand', 'pdf', '缺行情林业重点库入库说明报告.pdf', 'stock_report_hand_14.pdf', 780000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260921/stock_report_hand_14.pdf', '5', 0, NOW(), NOW()),
+('ip_adjust_log_stock', 16, 'stock_report_in', 'pdf', '晨曦林业内部深度入库报告.pdf', 'report_file_in_stock_001.pdf', 1520000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260920/report_file_in_stock_001.pdf', '2', 0, NOW(), NOW()),
+('ip_adjust_log_stock', 28, 'stock_report_hand', 'pdf', '清洁能源核心库入库研究报告.pdf', 'stock_report_hand_28.pdf', 1460000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260919/stock_report_hand_28.pdf', '5', 0, NOW(), NOW()),
+('ip_adjust_log_stock', 32, 'stock_report_hand', 'pdf', '新途汽车核心库入库研究报告.pdf', 'stock_report_hand_32.pdf', 1510000, 'application/pdf', '/api/v1/attachments/downloadAttachment', '20260924/stock_report_hand_32.pdf', '2', 0, NOW(), NOW());
