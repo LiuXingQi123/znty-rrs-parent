@@ -38,6 +38,7 @@ import com.znty.rrs.entity.securitypooladjust.SecurityInfoDetailDto;
 import com.znty.rrs.entity.securitypooladjust.RatingCompanySelectionReq;
 import com.znty.rrs.entity.securitypooladjust.RelatedRatingCompanyDto;
 import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderDto;
+import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderReq;
 import com.znty.rrs.exception.BizException;
 import java.lang.reflect.Constructor;
 import java.math.BigDecimal;
@@ -59,6 +60,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -3736,5 +3738,68 @@ public class SecurityPoolAdjustServiceStepTest {
         // 3. 无 adjustLogId 时无本笔快照，证券期限直接取主档
         req.setAdjustLogId(null);
         assertThat(service.querySecurityDetail(req).getDateExistsStr()).isEqualTo("2年");
+    }
+
+    /** 自选权益人列表查询采用两段式补全内外评，空列表不查评级，返回结果写入候选缓存 */
+    @Test
+    public void querySelfSelectedRightsHolderListShouldEnrichRatingsAndRememberCache() {
+        SecurityPoolAdjustMapper mapper = mock(SecurityPoolAdjustMapper.class);
+        SecurityPoolAdjustService service = new SecurityPoolAdjustService();
+        AbsIdentityService identityService = new AbsIdentityService();
+        ReflectionTestUtils.setField(service, "securityPoolAdjustMapper", mapper);
+        ReflectionTestUtils.setField(service, "absIdentityService", identityService);
+
+        SelfSelectedRightsHolderDto c1 = new SelfSelectedRightsHolderDto();
+        c1.setCompanyCode("C10001");
+        c1.setCompanyName("公司简介名1");
+        SelfSelectedRightsHolderDto c1DupLower = new SelfSelectedRightsHolderDto();
+        c1DupLower.setCompanyCode("c10001");
+        c1DupLower.setCompanyName("重复小写编码");
+        SelfSelectedRightsHolderDto c2 = new SelfSelectedRightsHolderDto();
+        c2.setCompanyCode("C10002");
+        c2.setCompanyName("无内评公司2");
+        when(mapper.querySelfSelectedRightsHolderList("C100", "公司")).thenReturn(Arrays.asList(c1, c1DupLower, c2));
+
+        SelfSelectedRightsHolderDto grade1 = new SelfSelectedRightsHolderDto();
+        grade1.setCompanyCode("c10001");
+        grade1.setCompanyName("内评覆盖名1");
+        grade1.setInnerRating("2+");
+        Date ratingTime = new Date();
+        grade1.setRatingTime(ratingTime);
+        when(mapper.querySelfSelectedInnerGradeList(Arrays.asList("C10001", "C10002")))
+                .thenReturn(Collections.singletonList(grade1));
+
+        SelfSelectedRightsHolderDto outer1 = new SelfSelectedRightsHolderDto();
+        outer1.setCompanyCode("c10001");
+        outer1.setRatingBondissuer("AAA");
+        outer1.setRatingBondissuerAgency("R1");
+        when(mapper.querySelfSelectedOuterRatingList(Arrays.asList("C10001", "C10002")))
+                .thenReturn(Collections.singletonList(outer1));
+
+        SelfSelectedRightsHolderReq req = new SelfSelectedRightsHolderReq();
+        req.setCompanyCode("C100");
+        req.setCompanyName("公司");
+        List<SelfSelectedRightsHolderDto> result = service.querySelfSelectedRightsHolderList(req);
+
+        assertThat(result).hasSize(2);
+        assertThat(result.get(0).getCompanyCode()).isEqualTo("C10001");
+        assertThat(result.get(0).getCompanyName()).isEqualTo("内评覆盖名1");
+        assertThat(result.get(0).getInnerRating()).isEqualTo("2+");
+        assertThat(result.get(0).getRatingTime()).isEqualTo(ratingTime);
+        assertThat(result.get(0).getRatingBondissuer()).isEqualTo("AAA");
+        assertThat(result.get(0).getRatingBondissuerAgency()).isEqualTo("R1");
+        assertThat(result.get(1).getCompanyName()).isEqualTo("无内评公司2");
+        assertThat(result.get(1).getInnerRating()).isNull();
+        assertThat(result.get(1).getRatingBondissuer()).isNull();
+        assertThat(identityService.findSelf("C10001").getInnerRating()).isEqualTo("2+");
+        assertThat(identityService.findSelf("C10002").getCompanyName()).isEqualTo("无内评公司2");
+
+        // 空命中结果直接返回空列表，不再发起内外评批量查询
+        when(mapper.querySelfSelectedRightsHolderList("EMPTY", null)).thenReturn(Collections.emptyList());
+        SelfSelectedRightsHolderReq emptyReq = new SelfSelectedRightsHolderReq();
+        emptyReq.setCompanyCode("EMPTY");
+        assertThat(service.querySelfSelectedRightsHolderList(emptyReq)).isEmpty();
+        verify(mapper, times(1)).querySelfSelectedInnerGradeList(anyList());
+        verify(mapper, times(1)).querySelfSelectedOuterRatingList(anyList());
     }
 }

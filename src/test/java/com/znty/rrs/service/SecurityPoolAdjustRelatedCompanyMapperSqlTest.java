@@ -60,24 +60,83 @@ public class SecurityPoolAdjustRelatedCompanyMapperSqlTest {
                 .doesNotContain("issuer.used = 1");
     }
 
-    /** 自选权益人分页和提交防伪都必须从投资分析主体表读取。 */
+    /** 自选权益人列表、单条防伪与批量防伪必须采用两段式查询，第一段单表查 Wind 公司简介且不跨库关联内评视图 */
     @Test
-    public void selfSelectedRightsHolderQueriesShouldUseCompanyTable() throws Exception {
+    public void selfSelectedRightsHolderQueriesShouldUseWindCompIntroductionTwoStage() throws Exception {
         String xml = readMapper();
+        assertThat(xml).doesNotContain("id=\"querySelfSelectedRightsHolderPage\"");
 
-        for (String queryId : new String[]{
-                "querySelfSelectedRightsHolderPage", "querySelfSelectedRightsHolderByCode"}) {
-            String select = selectBlock(xml, queryId);
-            assertThat(select)
-                    .contains("FROM ais_inv_analysis.t_inv_company company")
-                    .contains("LEFT JOIN ranked_grade")
-                    .contains("company.wind_code")
-                    .contains("company.short_names")
-                    .doesNotContain("company.code")
-                    .doesNotContain("NULLIF(company.short_name, '')")
-                    .doesNotContain("OR company.short_name LIKE")
-                    .doesNotContain("FROM ais_inv_ods.wind_cbondissuer issuer");
-        }
+        String listSelect = selectBlock(xml, "querySelfSelectedRightsHolderList");
+        assertThat(listSelect)
+                .contains("FROM ais_inv_ods.wind_compintroduction company")
+                .contains("company.COMP_ID AS company_code")
+                .contains(", company.COMP_NAME AS company_name")
+                .contains("company.COMP_NAME LIKE CONCAT('%', #{companyName}, '%')")
+                .contains("LIMIT 100")
+                .doesNotContain("COALESCE")
+                .doesNotContain("NULLIF")
+                .doesNotContain("COMP_SNAME")
+                .doesNotContain("IS NOT NULL")
+                .doesNotContain("t_inv_company")
+                .doesNotContain("v_inv_grade_result")
+                .doesNotContain("wind_cbondissuerrating")
+                .doesNotContain("GROUP BY")
+                .doesNotContain("JOIN");
+
+        String byCodeSelect = selectBlock(xml, "querySelfSelectedRightsHolderByCode");
+        assertThat(byCodeSelect)
+                .contains("FROM ais_inv_ods.wind_compintroduction company")
+                .contains("company.COMP_ID AS company_code")
+                .contains(", company.COMP_NAME AS company_name")
+                .contains("company.COMP_ID = #{companyCode}")
+                .contains("LIMIT 1")
+                .doesNotContain("COALESCE")
+                .doesNotContain("NULLIF")
+                .doesNotContain("COMP_SNAME")
+                .doesNotContain("IS NOT NULL")
+                .doesNotContain("t_inv_company")
+                .doesNotContain("v_inv_grade_result")
+                .doesNotContain("GROUP BY")
+                .doesNotContain("JOIN");
+
+        String innerGradeSelect = selectBlock(xml, "querySelfSelectedInnerGradeList");
+        assertThat(innerGradeSelect)
+                .contains("FROM ais_inv_analysis.v_inv_grade_result grade")
+                .contains("ORDER BY grade.ts DESC")
+                .doesNotContain("wind_compintroduction");
+
+        String outerRatingSelect = selectBlock(xml, "querySelfSelectedOuterRatingList");
+        assertThat(outerRatingSelect)
+                .contains("FROM ais_inv_ods.wind_cbondissuerrating rating")
+                .contains("dict_external_rating_agency")
+                .doesNotContain("wind_compintroduction")
+                .doesNotContain("v_inv_grade_result");
+
+        String batchAdjustXml = new String(
+                Files.readAllBytes(Paths.get("src", "main", "resources", "mapper", "BatchSecurityPoolAdjustMapper.xml")),
+                StandardCharsets.UTF_8);
+        assertThat(batchAdjustXml).doesNotContain("querySelfSelectedRightsHolderPage");
+
+        String batchCheckXml = new String(
+                Files.readAllBytes(Paths.get("src", "main", "resources", "mapper", "BatchSecurityCheckMapper.xml")),
+                StandardCharsets.UTF_8);
+        String batchCompanySelect = selectBlock(batchCheckXml, "querySelfSelectedCompanies");
+        assertThat(batchCompanySelect)
+                .contains("FROM ais_inv_ods.wind_compintroduction company")
+                .contains("company.COMP_ID AS company_code")
+                .contains(", company.COMP_NAME AS company_name")
+                .contains("company.COMP_ID IN")
+                .doesNotContain("COALESCE")
+                .doesNotContain("NULLIF")
+                .doesNotContain("COMP_SNAME")
+                .doesNotContain("IS NOT NULL")
+                .doesNotContain("t_inv_company")
+                .doesNotContain("v_inv_grade_result")
+                .doesNotContain("GROUP BY")
+                .doesNotContain("JOIN");
+        assertThat(batchCheckXml)
+                .doesNotContain("querySelfSelectedInnerGradeList")
+                .doesNotContain("querySelfSelectedOuterRatingList");
     }
 
     /** AIS 主体 Demo 的 Wind 主体编码应与评级、发行人关系表保持无后缀一致。 */

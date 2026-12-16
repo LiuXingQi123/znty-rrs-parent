@@ -30,71 +30,16 @@
         GROUP BY target_pool_id
     </select>
 
-    <!-- 按公司代码精确查询 ABS 自选权益人及当前内外评 -->
+    <!-- 按公司代码精确单表查询 Wind 公司简介中的有效 ABS 自选权益人基础信息 -->
     <select id="querySelfSelectedCompanies"
             resultType="com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderDto">
-        <!-- 按提交编码从投资分析主体表精确读取有效主体 -->
-        WITH source_company AS (
-            SELECT company.wind_code AS company_code
-                   , MAX(COALESCE(company.full_name, company.short_names)) AS company_name
-            FROM ais_inv_analysis.t_inv_company company
-            WHERE company.wind_code IN
-            <foreach collection="companyCodes" item="companyCode" open="(" separator="," close=")">
-                #{companyCode}
-            </foreach>
-              AND COALESCE(company.full_name, company.short_names) IS NOT NULL
-            GROUP BY company.wind_code
-        )
-        <!-- 读取该主体的内评，并按更新时间倒序编号 -->
-        , ranked_grade AS (
-            SELECT grade.windcode
-                   , grade.windname
-                   , grade.total_score
-                   , grade.ts
-                   , ROW_NUMBER() OVER (
-                       PARTITION BY grade.windcode
-                       ORDER BY grade.ts DESC
-                   ) AS row_num
-            FROM ais_inv_analysis.v_inv_grade_result grade
-            WHERE grade.windcode IN
-            <foreach collection="companyCodes" item="companyCode" open="(" separator="," close=")">
-                #{companyCode}
-            </foreach>
-        )
-        <!-- 按评级日期取认可机构最新外评，评级与机构来自同一行 -->
-        , ranked_outer_rating AS (
-            SELECT rating.s_info_compcode
-                   , rating.b_info_creditrating
-                   , rating.b_info_creditratingagency
-                   , ROW_NUMBER() OVER (
-                       PARTITION BY rating.s_info_compcode
-                       ORDER BY rating.ann_dt DESC
-                                , rating.opdate DESC
-                                , rating.object_id DESC
-                   ) AS row_num
-            FROM ais_inv_ods.wind_cbondissuerrating rating
-            WHERE EXISTS (
-                SELECT 1 FROM dict_external_rating_agency agency
-                WHERE agency.is_deleted = 0
-                  AND agency.b_info_creditratingagency = rating.b_info_creditratingagency
-            )
-              AND EXISTS (
-                  SELECT 1 FROM source_company candidate
-                  WHERE candidate.company_code = rating.s_info_compcode
-              )
-        )
-        <!-- 返回防伪校验后的主体及其最新内评 -->
-        SELECT company.company_code
-               , COALESCE(grade.windname, company.company_name) AS company_name
-               , grade.total_score AS inner_rating
-               , grade.ts AS rating_time
-               , outer_rating.b_info_creditrating AS rating_bondissuer
-               , outer_rating.b_info_creditratingagency AS rating_bondissuer_agency
-        FROM source_company company
-        LEFT JOIN ranked_grade grade ON grade.windcode = company.company_code
-                                    AND grade.row_num = 1
-        LEFT JOIN ranked_outer_rating outer_rating ON outer_rating.s_info_compcode = company.company_code
-                                                   AND outer_rating.row_num = 1
+        SELECT company.COMP_ID AS company_code
+               , company.COMP_NAME AS company_name
+        FROM ais_inv_ods.wind_compintroduction company
+        WHERE company.COMP_ID IN
+        <foreach collection="companyCodes" item="companyCode" open="(" separator="," close=")">
+            #{companyCode}
+        </foreach>
     </select>
 
     <!-- 读取候选 ABS 主档、在池状态及普通和 CRMW 在途快照中的主体确认情况 -->

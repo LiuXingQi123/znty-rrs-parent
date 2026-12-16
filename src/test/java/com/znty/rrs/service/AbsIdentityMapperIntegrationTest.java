@@ -4,6 +4,7 @@ import com.znty.rrs.entity.bo.SecurityInfoBo;
 import com.znty.rrs.entity.bo.IpGradeRuleAlertBo;
 import com.znty.rrs.entity.securitypooladjust.BatchSecurityCheckData.Row;
 import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderDto;
+import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderReq;
 import com.znty.rrs.mapper.AbsIdentityMapper;
 import com.znty.rrs.mapper.BatchSecurityCheckMapper;
 import com.znty.rrs.mapper.BatchSecurityPoolAdjustMapper;
@@ -65,6 +66,7 @@ public class AbsIdentityMapperIntegrationTest {
         jdbc.update("INSERT INTO dict_security_type VALUES ('abs','ABS','bond',0)");
         jdbc.execute("CREATE SCHEMA ais_inv_ods");
         jdbc.execute("CREATE SCHEMA ais_inv_analysis");
+        jdbc.execute("CREATE TABLE ais_inv_ods.wind_compintroduction (COMP_ID VARCHAR(40), COMP_NAME VARCHAR(200), COMP_SNAME VARCHAR(100))");
         jdbc.execute("CREATE TABLE ais_inv_ods.wind_cbondissuer (s_info_windcode VARCHAR(32), s_info_compcode VARCHAR(32), s_info_compname VARCHAR(100), s_info_typecode BIGINT, opdate TIMESTAMP)");
         jdbc.execute("CREATE TABLE ais_inv_ods.wind_cbondissuerrating (object_id VARCHAR(100), s_info_compcode VARCHAR(32), b_info_creditrating VARCHAR(40), b_info_creditratingagency VARCHAR(10), ann_dt VARCHAR(8), ann_dt2 VARCHAR(8), opdate TIMESTAMP, b_info_precreditrating VARCHAR(40), b_creditratingchange VARCHAR(10))");
         jdbc.execute("CREATE TABLE ais_inv_analysis.v_inv_grade_result (windcode VARCHAR(32), windname VARCHAR(100), total_score VARCHAR(50), ts TIMESTAMP)");
@@ -143,18 +145,46 @@ public class AbsIdentityMapperIntegrationTest {
         }
     }
 
-    /** 批量精确取数只返回有效主体，弹窗仍按代码前缀和名称筛选 */
+    /** 批量精确取数、单条防伪与列表查询均直接查 Wind 公司简介表 COMP_ID 与 COMP_NAME，支持编码前缀、全称包含和 100 条截断 */
     @Test
     public void batchRightsHolderLookupsShouldReturnMatchingCompanyCodes() {
-        jdbc.update("INSERT INTO ais_inv_analysis.t_inv_company VALUES('A','ALPHA',NULL),('AA','ALPHA2',NULL),"
-                + "('B','BETA',NULL),('EMPTY',NULL,NULL)");
+        jdbc.update("INSERT INTO ais_inv_ods.wind_compintroduction(COMP_ID, COMP_NAME, COMP_SNAME) VALUES"
+                + "('A','ALPHA控股有限公司',NULL),('AA','ALPHA实业集团','实业简称'),"
+                + "('AB','华东能源有限公司','ALPHA简称'),('B','BETA集团',NULL)");
         try (SqlSession session = factory.openSession()) {
-            assertThat(session.getMapper(BatchSecurityCheckMapper.class)
-                    .querySelfSelectedCompanies(Arrays.asList("A", "B", "EMPTY")))
-                    .extracting(SelfSelectedRightsHolderDto::getCompanyCode).containsExactlyInAnyOrder("A", "B");
-            assertThat(session.getMapper(BatchSecurityPoolAdjustMapper.class)
-                    .querySelfSelectedRightsHolderPage("A", "ALPHA"))
-                    .extracting(SelfSelectedRightsHolderDto::getCompanyCode).containsExactlyInAnyOrder("A", "AA");
+            BatchSecurityCheckMapper batchMapper = session.getMapper(BatchSecurityCheckMapper.class);
+            List<SelfSelectedRightsHolderDto> batchMatched = batchMapper.querySelfSelectedCompanies(
+                    Arrays.asList("A", "AA", "B", "NOT_EXISTS"));
+            assertThat(batchMatched)
+                    .extracting(SelfSelectedRightsHolderDto::getCompanyCode)
+                    .containsExactlyInAnyOrder("A", "AA", "B");
+            assertThat(batchMatched).filteredOn(row -> "AA".equals(row.getCompanyCode()))
+                    .singleElement()
+                    .extracting(SelfSelectedRightsHolderDto::getCompanyName)
+                    .isEqualTo("ALPHA实业集团");
+
+            SecurityPoolAdjustMapper adjustMapper = session.getMapper(SecurityPoolAdjustMapper.class);
+            List<SelfSelectedRightsHolderDto> matched = adjustMapper.querySelfSelectedRightsHolderList("A", "ALPHA");
+            // 仅按 COMP_NAME 匹配主体全称，不以 COMP_SNAME 参与匹配或回退
+            assertThat(matched).extracting(SelfSelectedRightsHolderDto::getCompanyCode)
+                    .containsExactlyInAnyOrder("A", "AA");
+            assertThat(matched).filteredOn(row -> "A".equals(row.getCompanyCode()))
+                    .singleElement()
+                    .extracting(SelfSelectedRightsHolderDto::getCompanyName)
+                    .isEqualTo("ALPHA控股有限公司");
+            assertThat(adjustMapper.querySelfSelectedRightsHolderByCode("AA").getCompanyName())
+                    .isEqualTo("ALPHA实业集团");
+            assertThat(adjustMapper.querySelfSelectedRightsHolderByCode("NOT_EXISTS")).isNull();
+            assertThat(adjustMapper.querySelfSelectedRightsHolderList("NOT_EXISTS", null)).isEmpty();
+        }
+        // 插入超过 100 条有效主体，验证列表查询固定最多返回 100 条
+        for (int i = 1; i <= 105; i++) {
+            jdbc.update("INSERT INTO ais_inv_ods.wind_compintroduction(COMP_ID, COMP_NAME, COMP_SNAME) VALUES(?,?,?)",
+                    String.format("L%03d", i), "限条主体" + i, null);
+        }
+        try (SqlSession session = factory.openSession()) {
+            SecurityPoolAdjustMapper adjustMapper = session.getMapper(SecurityPoolAdjustMapper.class);
+            assertThat(adjustMapper.querySelfSelectedRightsHolderList("L", null)).hasSize(100);
         }
     }
 
@@ -339,12 +369,13 @@ public class AbsIdentityMapperIntegrationTest {
         }
     }
 
-    /** 按评级日期取最新认可外评，评级与机构取同一条记录 */
+    /** 按评级日期取最新认可外评，评级与机构取同一条记录；两段式自选权益人同时支持有内评与无内评主体 */
     @Test
     public void candidatesShouldReturnLatestRecognizedOuterRatingAndAgencyTogether() {
         jdbc.update("INSERT INTO ais_inv_ods.wind_cbondissuer VALUES ('ABS1','A','甲',115201000,NOW())");
-        jdbc.update("INSERT INTO ais_inv_analysis.v_inv_grade_result VALUES('A','甲','2',NOW())");
-        jdbc.update("INSERT INTO ais_inv_analysis.t_inv_company VALUES('A','甲',NULL)");
+        jdbc.update("INSERT INTO ais_inv_analysis.v_inv_grade_result VALUES('A','甲内评名','2',NOW())");
+        jdbc.update("INSERT INTO ais_inv_ods.wind_compintroduction(COMP_ID, COMP_NAME, COMP_SNAME) VALUES"
+                + "('A','甲全称','甲简称'),('NO_GRADE','仅公司简介全称',NULL)");
         jdbc.update("INSERT INTO dict_external_rating_agency VALUES ('R1',0),('R2',0)");
         jdbc.update("INSERT INTO ais_inv_ods.wind_cbondissuerrating"
                 + " (object_id,s_info_compcode,b_info_creditrating,b_info_creditratingagency,ann_dt,ann_dt2,opdate)"
@@ -353,19 +384,63 @@ public class AbsIdentityMapperIntegrationTest {
                 + " ('3','A','AAA','INVALID','20260401','20260401',NOW())");
         try (SqlSession session = factory.openSession()) {
             SecurityPoolAdjustMapper mapper = session.getMapper(SecurityPoolAdjustMapper.class);
+            BatchSecurityCheckMapper batchMapper = session.getMapper(BatchSecurityCheckMapper.class);
             assertThat(mapper.queryRelatedRatingCompanyList("ABS1")).singleElement().satisfies(row -> {
                 assertThat(row.getCompanyCode()).isEqualTo("A");
                 assertThat(row.getInnerRating()).isEqualTo("2");
                 assertThat(row.getRatingBondissuer()).isEqualTo("AA+");
                 assertThat(row.getRatingBondissuerAgency()).isEqualTo("R2");
             });
-            assertThat(mapper.querySelfSelectedRightsHolderByCode("A")).satisfies(row -> {
+            // 单条防伪两段式查询：有内评主体优先取内评名称并补齐内外评，无内评主体正常返回且评级为空
+            assertThat(AbsIdentityService.querySelfSelectedRightsHolderByCode(mapper, "A")).satisfies(row -> {
+                assertThat(row.getCompanyName()).isEqualTo("甲内评名");
+                assertThat(row.getInnerRating()).isEqualTo("2");
+                assertThat(row.getRatingTime()).isNotNull();
                 assertThat(row.getRatingBondissuer()).isEqualTo("AA+");
                 assertThat(row.getRatingBondissuerAgency()).isEqualTo("R2");
             });
-            assertThat(mapper.querySelfSelectedRightsHolderPage("A", null)).singleElement().satisfies(row -> {
+            assertThat(AbsIdentityService.querySelfSelectedRightsHolderByCode(mapper, "NO_GRADE")).satisfies(row -> {
+                assertThat(row.getCompanyName()).isEqualTo("仅公司简介全称");
+                assertThat(row.getInnerRating()).isNull();
+                assertThat(row.getRatingTime()).isNull();
+                assertThat(row.getRatingBondissuer()).isNull();
+                assertThat(row.getRatingBondissuerAgency()).isNull();
+            });
+            // 列表接口两段式查询：同时返回有内评和无内评主体并写入候选缓存
+            SecurityPoolAdjustService adjustService = new SecurityPoolAdjustService();
+            AbsIdentityService identityService = new AbsIdentityService();
+            ReflectionTestUtils.setField(adjustService, "securityPoolAdjustMapper", mapper);
+            ReflectionTestUtils.setField(adjustService, "absIdentityService", identityService);
+            SelfSelectedRightsHolderReq req = new SelfSelectedRightsHolderReq();
+            List<SelfSelectedRightsHolderDto> list = adjustService.querySelfSelectedRightsHolderList(req);
+            assertThat(list).hasSize(2);
+            assertThat(list).filteredOn(row -> "A".equals(row.getCompanyCode())).singleElement().satisfies(row -> {
+                assertThat(row.getCompanyName()).isEqualTo("甲内评名");
+                assertThat(row.getInnerRating()).isEqualTo("2");
                 assertThat(row.getRatingBondissuer()).isEqualTo("AA+");
                 assertThat(row.getRatingBondissuerAgency()).isEqualTo("R2");
+            });
+            assertThat(list).filteredOn(row -> "NO_GRADE".equals(row.getCompanyCode())).singleElement().satisfies(row -> {
+                assertThat(row.getCompanyName()).isEqualTo("仅公司简介全称");
+                assertThat(row.getInnerRating()).isNull();
+                assertThat(row.getRatingBondissuer()).isNull();
+            });
+            assertThat(identityService.findSelf("NO_GRADE")).isNotNull();
+            // 批量防伪两段式查询：复用统一评级补全查询，与单条和列表口径完全一致
+            List<SelfSelectedRightsHolderDto> batchEnriched = AbsIdentityService.enrichSelfSelectedRatings(
+                    batchMapper.querySelfSelectedCompanies(Arrays.asList("A", "NO_GRADE")),
+                    mapper::querySelfSelectedInnerGradeList,
+                    mapper::querySelfSelectedOuterRatingList);
+            assertThat(batchEnriched).filteredOn(row -> "A".equals(row.getCompanyCode())).singleElement().satisfies(row -> {
+                assertThat(row.getCompanyName()).isEqualTo("甲内评名");
+                assertThat(row.getInnerRating()).isEqualTo("2");
+                assertThat(row.getRatingBondissuer()).isEqualTo("AA+");
+                assertThat(row.getRatingBondissuerAgency()).isEqualTo("R2");
+            });
+            assertThat(batchEnriched).filteredOn(row -> "NO_GRADE".equals(row.getCompanyCode())).singleElement().satisfies(row -> {
+                assertThat(row.getCompanyName()).isEqualTo("仅公司简介全称");
+                assertThat(row.getInnerRating()).isNull();
+                assertThat(row.getRatingBondissuer()).isNull();
             });
             assertThat(session.getMapper(CommonMapper.class).queryGuarantorGradeList(Collections.singletonList("ABS1")))
                     .singleElement().satisfies(row -> {

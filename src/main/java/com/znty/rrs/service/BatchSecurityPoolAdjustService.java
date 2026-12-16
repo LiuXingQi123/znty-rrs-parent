@@ -15,8 +15,6 @@ import com.znty.rrs.entity.batchsecuritypooladjust.BatchSecurityInboundAdjustDto
 import com.znty.rrs.entity.batchsecuritypooladjust.BatchSecurityInboundAdjustReq;
 import com.znty.rrs.entity.batchsecuritypooladjust.BatchSecurityPoolAdjustReq;
 import com.znty.rrs.entity.batchsecuritypooladjust.BatchSecurityPoolDto;
-import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderDto;
-import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderReq;
 import com.znty.rrs.entity.bo.InvestmentPoolBo;
 import com.znty.rrs.entity.bo.IpAdjustLogBo;
 import com.znty.rrs.entity.bo.PoolPermissionBo;
@@ -161,27 +159,6 @@ public class BatchSecurityPoolAdjustService {
         fillMarketCodes(list);
         // 5. 返回本页记录和查询总条数
         return new PageResult<>(list, pageInfo.getTotal(), req.getPageIndex(), req.getPageSize());
-    }
-
-    /**
-     * 分页查询批量调库可选的 ABS 权益人主体
-     *
-     * 执行顺序：
-     * 1. 按请求的页码和每页条数开启分页，并用筛选条件查询记录
-     * 2. 将本页记录和查询总条数一起返回
-     *
-     * @param req 分页与检索条件
-     * @return 可选主体分页结果
-     */
-    public PageResult<SelfSelectedRightsHolderDto> querySelfSelectedRightsHolderPage(
-            SelfSelectedRightsHolderReq req) {
-        SelfSelectedRightsHolderReq queryReq = req == null ? new SelfSelectedRightsHolderReq() : req;
-        PageHelper.startPage(queryReq.getPageIndex(), queryReq.getPageSize());
-        List<SelfSelectedRightsHolderDto> records = batchSecurityPoolAdjustMapper.querySelfSelectedRightsHolderPage(
-                StringUtils.hasText(queryReq.getCompanyCode()) ? queryReq.getCompanyCode() : null,
-                StringUtils.hasText(queryReq.getCompanyName()) ? queryReq.getCompanyName() : null);
-        PageInfo<SelfSelectedRightsHolderDto> pageInfo = new PageInfo<>(records);
-        return new PageResult<>(records, pageInfo.getTotal(), queryReq.getPageIndex(), queryReq.getPageSize());
     }
 
     /**

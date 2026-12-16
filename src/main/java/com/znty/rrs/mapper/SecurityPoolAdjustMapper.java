@@ -145,24 +145,42 @@ public interface SecurityPoolAdjustMapper {
     RelatedRatingCompanyDto queryLatestRatingCompanyByCode(@Param("companyCode") String companyCode);
 
     /**
-     * 分页查询全市场自选权益人候选
+     * 单表查询全市场自选权益人候选基础信息（最多返回 100 条）
      *
-     * @param companyCode 主体代码
+     * @param companyCode 主体代码前缀，为空时不筛选
      * @param companyName 主体名称关键字，为空时不筛选
-     * @return 符合条件的自选权益人及评级列表
+     * @return 符合条件的自选权益人基础信息列表
      */
-    List<SelfSelectedRightsHolderDto> querySelfSelectedRightsHolderPage(
+    List<SelfSelectedRightsHolderDto> querySelfSelectedRightsHolderList(
             @Param("companyCode") String companyCode,
             @Param("companyName") String companyName);
 
     /**
-     * 按主体编码查询有效自选权益人及其最新内评
+     * 按主体编码单表查询有效自选权益人基础信息
      *
      * @param companyCode 主体代码
-     * @return 自选权益人及评级，未找到时为 null
+     * @return 自选权益人基础信息，未找到时为 null
      */
     SelfSelectedRightsHolderDto querySelfSelectedRightsHolderByCode(
             @Param("companyCode") String companyCode);
+
+    /**
+     * 按主体编码批量查询自选权益人最新主体内评
+     *
+     * @param companyCodes 主体代码列表
+     * @return 各主体的最新内评信息列表
+     */
+    List<SelfSelectedRightsHolderDto> querySelfSelectedInnerGradeList(
+            @Param("companyCodes") List<String> companyCodes);
+
+    /**
+     * 按主体编码批量查询自选权益人最新认可外评
+     *
+     * @param companyCodes 主体代码列表
+     * @return 各主体的最新认可外评及机构列表
+     */
+    List<SelfSelectedRightsHolderDto> querySelfSelectedOuterRatingList(
+            @Param("companyCodes") List<String> companyCodes);
 
     /**
      * 新增调库记录（非直通流程，audit_status='00' 流程中）

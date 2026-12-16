@@ -207,7 +207,7 @@ POST /api/v1/batchSecurityPoolAdjust/checkAdjust
 
 池锁定 → 品种 → 市场 → pending → 已在目标池 → 容量 → 来源池 → 调入限制池(in_restrict) → 同请求互斥冲突 → 弹性禁投(in_soft_restrict，警告) → 全局禁止池 → **行业限制（已注释）** → 开放日 →（债券）到期 → 主体内评矩阵（期限口径同 [04]/[23]：普通债及含权赎回侧解析 `date_exists_str`，含权回售侧用年字段，两侧都有取更短；不再用 `date_exists` 总天数÷365；非 ABS 非担保债使用债务主体内评，非 ABS 担保债取债务主体与所选担保人内评较优值；ABS 直接使用自选权益人〔优先〕或普通权益人内评；私募、永续、次级、重点观察名单及特殊债降档规则与单券调库一致；可转债/可交换/CRMW 不适用 1～5；期限无法解析时默认最长档继续走矩阵；校验和提交按页面选择的主体代码批量读取候选及 `total_score`） /（股票）退市 → 评级限制（空实现）/（基金）评分（仅 check）。
 
-批量页面对所有证券统一查询 `115004000=担保人`、`115203000=差额支付承诺人`、`115200000=债务主体`、`115201000=原始权益人` 四类关系主体。同一主体兼多类关系时按类型分别返回，仅对同证券、同主体、同类型去重；四类依次映射排序号 `1/2/3/4` 升序，同类型按内评时间倒序，仅 ABS 行展示权益人和自选权益人，默认选择首个权益人并优先恢复已确认、在库或在途主体。仅担保债行展示担保人和担保人主体内评分。担保债每行首次初始化时优先回显已保存且仍有效的担保人，否则默认选中首项。评分随选择更新。ABS 担保债独立保留担保人和权益人两项选择。ABS 可从 `t_inv_company` 分页选择自选权益人；自选弹窗与单笔调库一致，单选列位于序号列左侧。ABS 的主体内评分优先取自选权益人，再取普通权益人。展开项为“名称 + 类型标签 + 内评”，收起后为“名称（类型）”。
+批量页面对所有证券统一查询 `115004000=担保人`、`115203000=差额支付承诺人`、`115200000=债务主体`、`115201000=原始权益人` 四类关系主体。同一主体兼多类关系时按类型分别返回，仅对同证券、同主体、同类型去重；四类依次映射排序号 `1/2/3/4` 升序，同类型按内评时间倒序，仅 ABS 行展示权益人和自选权益人，默认选择首个权益人并优先恢复已确认、在库或在途主体。仅担保债行展示担保人和担保人主体内评分。担保债每行首次初始化时优先回显已保存且仍有效的担保人，否则默认选中首项。评分随选择更新。ABS 担保债独立保留担保人和权益人两项选择。ABS 可从 `ais_inv_ods.wind_compintroduction` 选择自选权益人（两段式补全最新内外评，不分页，最多返回 100 条）；自选弹窗与单笔调库一致，统一调用 `securityPoolAdjust/querySelfSelectedRightsHolderList`，单选列位于序号列左侧。ABS 的主体内评分优先取自选权益人，再取普通权益人。展开项为“名称 + 类型标签 + 内评”，收起后为“名称（类型）”。
 
 **调出校验规则顺序**（与单笔 `checkCommonOut` + 类型特有一致）：
 
@@ -253,7 +253,7 @@ POST /api/v1/batchSecurityPoolAdjust/checkAdjust
 | `common/queryPoolTreeList` | `{ includePoolTypes: ['credit_bond'], includePoolCategories: ['bond'] }` | `List<PoolTreeDto>` | 主页面投资池筛选树，默认收起，保留信用债类型且归属债券大类的池及其上级 |
 | `batchSecurityPoolAdjust/queryPoolPage` | currentUserId, poolIds, pageIndex, pageSize | `PageResult<BatchSecurityPoolDto>`（records:[id/poolName/poolFullName/poolType/marketCodes/varietyCodes/description/maxCapacity/currentCount], total） | 分页查询当前用户可调整的启用叶子投资池；`pool_type` 为 `credit_bond`，`variety_codes` 包含 `bond` |
 | `batchSecurityPoolAdjust/querySecurityPage` | currentUserId, poolId, direction(in/out), securityCode, securityShortName, securityFullName, issuerCode, marketCodes, bondYesFlags, pageIndex, pageSize | `PageResult<BatchSecurityCandidateDto>` | 分页查询目标池候选证券；特征多选按 AND |
-| `batchSecurityPoolAdjust/querySelfSelectedRightsHolderPage` | companyCode, companyName, pageIndex, pageSize | `PageResult<SelfSelectedRightsHolderDto>` | 分页筛选 ABS 自选权益人 |
+| `securityPoolAdjust/querySelfSelectedRightsHolderList` | companyCode, companyName | `List<SelfSelectedRightsHolderDto>` | 跨模块统一接口：筛选 ABS 自选权益人列表（不分页，最多 100 条） |
 | `batchSecurityPoolAdjust/checkAdjust` | `BatchSecurityInboundAdjustReq`: currentUserId, direction, poolId, poolName, poolType, securities:[{securityCode,securityShortName,securityType}] | `BatchSecurityInboundAdjustDto`（items:[{...,canAdjust,failReasons,flowOptions}]） | 批量调库下一步校验 |
 | `batchSecurityPoolAdjust/addAdjustLog`（JSON） | `BatchSecurityInboundAdjustReq`（含 items:[{...,flowId/flowKey/flowType,creditReportFileIndexes,...}]） | `BatchSecurityInboundAdjustDto`（securityCount, submitCount, logIds） | 批量提交调库申请（无附件） |
 | `batchSecurityPoolAdjust/addAdjustLogWithFiles`（multipart） | `request`=JSON Blob + `files`=MultipartFile[] | 同上 | 批量提交调库申请及附件（前端实际用此入口；JSON 无附件入口为 `addAdjustLog`） |

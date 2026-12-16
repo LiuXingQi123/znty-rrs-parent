@@ -531,7 +531,9 @@ public class CrmwPoolExcelImportService {
             if (!isBlank(dto.getSelfSelectedRightsHolderCode())) {
                 String selfCode = dto.getSelfSelectedRightsHolderCode();
                 if (!selfMap.containsKey(selfCode)) {
-                    SelfSelectedRightsHolderDto selfCandidate = securityPoolAdjustMapper.querySelfSelectedRightsHolderByCode(selfCode);
+                    // 按主体编码两段式查询自选权益人并补全内外评
+                    SelfSelectedRightsHolderDto selfCandidate = AbsIdentityService.querySelfSelectedRightsHolderByCode(
+                            securityPoolAdjustMapper, selfCode);
                     selfMap.put(selfCode, selfCandidate);
                     if (selfCandidate != null) absIdentityService.rememberSelf(Collections.singletonList(selfCandidate));
                 }
@@ -1816,7 +1818,9 @@ public class CrmwPoolExcelImportService {
             }
             selfSelected = absIdentityService.findSelf(selfCode);
             if (selfSelected == null) {
-                selfSelected = securityPoolAdjustMapper.querySelfSelectedRightsHolderByCode(selfCode);
+                // 按主体编码两段式查询自选权益人并补全内外评
+                selfSelected = AbsIdentityService.querySelfSelectedRightsHolderByCode(
+                        securityPoolAdjustMapper, selfCode);
                 if (selfSelected != null) absIdentityService.rememberSelf(Collections.singletonList(selfSelected));
             }
             if (selfSelected == null) {

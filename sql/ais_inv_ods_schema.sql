@@ -238,8 +238,8 @@ CREATE TABLE `wind_cbondchangewindcode` (
 -- ----------------------------------------------------------------------------
 CREATE TABLE `wind_compintroduction` (
     `COMP_ID`               VARCHAR(40)     DEFAULT NULL COMMENT '主体编码，上游保证有值，不为 NULL 或空字符串',
-    `COMP_NAME`             VARCHAR(200)    DEFAULT NULL COMMENT '主体全称',
-    `COMP_SNAME`            VARCHAR(100)    DEFAULT NULL COMMENT '主体简称',
+    `COMP_NAME`             VARCHAR(200)    DEFAULT NULL COMMENT '主体全称，上游保证有值，不为 NULL 或空字符串',
+    `COMP_SNAME`            VARCHAR(100)    DEFAULT NULL COMMENT '主体简称，允许 NULL，不使用空字符串',
     `COMP_NAME_ENG`         VARCHAR(100)    DEFAULT NULL COMMENT '主体英文全称',
     `COMP_SNAMEENG`         VARCHAR(100)    DEFAULT NULL COMMENT '主体英文简称',
     `PROVINCE`              VARCHAR(30)     DEFAULT NULL COMMENT '省份',

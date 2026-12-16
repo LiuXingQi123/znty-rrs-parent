@@ -479,6 +479,7 @@ public class BatchSecurityPoolAdjustServiceTest {
         ReflectionTestUtils.setField(batchChecks, "securityPoolCheckRules",
                 ReflectionTestUtils.invokeMethod(securityPoolAdjustService, "checkRules"));
         ReflectionTestUtils.setField(batchChecks, "investmentPoolMapper", investmentPoolMapper);
+        ReflectionTestUtils.setField(batchChecks, "securityPoolAdjustMapper", adjustMapper);
         ReflectionTestUtils.setField(service, "batchSecurityCheckService", batchChecks);
 
         when(mapper.queryEnabledLeafPoolCount(3L)).thenReturn(1);
@@ -595,6 +596,9 @@ public class BatchSecurityPoolAdjustServiceTest {
     private void wireSubmitRatings(SecurityPoolAdjustService submit, BatchSecurityCheckMapper mapper) {
         BatchSecurityCheckService check = new BatchSecurityCheckService();
         ReflectionTestUtils.setField(check, "batchSecurityCheckMapper", mapper);
+        Object adjustMapper = ReflectionTestUtils.getField(submit, "securityPoolAdjustMapper");
+        ReflectionTestUtils.setField(check, "securityPoolAdjustMapper",
+                adjustMapper != null ? adjustMapper : mock(SecurityPoolAdjustMapper.class));
         ReflectionTestUtils.setField(submit, "batchSecurityCheckService", check);
     }
 

@@ -839,7 +839,9 @@ class SecurityPoolCheckRules {
                 } else {
                     selfSelected = absIdentityService.findSelf(code);
                     if (selfSelected == null) {
-                        selfSelected = securityPoolAdjustMapper.querySelfSelectedRightsHolderByCode(code);
+                        // 按主体编码两段式查询自选权益人并补全内外评
+                        selfSelected = AbsIdentityService.querySelfSelectedRightsHolderByCode(
+                                securityPoolAdjustMapper, code);
                         if (selfSelected != null) {
                             absIdentityService.rememberSelf(Collections.singletonList(selfSelected));
                         }

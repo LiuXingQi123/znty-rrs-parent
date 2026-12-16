@@ -1,15 +1,12 @@
 package com.znty.rrs.entity.securitypooladjust;
 
-import com.znty.rrs.common.PageRequest;
 import lombok.Data;
-import lombok.EqualsAndHashCode;
 
 /**
- * 自选权益人分页查询请求
+ * 自选权益人列表查询请求
  */
 @Data
-@EqualsAndHashCode(callSuper = true)
-public class SelfSelectedRightsHolderReq extends PageRequest {
+public class SelfSelectedRightsHolderReq {
 
     /** 主体编码 */
     private String companyCode;

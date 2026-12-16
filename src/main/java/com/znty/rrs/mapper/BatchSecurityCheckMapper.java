@@ -34,10 +34,10 @@ public interface BatchSecurityCheckMapper {
     List<PoolDto> queryPoolCounts(@Param("poolIds") List<Long> poolIds);
 
     /**
-     * 按公司代码精确查询 ABS 自选权益人及当前内外评
+     * 按公司代码精确单表查询 Wind 公司简介中的有效 ABS 自选权益人基础信息
      *
      * @param companyCodes 自选主体代码
-     * @return 有效的主体记录
+     * @return 有效的主体基础记录
      */
     List<SelfSelectedRightsHolderDto> querySelfSelectedCompanies(@Param("companyCodes") List<String> companyCodes);
 

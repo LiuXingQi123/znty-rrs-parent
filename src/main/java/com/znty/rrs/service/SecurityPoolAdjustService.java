@@ -560,25 +560,31 @@ public class SecurityPoolAdjustService {
     }
 
     /**
-     * 分页查询全市场自选权益人候选
+     * 查询全市场自选权益人候选列表（最多返回 100 条）
+     *
+     * 采用两段式查询：先单表查 Wind 公司简介，再按命中的编码批量补全最新内评和认可外评
      *
      * 执行顺序：
-     * 1. 按请求的页码和每页条数开启分页，并用筛选条件查询记录
-     * 2. 将本页记录和查询总条数一起返回
+     * 1. 规范化检索条件后单表查询 Wind 公司简介表，最多返回 100 条候选主体
+     * 2. 按命中的主体编码批量补全最新内评和认可外评，写入短期候选缓存并返回列表
      *
-     * @param req 分页与检索条件
-     * @return 可选主体分页结果
+     * @param req 主体编码与名称检索条件
+     * @return 可选主体列表
      */
-    public PageResult<SelfSelectedRightsHolderDto> querySelfSelectedRightsHolderPage(
+    public List<SelfSelectedRightsHolderDto> querySelfSelectedRightsHolderList(
             SelfSelectedRightsHolderReq req) {
         SelfSelectedRightsHolderReq queryReq = req == null ? new SelfSelectedRightsHolderReq() : req;
-        PageHelper.startPage(queryReq.getPageIndex(), queryReq.getPageSize());
-        List<SelfSelectedRightsHolderDto> records = securityPoolAdjustMapper.querySelfSelectedRightsHolderPage(
-                // 将空字符串归一化为空值，避免重复提交比较受空串表现影响
+        // 1. 单表按编码前缀和名称关键字查询全量公司简介（最多 100 条）
+        List<SelfSelectedRightsHolderDto> companies = securityPoolAdjustMapper.querySelfSelectedRightsHolderList(
+                // 将空白查询条件归一化为 null，避免空串参与筛选
                 emptyToNull(queryReq.getCompanyCode()), emptyToNull(queryReq.getCompanyName()));
+        // 2. 按命中的主体编码批量补全最新内评和认可外评，并写入短期候选缓存
+        List<SelfSelectedRightsHolderDto> records = AbsIdentityService.enrichSelfSelectedRatings(
+                companies,
+                securityPoolAdjustMapper::querySelfSelectedInnerGradeList,
+                securityPoolAdjustMapper::querySelfSelectedOuterRatingList);
         absIdentityService.rememberSelf(records);
-        PageInfo<SelfSelectedRightsHolderDto> pageInfo = new PageInfo<>(records);
-        return new PageResult<>(records, pageInfo.getTotal(), queryReq.getPageIndex(), queryReq.getPageSize());
+        return records;
     }
 
     /**

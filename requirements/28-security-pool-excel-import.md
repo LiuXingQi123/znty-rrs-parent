@@ -147,7 +147,7 @@ Excel 层负责：模板/临时表、父子池解析、`excel_importable` 权限
 - ABS 关联权益人写入 `rightsHolderCode`，全市场自选权益人写入 `selfSelectedRightsHolderCode`，两者分别保存且自选优先评级；担保债所选担保人写入 `guarantorCode`。ABS 担保债的导入明细在 `fld020` 独立保存担保人代码。每次校验/提交重新复核候选资格，复用完整单券调库规则计算可调入池。ABS 最终采用的权益人（自选优先）无内评时，调入信用债分级库的校验提示“所选权益人无内评分”，与单券调整一致。
 - 修改、校验、提交、取消均按批次号读取当前批次。主体修改后清空本批行级校验及 `result_json`，即使客户端回传旧 `checkItems` 也不能绕过重新校验。
 - 提交从本批已通过校验的持久化明细读取各行选择，按 `sourceItemId` 分组。非 ABS 不同导入行继续独立选择；同一 ABS 的跨行主体代码必须一致；本行的主项、联动、互斥和关联项共用该行选择及流程。先统一复核已有在途流程，再逐行落库，避免同批新建流程阻断后续行；仅 ABS 债和担保债保存本行所选主体的证券快照（且 `analysis` 字段置空），普通债及清空出库非 ABS 债不生成快照。
-- 独立分页按当前页批量读取主档和评级主体。校验回写后使用本次已读明细组装首屏，复用证券主档、关联主体和自选权益人，仅补查首屏未读取的代码。自选候选分页使用 `batchSecurityPoolAdjust/querySelfSelectedRightsHolderPage`。明细返回 `relatedCompanyCode/relatedCompanyName`、`relatedRatingCompanies`、`selfSelectedRightsHolderCode/selfSelectedRightsHolder`、`securityType/absFlag` 及有效 `ratingCompanyCode/ratingCompanyName/ratingCompanyInnerRating`。校验结果展示有效主体全称/代码；联动、互斥、关联项展示来源导入行选择。独立清空入口的债券使用当前有效主体及默认候选。
+- 独立分页按当前页批量读取主档和评级主体。校验回写后使用本次已读明细组装首屏，复用证券主档、关联主体和自选权益人，仅补查首屏未读取的代码。自选候选列表统一使用 `securityPoolAdjust/querySelfSelectedRightsHolderList`（不分页，最多 100 条）。明细返回 `relatedCompanyCode/relatedCompanyName`、`relatedRatingCompanies`、`selfSelectedRightsHolderCode/selfSelectedRightsHolder`、`securityType/absFlag` 及有效 `ratingCompanyCode/ratingCompanyName/ratingCompanyInnerRating`。校验结果展示有效主体全称/代码；联动、互斥、关联项展示来源导入行选择。独立清空入口的债券使用当前有效主体及默认候选。
 - **未勾选**允许联动与互斥：结果中仅保留手工项
 - **勾选**后保留完整展开项（与批量一致）
 - 可调整手工项先保留完整单笔候选（含产品库快速资格及信用债简易资格），再通过 `BatchAdjustFlowOptionHelper.appendConfiguredBatchFlow` 加入目标池配置的批量调入或调出流程，并将其设为唯一推荐。复用本次已加载的池配置。

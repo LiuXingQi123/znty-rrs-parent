@@ -142,15 +142,15 @@ public class SecurityPoolAdjustController {
     }
 
     /**
-     * 分页查询 ABS 自选权益人候选
+     * 查询 ABS 自选权益人候选列表（最多返回 100 条）
      *
-     * @param req 分页与检索条件
-     * @return 可选主体分页结果
+     * @param req 主体编码与名称检索条件
+     * @return 可选主体列表
      */
-    @PostMapping("/querySelfSelectedRightsHolderPage")
-    public ApiResponse<PageResult<SelfSelectedRightsHolderDto>> querySelfSelectedRightsHolderPage(
+    @PostMapping("/querySelfSelectedRightsHolderList")
+    public ApiResponse<List<SelfSelectedRightsHolderDto>> querySelfSelectedRightsHolderList(
             @RequestBody SelfSelectedRightsHolderReq req) {
-        return ApiResponse.success(securityPoolAdjustService.querySelfSelectedRightsHolderPage(req));
+        return ApiResponse.success(securityPoolAdjustService.querySelfSelectedRightsHolderList(req));
     }
 
     /**

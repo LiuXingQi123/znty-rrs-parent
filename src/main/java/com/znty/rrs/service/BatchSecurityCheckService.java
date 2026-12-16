@@ -17,6 +17,7 @@ import com.znty.rrs.entity.securitypooladjust.AdjustCheckReq;
 import com.znty.rrs.entity.securitypooladjust.BatchSecurityCheckData;
 import com.znty.rrs.entity.securitypooladjust.BatchSecurityCheckData.Row;
 import com.znty.rrs.entity.securitypooladjust.BatchSecurityCheckData.ScheduledSecurity;
+import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderDto;
 import com.znty.rrs.exception.BizException;
 import com.znty.rrs.mapper.BatchSecurityCheckMapper;
 import com.znty.rrs.mapper.CreditBondGradeRuleMapper;
@@ -67,7 +68,7 @@ public class BatchSecurityCheckService {
     @Resource
     private BatchSecurityCheckMapper batchSecurityCheckMapper;
 
-    /** 查询配套调出项的 Excel 入池保护 */
+    /** 查询配套调出项的 Excel 入池保护及自选权益人最新内外评 */
     @Resource
     private SecurityPoolAdjustMapper securityPoolAdjustMapper;
 
@@ -1050,24 +1051,30 @@ public class BatchSecurityCheckService {
      * 按代码分批加载关联评级主体和精确匹配的自选权益人
      *
      * 执行顺序：
-     * 1. 查询评级主体
+     * 1. 分批查询证券关联评级主体，按证券代码汇总并记录已查代码
+     * 2. 分批单表查询 Wind 公司简介中的有效自选权益人，批量补全最新内评和认可外评后写入结果
      *
      * @param data 本批当前状态
      * @param codes 当前页已去重的证券代码
      * @param selfSelected 当前页已去重的自选主体代码
      */
     void loadRatingCandidates(BatchSecurityCheckData data, List<String> codes, List<String> selfSelected) {
-        // 使用现有自动调库的分批大小执行批次查询
+        // 1. 分批查询证券关联评级主体
         forEachCheckChunk(codes, chunk -> {
             batchSecurityCheckMapper.queryRatingCompanies(chunk)
                     .forEach(row -> data.ratingCompanies.computeIfAbsent(row.getSecurityCode(), key -> new ArrayList<>())
                             .add(row));
             data.lookedUpRatingCompanies.addAll(chunk);
         });
-        // 使用现有自动调库的分批大小执行批次查询
+        // 2. 分批单表查询自选权益人基础信息并复用统一接口批量补全最新内外评
         forEachCheckChunk(selfSelected, chunk -> {
-            batchSecurityCheckMapper.querySelfSelectedCompanies(chunk)
-                    .forEach(row -> data.selfSelectedCompanies.put(row.getCompanyCode(), row));
+            List<SelfSelectedRightsHolderDto> companies = batchSecurityCheckMapper.querySelfSelectedCompanies(chunk);
+            // 按命中的主体编码复用证券池调整 Mapper 批量补全最新内评和认可外评
+            List<SelfSelectedRightsHolderDto> enriched = AbsIdentityService.enrichSelfSelectedRatings(
+                    companies,
+                    securityPoolAdjustMapper::querySelfSelectedInnerGradeList,
+                    securityPoolAdjustMapper::querySelfSelectedOuterRatingList);
+            enriched.forEach(row -> data.selfSelectedCompanies.put(row.getCompanyCode(), row));
             data.lookedUpSelfSelectedCompanies.addAll(chunk);
         });
     }

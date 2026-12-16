@@ -23,11 +23,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
 
 /**
  * 校验 ABS 债券的主体身份，并保存申请快照和审批通过后的主体信息
@@ -113,6 +116,112 @@ public class AbsIdentityService {
      */
     public SelfSelectedRightsHolderDto findSelf(String companyCode) {
         return absRatingCompanyCache.findSelf(companyCode);
+    }
+
+    /**
+     * 按主体编码两段式查询自选权益人并补全最新内外评
+     *
+     * 第一段单表查 Wind 公司简介避免跨库字符集冲突，第二段按命中编码批量补全最新内评和认可外评
+     *
+     * 执行顺序：
+     * 1. 主体编码为空或单表未命中有效主体时返回 null
+     * 2. 调用统一评级补全逻辑，按命中编码回填最新内评与认可外评
+     *
+     * @param mapper 证券池调整数据访问接口
+     * @param companyCode 主体编码
+     * @return 补全内外评后的自选权益人，未命中有效主体时返回 null
+     */
+    public static SelfSelectedRightsHolderDto querySelfSelectedRightsHolderByCode(
+            SecurityPoolAdjustMapper mapper, String companyCode) {
+        // 1. 校验编码并单表查询 Wind 公司简介
+        if (!StringUtils.hasText(companyCode)) {
+            return null;
+        }
+        SelfSelectedRightsHolderDto company = mapper.querySelfSelectedRightsHolderByCode(companyCode);
+        if (company == null) {
+            return null;
+        }
+        // 2. 按命中编码补全最新内评和认可外评
+        List<SelfSelectedRightsHolderDto> enriched = enrichSelfSelectedRatings(
+                Collections.singletonList(company),
+                mapper::querySelfSelectedInnerGradeList,
+                mapper::querySelfSelectedOuterRatingList);
+        return enriched.isEmpty() ? null : enriched.get(0);
+    }
+
+    /**
+     * 按命中的自选权益人编码批量补全最新主体内评和最新认可外评
+     *
+     * 列表查询、单条防伪和批量防伪共用本方法，避免 Wind 公司简介表与投资分析内评视图直接跨库关联
+     * 主体名称沿用内评名称优先、否则保留公司简介名称的口径；无内评或无外评时对应字段保持为 null
+     *
+     * 执行顺序：
+     * 1. 候选列表为空时返回空列表，否则按主体编码不区分大小写保序去重并提取待查编码集合
+     * 2. 分别批量查询最新主体内评和最新认可外评，按主体编码不区分大小写构建映射
+     * 3. 逐条回填名称、最新内评、内评时间、最新认可外评及外评机构并返回结果列表
+     *
+     * @param companies 单表查出的自选权益人基础列表
+     * @param innerGradeQuery 按主体编码批量查最新内评的查询函数
+     * @param outerRatingQuery 按主体编码批量查最新认可外评的查询函数
+     * @return 补全内外评后的自选权益人列表，入参为空时返回空列表
+     */
+    public static List<SelfSelectedRightsHolderDto> enrichSelfSelectedRatings(
+            List<SelfSelectedRightsHolderDto> companies,
+            Function<List<String>, List<SelfSelectedRightsHolderDto>> innerGradeQuery,
+            Function<List<String>, List<SelfSelectedRightsHolderDto>> outerRatingQuery) {
+        // 1. 按主体编码不区分大小写保序去重，过滤编码为空的无效记录
+        if (companies == null || companies.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Map<String, SelfSelectedRightsHolderDto> companyMap = new LinkedHashMap<>();
+        for (SelfSelectedRightsHolderDto company : companies) {
+            if (company != null && StringUtils.hasText(company.getCompanyCode())) {
+                companyMap.putIfAbsent(company.getCompanyCode().toUpperCase(Locale.ROOT), company);
+            }
+        }
+        if (companyMap.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<String> companyCodes = new ArrayList<>(companyMap.size());
+        for (SelfSelectedRightsHolderDto company : companyMap.values()) {
+            companyCodes.add(company.getCompanyCode());
+        }
+        // 2. 按命中的编码集合分别批量查询最新内评和最新认可外评，按大小写不敏感索引对齐数据库口径
+        Map<String, SelfSelectedRightsHolderDto> innerGradeMap = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        List<SelfSelectedRightsHolderDto> innerGrades = innerGradeQuery.apply(companyCodes);
+        if (innerGrades != null) {
+            for (SelfSelectedRightsHolderDto grade : innerGrades) {
+                if (grade != null && StringUtils.hasText(grade.getCompanyCode())) {
+                    innerGradeMap.putIfAbsent(grade.getCompanyCode(), grade);
+                }
+            }
+        }
+        Map<String, SelfSelectedRightsHolderDto> outerRatingMap = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        List<SelfSelectedRightsHolderDto> outerRatings = outerRatingQuery.apply(companyCodes);
+        if (outerRatings != null) {
+            for (SelfSelectedRightsHolderDto outer : outerRatings) {
+                if (outer != null && StringUtils.hasText(outer.getCompanyCode())) {
+                    outerRatingMap.putIfAbsent(outer.getCompanyCode(), outer);
+                }
+            }
+        }
+        // 3. 在内存按主体编码组装名称和内外评字段
+        for (SelfSelectedRightsHolderDto company : companyMap.values()) {
+            SelfSelectedRightsHolderDto grade = innerGradeMap.get(company.getCompanyCode());
+            if (grade != null) {
+                if (StringUtils.hasText(grade.getCompanyName())) {
+                    company.setCompanyName(grade.getCompanyName());
+                }
+                company.setInnerRating(grade.getInnerRating());
+                company.setRatingTime(grade.getRatingTime());
+            }
+            SelfSelectedRightsHolderDto outer = outerRatingMap.get(company.getCompanyCode());
+            if (outer != null) {
+                company.setRatingBondissuer(outer.getRatingBondissuer());
+                company.setRatingBondissuerAgency(outer.getRatingBondissuerAgency());
+            }
+        }
+        return new ArrayList<>(companyMap.values());
     }
 
     /**
@@ -646,7 +755,9 @@ public class AbsIdentityService {
             if ("temporary".equals(security.getSecuritySource())
                     && !StringUtils.hasText(security.getInnerIssuerRating())
                     && !StringUtils.hasText(security.getRatingBondissuer())) {
-                SelfSelectedRightsHolderDto company = securityPoolAdjustMapper.querySelfSelectedRightsHolderByCode(code);
+                // 按主体编码两段式查询自选权益人并补全内外评
+                SelfSelectedRightsHolderDto company = querySelfSelectedRightsHolderByCode(
+                        securityPoolAdjustMapper, code);
                 if (company != null) {
                     identity.setInnerIssuerRating(company.getInnerRating());
                     identity.setRatingBondissuer(company.getRatingBondissuer());
