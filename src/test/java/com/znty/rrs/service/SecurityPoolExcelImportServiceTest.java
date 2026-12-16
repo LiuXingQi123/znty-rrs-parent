@@ -1,11 +1,13 @@
 package com.znty.rrs.service;
 
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.pagehelper.PageHelper;
 import com.znty.rrs.entity.bo.FlowDefinitionBo;
 import com.znty.rrs.entity.bo.InvestmentPoolBo;
 import com.znty.rrs.entity.bo.SecurityInfoBo;
 import com.znty.rrs.entity.bo.SysImpTmpBo;
+import com.znty.rrs.entity.bo.SysImpTmpChkDetlBo;
 import com.znty.rrs.entity.bo.SysImpTmpDetlBo;
 import com.znty.rrs.entity.forbiddenpooladjust.ForbiddenPoolAdjustCheckReq;
 import com.znty.rrs.entity.forbiddenpooladjust.ForbiddenPoolAdjustSubmitReq;
@@ -15,6 +17,8 @@ import com.znty.rrs.entity.securitypoolexcelimport.PoolMemberDto;
 import com.znty.rrs.entity.securitypoolexcelimport.CompanyImportMatchDto;
 import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportReq;
 import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportCheckItemDto;
+import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportItemPage;
+import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportItemPage.FilterCounts;
 import com.znty.rrs.entity.securitypooladjust.AdjustCheckDto;
 import com.znty.rrs.entity.securitypooladjust.AdjustCheckReq;
 import com.znty.rrs.entity.securitypooladjust.BatchSecurityCheckData;
@@ -24,6 +28,7 @@ import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderDto;
 import com.znty.rrs.entity.securitypooladjust.SecurityPoolAdjustSubmitReq;
 import com.znty.rrs.exception.BizException;
 import com.znty.rrs.mapper.BatchSecurityCheckMapper;
+import com.znty.rrs.mapper.ExcelImportCheckSnapshotMapper;
 import com.znty.rrs.mapper.FlowMapper;
 import com.znty.rrs.mapper.InvestmentPoolMapper;
 import com.znty.rrs.mapper.SecurityPoolAdjustMapper;
@@ -43,6 +48,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -314,6 +320,152 @@ public class SecurityPoolExcelImportServiceTest {
         PageHelper.clearPage();
     }
 
+    /** 主体明细按命中状态分页，整批摘要独立于关键字和选择的状态 */
+    @Test
+    public void companyItemPageShouldKeepBothCountsAndSkipOutOfRangeRows() {
+        SysImpTmpBo batch = new SysImpTmpBo();
+        batch.setImpId("C-PAGE");
+        batch.setBizType("company_pool_excel");
+        batch.setTotalCount(12);
+        batch.setPassCount(7);
+        batch.setFailCount(3);
+        batch.setChkRslt("2");
+        batch.setResultJson("{}");
+        when(importMapper.queryBatchByImpId("C-PAGE")).thenReturn(batch);
+        FilterCounts matched = new FilterCounts(4, 2, 1);
+        when(importMapper.queryItemFilterCounts("C-PAGE", "C1", null)).thenReturn(matched);
+        SecurityPoolExcelImportReq req = new SecurityPoolExcelImportReq();
+        req.setImpId("C-PAGE");
+        req.setKeyword(" C1 ");
+        req.setPageIndex(2);
+        req.setPageSize(1);
+        req.setChkRslt("1");
+        SecurityPoolExcelImportDto task = service.queryTask(req);
+        SecurityPoolExcelImportItemPage page = (SecurityPoolExcelImportItemPage) task.getItems();
+        assertEquals(new FilterCounts(12, 7, 3), page.getBatchCounts());
+        assertEquals(matched, page.getFilterCounts());
+        assertEquals(2L, page.getTotal());
+        assertEquals(2, page.getPageIndex());
+        assertEquals(Integer.valueOf(2), task.getPendingCount());
+        verify(importMapper).queryItemPage("C-PAGE", "1", "C1", null);
+        verify(importMapper).queryItemFilterCounts("C-PAGE", "C1", null);
+        assertFalse(PageHelper.getLocalPage().isCount());
+        PageHelper.clearPage();
+
+        req.setChkRslt("2");
+        SecurityPoolExcelImportItemPage empty = (SecurityPoolExcelImportItemPage) service.queryItemPage(req);
+        assertEquals(1L, empty.getTotal());
+        assertEquals(2, empty.getPageIndex());
+        assertTrue(empty.getRecords().isEmpty());
+        verify(importMapper, never()).queryItemPage("C-PAGE", "2", "C1", null);
+
+        req.setKeyword(" ");
+        req.setChkRslt("0");
+        SecurityPoolExcelImportItemPage pending = (SecurityPoolExcelImportItemPage) service.queryItemPage(req);
+        assertEquals(2L, pending.getTotal());
+        assertEquals(pending.getBatchCounts(), pending.getFilterCounts());
+        verify(importMapper, times(2)).queryItemFilterCounts(anyString(), any(), any());
+    }
+
+    /** 修改债券担保人后原来的通过和失败都清零，保留代码搜索范围内的待校验数量 */
+    @Test
+    public void editingGuarantorShouldResetCountsAndKeepCodeSearch() {
+        SysImpTmpBo batch = new SysImpTmpBo();
+        batch.setImpId("B-PAGE");
+        batch.setBizType("security_pool_excel");
+        batch.setTotalCount(5);
+        batch.setPassCount(3);
+        batch.setFailCount(2);
+        when(importMapper.queryBatchByImpId("B-PAGE")).thenReturn(batch);
+        SysImpTmpDetlBo row = new SysImpTmpDetlBo();
+        row.setId(11L);
+        row.setFld001("B001.IB");
+        when(importMapper.queryItemById("B-PAGE", 11L)).thenReturn(row);
+        when(importMapper.editRatingCompany(row)).thenReturn(1);
+        row.setChkRslt("2");
+        row.setChkDscr("旧失败原因");
+        when(importMapper.queryItemFilterCounts("B-PAGE", "B00", null)).thenReturn(new FilterCounts(2, 1, 1));
+        when(importMapper.queryItemPage("B-PAGE", null, "B00", null)).thenReturn(Collections.singletonList(row));
+        BatchSecurityCheckData data = new BatchSecurityCheckData();
+        SecurityInfoBo bond = new SecurityInfoBo();
+        bond.setWindCode("B001.IB");
+        bond.setGuarantFlag(1);
+        data.securities.put("B001.IB", bond);
+        data.ratingCompanies.put("B001.IB", buildRelatedCompanies("G1", "G2"));
+        when(batchSecurityCheckService.loadExcelRatingCandidates(anyList(), anyList())).thenReturn(data);
+        SecurityPoolExcelImportReq req = new SecurityPoolExcelImportReq();
+        req.setImpId("B-PAGE");
+        req.setItemId(11L);
+        req.setCurrentUserId("1");
+        req.setRelatedCompanyCode("G2");
+        req.setKeyword(" B00 ");
+        req.setChkRslt("2");
+        SecurityPoolExcelImportDto task = service.editRatingCompany(req);
+        SecurityPoolExcelImportItemPage page = (SecurityPoolExcelImportItemPage) task.getItems();
+        verify(importMapper).editBatchCheckResult(batch);
+        assertEquals("ratingEdited", batch.getFld004());
+        assertEquals("0", page.getRecords().get(0).getChkRslt());
+        assertEquals("2", page.getRecords().get(0).getSelectionStatus());
+        assertEquals(null, page.getRecords().get(0).getChkDscr());
+        req.setChkRslt("2");
+        assertEquals(0L, service.queryItemPage(req).getTotal());
+        req.setChkRslt("0");
+        assertEquals(2L, service.queryItemPage(req).getTotal());
+        verify(importMapper, times(2)).queryItemPage("B-PAGE", null, "B00", null);
+        assertEquals(new FilterCounts(5, 0, 0), page.getBatchCounts());
+        assertEquals(new FilterCounts(2, 0, 0), page.getFilterCounts());
+        assertEquals(Integer.valueOf(5), task.getPendingCount());
+        assertEquals(2L, page.getTotal());
+        assertEquals("G2", page.getRecords().get(0).getRelatedCompanyCode());
+        assertEquals(2, page.getRecords().get(0).getRelatedRatingCompanies().size());
+    }
+
+    /** 大批次连续保存两次只回显当前行，不重新查页、计数或加载整页候选 */
+    @Test
+    public void editingSingleRatingShouldReuseCurrentCandidatesAndSkipPageQueries() {
+        SysImpTmpBo batch = new SysImpTmpBo();
+        batch.setImpId("B-EDIT");
+        batch.setBizType("security_pool_excel");
+        batch.setTotalCount(87639);
+        when(importMapper.queryBatchByImpId("B-EDIT")).thenReturn(batch);
+        SysImpTmpDetlBo row = new SysImpTmpDetlBo();
+        row.setId(5L);
+        row.setFld001("B001.IB");
+        row.setChkRslt("1");
+        when(importMapper.queryItemById("B-EDIT", 5L)).thenReturn(row);
+        when(importMapper.editRatingCompany(row)).thenReturn(1);
+        BatchSecurityCheckData data = new BatchSecurityCheckData();
+        SecurityInfoBo bond = new SecurityInfoBo();
+        bond.setWindCode("B001.IB");
+        bond.setGuarantFlag(1);
+        data.securities.put("B001.IB", bond);
+        data.ratingCompanies.put("B001.IB", buildRelatedCompanies("G1", "G2"));
+        when(batchSecurityCheckService.loadExcelRatingCandidates(anyList(), anyList())).thenReturn(data);
+        SecurityPoolExcelImportReq req = new SecurityPoolExcelImportReq();
+        req.setImpId("B-EDIT");
+        req.setItemId(5L);
+        req.setCurrentUserId("1");
+        req.setPageSize(4000);
+        req.setBondType("guaranteed");
+        req.setReturnEditedItemOnly(true);
+        for (String code : Arrays.asList("G2", "G1")) {
+            req.setRelatedCompanyCode(code);
+            SecurityPoolExcelImportDto task = service.editRatingCompany(req);
+            assertEquals(null, task.getItems());
+            assertEquals(87639, task.getPendingCount().intValue());
+            assertEquals(code, task.getEditedItem().getRelatedCompanyCode());
+            assertEquals("0", task.getEditedItem().getChkRslt());
+            assertEquals("1", task.getEditedItem().getSelectionStatus());
+            assertEquals(2, task.getEditedItem().getRelatedRatingCompanies().size());
+        }
+        verify(importMapper, times(2)).editRatingCompany(row);
+        verify(importMapper, times(2)).queryBatchByImpId("B-EDIT");
+        verify(batchSecurityCheckService, times(2)).loadExcelRatingCandidates(anyList(), anyList());
+        verify(importMapper, never()).queryItemPage(anyString(), any(), any(), any());
+        verify(importMapper, never()).queryItemFilterCounts(anyString(), any(), any());
+        verify(importMapper, never()).queryBatchItemList(anyString());
+    }
+
     /** 3000 个主体分三批匹配，重新校验时按当前数据再次查询 */
     @Test
     public void checkCompany_ShouldBatchThousandsOfMatchesAndRefreshNextRequest() {
@@ -334,20 +486,22 @@ public class SecurityPoolExcelImportServiceTest {
         assertEquals(0, result.getPendingCount().intValue());
         assertEquals(3000L, result.getItems().getTotal());
         assertEquals(20, result.getItems().getRecords().size());
-        verify(importMapper, never()).queryItemPage(anyString(), any(), any());
-        verify(importMapper, never()).queryItemCountByCheckResult(anyString(), any());
+        SecurityPoolExcelImportItemPage page = (SecurityPoolExcelImportItemPage) result.getItems();
+        assertEquals(new FilterCounts(3000, 3000, 0), page.getFilterCounts());
+        assertEquals(page.getBatchCounts(), page.getFilterCounts());
+        verify(importMapper, never()).queryItemFilterCounts(anyString(), any(), any());
+        verify(importMapper, never()).queryItemPage(anyString(), any(), any(), any());
         ArgumentCaptor<List<String>> chunks = ArgumentCaptor.forClass(List.class);
-        verify(importMapper, times(3)).queryCompanyMatchList(eq(0), chunks.capture());
-        for (List<String> chunk : chunks.getAllValues()) {
-            assertEquals(1000, chunk.size());
-        }
+        verify(importMapper, times(2)).queryCompanyMatchList(eq(0), chunks.capture());
+        assertEquals(2000, chunks.getAllValues().get(0).size());
+        assertEquals(1000, chunks.getAllValues().get(1).size());
         verify(importMapper, never()).queryCompanyMatchList(eq(1), anyList());
         verify(importMapper, never()).queryCompanyMatchList(eq(2), anyList());
         verify(batchCompanyAdjustCheckService, times(1)).load(anyMap(), anySet(), anyBoolean());
         companyMatches.put("0|CREDIT0", Collections.singletonList("CHANGED_COMP"));
         service.checkImport(req);
         assertEquals("CHANGED_COMP", rows.get(0).getFld001());
-        verify(importMapper, times(6)).queryCompanyMatchList(eq(0), anyList());
+        verify(importMapper, times(4)).queryCompanyMatchList(eq(0), anyList());
         verify(batchCompanyAdjustCheckService, times(2)).load(anyMap(), anySet(), anyBoolean());
     }
 
@@ -427,7 +581,7 @@ public class SecurityPoolExcelImportServiceTest {
         assertEquals("主体全称[重名主体]匹配多个主体代码，请核对主体信息", rows.get(1).getChkDscr());
         assertEquals("统一社会信用代码、主体代码和主体全称均为空", rows.get(2).getChkDscr());
         for (SysImpTmpDetlBo row : rows) {
-            assertEquals("2", row.getChkRslt());
+            assertEquals("3", row.getChkRslt());
         }
         verify(forbiddenPoolAdjustService, never()).checkCompanyExcelAdjust(any(), any(), anyBoolean());
     }
@@ -453,7 +607,7 @@ public class SecurityPoolExcelImportServiceTest {
                 {"", "观察池", "测试主体", "C001"}, {"", "观察池", "测试主体", ""}});
 
         assertEquals("C001", rows.get(1).getFld001());
-        assertEquals("2", rows.get(1).getChkRslt());
+        assertEquals("3", rows.get(1).getChkRslt());
         assertEquals("Excel 内相同主体代码与子池重复", rows.get(1).getChkDscr());
     }
 
@@ -576,7 +730,7 @@ public class SecurityPoolExcelImportServiceTest {
         // 即使主体代码有效，也不能绕过信用代码一对多错误
         List<SysImpTmpDetlBo> rows = uploadCompanyRows(new String[][]{
                 {"", "观察池", "DUPLICATE", "测试主体", "C002"}});
-        assertEquals("2", rows.get(0).getChkRslt());
+        assertEquals("3", rows.get(0).getChkRslt());
         assertTrue(rows.get(0).getChkDscr().contains("统一社会信用代码[DUPLICATE]匹配多个主体代码"));
         verify(importMapper, never()).queryCompanyMatchList(eq(1), anyList());
         verify(importMapper, never()).queryCompanyMatchList(eq(2), anyList());
@@ -588,7 +742,7 @@ public class SecurityPoolExcelImportServiceTest {
         // 错误数据不阻断整个文件的预览
         List<SysImpTmpDetlBo> rows = uploadCompanyRows(new String[][]{
                 {"", "观察池", "NOT_FOUND", "不存在主体", "INVALID"}});
-        assertEquals("2", rows.get(0).getChkRslt());
+        assertEquals("3", rows.get(0).getChkRslt());
         assertTrue(rows.get(0).getChkDscr().contains("均未匹配"));
     }
 
@@ -620,7 +774,7 @@ public class SecurityPoolExcelImportServiceTest {
                         {"", "CRMW库", "测试凭证一", "CRMW001.IB"},
                         {"CRMW库", "CRMW库", "测试凭证二", "CRMW002.IB"}
                 });
-        assertEquals("2", rows.get(0).getChkRslt());
+        assertEquals("3", rows.get(0).getChkRslt());
         assertTrue(rows.get(0).getChkDscr().contains("父池名称为空"));
         assertEquals("0", rows.get(1).getChkRslt());
     }
@@ -635,17 +789,24 @@ public class SecurityPoolExcelImportServiceTest {
                         {"债券库", "二级库", "测试债", "110001.Sh"}
                 });
         assertEquals("0", rows.get(0).getChkRslt());
-        assertEquals("2", rows.get(1).getChkRslt());
+        assertEquals("3", rows.get(1).getChkRslt());
         assertTrue(rows.get(1).getChkDscr().contains("相同证券代码与子池重复"));
         assertEquals("0", rows.get(2).getChkRslt());
     }
 
-    /** 构造主体 Excel，并捕获上传写入的明细。 */
+    /** 构造主体 Excel，并捕获上传写入的明细 */
     private List<SysImpTmpDetlBo> uploadCompanyRows(String[][] values) throws Exception {
-        String[] columns = values[0].length == 5
+        String[][] normalized = new String[values.length][];
+        for (int i = 0; i < values.length; i++) {
+            normalized[i] = Arrays.copyOf(values[i], values[i].length);
+            if (normalized[i].length >= 2 && (normalized[i][0] == null || normalized[i][0].isEmpty())) {
+                normalized[i][0] = normalized[i][1];
+            }
+        }
+        String[] columns = normalized[0].length == 5
                 ? new String[]{"父池名称", "子池名称", "统一社会信用代码", "主体全称", "主体代码"}
                 : new String[]{"父池名称", "子池名称", "主体全称", "主体代码"};
-        return uploadRows("company", columns, values);
+        return uploadRows("company", columns, normalized);
     }
 
     /** 构造指定模板的 Excel，并捕获上传写入的明细 */
@@ -664,7 +825,7 @@ public class SecurityPoolExcelImportServiceTest {
             return 1;
         });
         when(importMapper.queryBatchByImpId(anyString())).thenAnswer(invocation -> savedBatch[0]);
-        when(importMapper.queryItemPage(anyString(), any(), any())).thenReturn(savedRows);
+        when(importMapper.queryItemPage(anyString(), any(), any(), any())).thenReturn(savedRows);
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet(importType);
             Row header = sheet.createRow(0);
@@ -682,8 +843,14 @@ public class SecurityPoolExcelImportServiceTest {
             req.setImportType(importType);
             req.setDirection("in");
             req.setCurrentUserId("1");
-            service.uploadExcel(req, new MockMultipartFile("file", "导入.xlsx",
+            SecurityPoolExcelImportDto task = service.uploadExcel(req, new MockMultipartFile("file", "导入.xlsx",
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", output.toByteArray()));
+            SecurityPoolExcelImportItemPage page = (SecurityPoolExcelImportItemPage) task.getItems();
+            int failures = (int) savedRows.stream().filter(row -> "3".equals(row.getChkRslt())).count();
+            assertEquals(FilterCounts.forBatch(savedRows.size(), 0, failures, false), page.getBatchCounts());
+            assertEquals(page.getBatchCounts(), page.getFilterCounts());
+            assertEquals(Integer.valueOf(savedRows.size() - failures), task.getPendingCount());
+            verify(importMapper, never()).queryItemFilterCounts(anyString(), any(), any());
         }
         return savedRows;
     }
@@ -699,7 +866,7 @@ public class SecurityPoolExcelImportServiceTest {
 
         for (String direction : Arrays.asList("in", "out")) {
             SecurityPoolExcelImportReq req = prepareCompanyCheck(direction, Collections.singletonList(row));
-            InvestmentPoolBo pool = importMapper.queryEnabledLeafPoolByParentAndChildName(null, "观察池", false);
+            InvestmentPoolBo pool = importMapper.queryEnabledLeafPoolByParentAndChildName("观察池", "观察池", false);
             boolean inbound = "in".equals(direction);
             String normalType = inbound ? "normalInbound" : "normalOutbound";
             String batchType = inbound ? "batchInbound" : "batchOutbound";
@@ -737,7 +904,7 @@ public class SecurityPoolExcelImportServiceTest {
             row.setFld001("C001");
             row.setFld004("观察池");
             SecurityPoolExcelImportReq req = prepareCompanyCheck(direction, Collections.singletonList(row));
-            InvestmentPoolBo pool = importMapper.queryEnabledLeafPoolByParentAndChildName(null, "观察池", false);
+            InvestmentPoolBo pool = importMapper.queryEnabledLeafPoolByParentAndChildName("观察池", "观察池", false);
             pool.setBatchInFlowId(20L);
             pool.setBatchOutFlowId(21L);
             PoolMemberDto company = new PoolMemberDto();
@@ -837,22 +1004,118 @@ public class SecurityPoolExcelImportServiceTest {
         assertEquals(Long.valueOf(20L), withBatch.getFlowId());
     }
 
+    /** 首次只选 11 行和按上次通过范围重查，都不能加载或重写整批 */
+    @Test
+    public void onlyReadAndUpdateElevenOf87639OnFirstCheckAndRecheck() {
+        List<SysImpTmpDetlBo> rows = new ArrayList<>();
+        List<Long> ids = new ArrayList<>();
+        for (int i = 1; i <= 11; i++) {
+            SysImpTmpDetlBo row = new SysImpTmpDetlBo();
+            row.setId(70000L + i);
+            row.setFld005("CREDIT" + i);
+            row.setFld004("观察池");
+            row.setChkRslt("0");
+            rows.add(row);
+            ids.add(row.getId());
+            companyMatches.put("0|CREDIT" + i, Collections.singletonList("COMP" + i));
+        }
+        SecurityPoolExcelImportReq req = prepareCompanyCheck("out", rows);
+        SysImpTmpBo batch = importMapper.queryBatchByImpId(req.getImpId());
+        batch.setTotalCount(87639);
+        when(importMapper.queryItemsByIds(req.getImpId(), ids)).thenReturn(rows);
+        when(importMapper.queryItemSelectionIds(req.getImpId(), "passed")).thenReturn(ids);
+        req.setItemSelectionMode("none");
+        req.setItemSelectionIds(ids);
+        req.setDeferItemPage(true);
+        req.setPageSize(4000);
+        for (int i = 0; i < 2; i++) {
+            SecurityPoolExcelImportDto result = service.checkImport(req);
+            assertEquals(11, result.getCheckItems().size());
+            assertEquals(11, result.getPassCount().intValue());
+            assertEquals(87628, result.getPendingCount().intValue());
+            assertEquals(null, result.getItems());
+            req.setItemSelectionMode("passed");
+            req.setItemSelectionIds(Collections.emptyList());
+        }
+        verify(importMapper, times(2)).queryItemsByIds(req.getImpId(), ids);
+        verify(importMapper, times(2)).editItemCheckResultList(eq(req.getImpId()), eq(rows), any(Date.class));
+        verify(importMapper, never()).queryBatchItemList(anyString());
+        verify(importMapper, never()).queryItemPage(anyString(), any(), any(), any());
+        verify(importMapper, never()).resetItemStatusByIds(anyString(), anyList(), any(Date.class));
+    }
+
+    /** 只对勾选的主体去重和生成提交候选，未选失败行仍可查看原因 */
+    @Test
+    public void checkSelectedCompaniesShouldExcludeUncheckedRowsBeforeMatching() {
+        List<SysImpTmpDetlBo> rows = new ArrayList<>();
+        for (int i = 1; i <= 3; i++) {
+            SysImpTmpDetlBo row = new SysImpTmpDetlBo();
+            row.setId((long) i);
+            row.setFld005("CREDIT");
+            row.setFld004("观察池");
+            row.setChkRslt(i == 1 ? "1" : (i == 2 ? "2" : "3"));
+            rows.add(row);
+        }
+        companyMatches.put("0|CREDIT", Collections.singletonList("COMP1"));
+        SecurityPoolExcelImportReq req = prepareCompanyCheck("out", rows);
+        SysImpTmpBo checkedBatch = importMapper.queryBatchByImpId(req.getImpId());
+        checkedBatch.setChkRslt("2");
+        checkedBatch.setResultJson("{}");
+        req.setItemSelectionMode("eligible");
+        req.setItemSelectionIds(Arrays.asList(1L, 2L));
+        when(importMapper.queryItemSelectionIds(req.getImpId(), "eligible")).thenReturn(Collections.singletonList(1L));
+        when(importMapper.queryItemSelectionIds(req.getImpId(), "invalidated")).thenReturn(Arrays.asList(1L, 2L));
+        when(importMapper.queryItemsByIds(req.getImpId(), Collections.singletonList(2L)))
+                .thenReturn(Collections.singletonList(rows.get(1)));
+        SecurityPoolExcelImportDto result = service.checkImport(req);
+        verify(importMapper).resetItemStatusByIds(eq(req.getImpId()), eq(Collections.singletonList(1L)), any(Date.class));
+        assertEquals("1", rows.get(1).getChkRslt());
+        assertEquals("3", rows.get(2).getChkRslt());
+        assertEquals(1, result.getPassCount().intValue());
+        assertEquals(0, result.getFailCount().intValue());
+        assertEquals(2, result.getPendingCount().intValue());
+        assertEquals(1, result.getCheckItems().size());
+        assertEquals(Long.valueOf(2), result.getCheckItems().get(0).getSourceItemId());
+        verify(forbiddenPoolAdjustService).checkCompanyExcelAdjust(any(), any(), anyBoolean());
+    }
+
+    /** 空选和其他批次的主键都不能触发整批校验 */
+    @Test
+    public void rejectEmptyOrForeignItemSelection() {
+        SysImpTmpDetlBo row = new SysImpTmpDetlBo();
+        row.setId(10L);
+        SecurityPoolExcelImportReq req = prepareCompanyCheck("out", Collections.singletonList(row));
+        req.setItemSelectionMode("none");
+        assertEquals("请至少勾选一条导入明细", assertThrows(BizException.class, () -> service.checkImport(req)).getMessage());
+        req.setItemSelectionIds(Collections.singletonList(11L));
+        assertEquals("勾选的导入明细不属于当前批次", assertThrows(BizException.class, () -> service.checkImport(req)).getMessage());
+    }
+
     /** 构造主体批次、池及完整主体校验返回结果 */
     private SecurityPoolExcelImportReq prepareCompanyCheck(String direction, List<SysImpTmpDetlBo> rows) {
         SysImpTmpBo batch = new SysImpTmpBo();
         batch.setImpId("COMPANY_" + direction);
+        batch.setTotalCount(rows.size());
+        batch.setPassCount((int) rows.stream().filter(row -> "1".equals(row.getChkRslt())).count());
+        batch.setFailCount((int) rows.stream().filter(row -> "2".equals(row.getChkRslt())).count());
         batch.setBizType("company_pool_excel");
         batch.setFld001(direction);
         batch.setSaveRslt("0");
         batch.setOptionJson("{\"clearTarget\":false,\"allowLinkMutex\":false,\"importType\":\"company\"}");
         when(importMapper.queryBatchByImpId(batch.getImpId())).thenReturn(batch);
         when(importMapper.queryBatchItemList(batch.getImpId())).thenReturn(rows);
-        when(importMapper.queryItemPage(eq(batch.getImpId()), any(), any())).thenReturn(rows);
+        when(importMapper.queryItemPage(eq(batch.getImpId()), any(), any(), any())).thenReturn(rows);
         InvestmentPoolBo pool = new InvestmentPoolBo();
         pool.setId(16L);
         pool.setPoolName("观察池");
         pool.setPoolType("observe");
-        when(importMapper.queryEnabledLeafPoolByParentAndChildName(null, "观察池", false)).thenReturn(pool);
+        for (SysImpTmpDetlBo row : rows) {
+            if ((row.getFld003() == null || row.getFld003().isEmpty())
+                    && row.getFld004() != null && !row.getFld004().isEmpty()) {
+                row.setFld003(row.getFld004());
+            }
+        }
+        when(importMapper.queryEnabledLeafPoolByParentAndChildName("观察池", "观察池", false)).thenReturn(pool);
         doAnswer(invocation -> {
             ForbiddenPoolAdjustCheckReq checkReq = invocation.getArgument(0);
             AdjustCheckDto.CheckResultItem result = new AdjustCheckDto.CheckResultItem();
@@ -970,6 +1233,92 @@ public class SecurityPoolExcelImportServiceTest {
         assertEquals(Long.valueOf(112L), selected.get(0).getFlowId());
     }
 
+    /** 证券和主体从 87639 个可调整项中跨页勾选 11 项，只查、只提交、只回写对应行 */
+    @Test
+    public void pagedSubmitShouldOnlyReadAndSaveElevenSelectedResults() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        ExcelImportCheckSnapshotMapper snapshots = mock(ExcelImportCheckSnapshotMapper.class);
+        ExcelImportCheckSnapshotService snapshotService = new ExcelImportCheckSnapshotService();
+        ReflectionTestUtils.setField(snapshotService, "objectMapper", json);
+        ReflectionTestUtils.setField(snapshotService, "excelImportCheckSnapshotMapper", snapshots);
+        ReflectionTestUtils.setField(service, "excelImportCheckSnapshotService", snapshotService);
+        BitSet passed = new BitSet();
+        passed.set(0, 87639);
+        SecurityCheckPageIndex index = new SecurityCheckPageIndex();
+        index.recordId(0, 100001L);
+        index.setPassed(passed.toByteArray());
+        ExcelImportCheckSnapshotService.SnapshotSummary summary = new ExcelImportCheckSnapshotService.SnapshotSummary();
+        summary.setCheckVersion("20261216174359001");
+        summary.setCheckPassCount(87639);
+        summary.setSecurityPageIndex(index);
+        summary.setFirstResultId(100001L);
+        summary.setLastResultId(187639L);
+        for (String type : Arrays.asList("company", "security")) {
+            boolean bond = "security".equals(type);
+            SysImpTmpBo batch = new SysImpTmpBo();
+            batch.setId(bond ? 22L : 11L);
+            batch.setImpId("IMP_11_" + type);
+            batch.setOptionJson("{\"importType\":\"" + type + "\"}");
+            batch.setChkRslt("1");
+            batch.setTotalCount(87639);
+            batch.setPassCount(87639);
+            batch.setFailCount(0);
+            batch.setResultJson(json.writeValueAsString(summary));
+            when(importMapper.queryBatchByImpId(batch.getImpId())).thenReturn(batch);
+            List<Long> sourceIds = new ArrayList<>();
+            List<Long> resultIds = new ArrayList<>();
+            List<String> selection = new ArrayList<>();
+            List<SysImpTmpChkDetlBo> results = new ArrayList<>();
+            List<SysImpTmpDetlBo> sources = new ArrayList<>();
+            for (int i = 0; i < 11; i++) {
+                long sourceId = 1L + i * 8763L;
+                String code = bond ? (110001 + i) + ".SH" : "C" + (10001 + i);
+                SecurityPoolExcelImportCheckItemDto item = selectionItem(sourceId, 23L, "manual", true);
+                item.setSourceSecurityCode(code);
+                item.setSecurityCode(code);
+                item.setFlowId(112L);
+                item.setFlowKey("bond:no-approval");
+                SysImpTmpChkDetlBo row = new SysImpTmpChkDetlBo();
+                row.setId(100000L + sourceId);
+                row.setSourceItemId(sourceId);
+                row.setFlowPrimary(true);
+                row.setSnapshotJson(json.writeValueAsString(item));
+                results.add(row);
+                resultIds.add(row.getId());
+                selection.add(row.getId().toString());
+                SysImpTmpDetlBo source = new SysImpTmpDetlBo();
+                source.setId(sourceId);
+                source.setFld001(code);
+                source.setFld009("23");
+                source.setChkRslt("1");
+                sources.add(source);
+                sourceIds.add(sourceId);
+            }
+            when(snapshots.queryCheckItemListByIds(batch.getId(), summary.getCheckVersion(), resultIds)).thenReturn(results);
+            if (bond) when(importMapper.queryItemsByIds(batch.getImpId(), sourceIds)).thenReturn(sources);
+            SecurityPoolExcelImportReq req = new SecurityPoolExcelImportReq();
+            req.setImpId(batch.getImpId());
+            req.setCheckVersion(summary.getCheckVersion());
+            req.setCurrentUserId("1");
+            req.setSelectAllResults(false);
+            req.setSelectionResultIds(selection);
+            service.submitImport(req);
+            verify(snapshots).queryCheckItemListByIds(batch.getId(), summary.getCheckVersion(), resultIds);
+            verify(importMapper).queryBatchByImpId(batch.getImpId());
+            verify(importMapper, times(bond ? 1 : 0)).queryItemsByIds(eq(batch.getImpId()), anyList());
+            verify(importMapper).editItemSaveResultByIds(eq(batch.getImpId()), eq(sourceIds), any());
+            verify(importMapper).editBatchSaveResult(batch);
+        }
+        verify(snapshots, never()).queryCheckItemList(anyLong(), anyString(), anyLong(), anyLong(), any(), anyBoolean());
+        verify(importMapper, never()).queryBatchItemList(anyString());
+        ArgumentCaptor<List<ForbiddenPoolAdjustSubmitReq>> companies = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<List<SecurityPoolAdjustSubmitReq>> bonds = ArgumentCaptor.forClass(List.class);
+        verify(batchCompanyAdjustSubmitService).submit(companies.capture());
+        verify(batchSecurityAdjustSubmitService).submit(bonds.capture(), any(), eq(false));
+        assertEquals(11, companies.getValue().size());
+        assertEquals(11, bonds.getValue().size());
+    }
+
     /** 只勾选配套项时，主体和证券均只提交该项，并使用来源主项的默认流程 */
     @Test
     public void submitImportShouldStartFlowOnSelectedCompanionWithoutSubmittingOriginal() {
@@ -1002,7 +1351,7 @@ public class SecurityPoolExcelImportServiceTest {
                 source.setFld001(code);
                 source.setChkRslt("1");
                 source.setFld009("23");
-                when(importMapper.queryBatchItemList(batch.getImpId())).thenReturn(Collections.singletonList(source));
+                when(importMapper.queryItemsByIds(batch.getImpId(), Collections.singletonList(10L))).thenReturn(Collections.singletonList(source));
                 when(batchSecurityCheckService.loadExcelRatingCandidates(eq(Collections.singletonList(code)), anyList()))
                         .thenReturn(new BatchSecurityCheckData());
             }
@@ -1056,7 +1405,7 @@ public class SecurityPoolExcelImportServiceTest {
         source.setFld001("A.IB");
         source.setFld009("23");
         source.setChkRslt("1");
-        when(importMapper.queryBatchItemList(batch.getImpId())).thenReturn(Collections.singletonList(source));
+        when(importMapper.queryItemsByIds(batch.getImpId(), Collections.singletonList(10L))).thenReturn(Collections.singletonList(source));
         when(batchSecurityCheckService.loadExcelRatingCandidates(eq(Collections.singletonList("A.IB")), anyList()))
                 .thenReturn(new BatchSecurityCheckData());
 
@@ -1332,7 +1681,6 @@ public class SecurityPoolExcelImportServiceTest {
             return data;
         });
 
-        when(importMapper.queryItemCountByCheckResult(eq("IMP3"), eq("0"))).thenReturn(0);
         batch.setPassCount(1);
         batch.setFailCount(0);
         batch.setChkRslt("1");
@@ -1343,34 +1691,58 @@ public class SecurityPoolExcelImportServiceTest {
         req.setCurrentUserId("1");
         req.setPageIndex(1);
         req.setPageSize(20);
-        when(importMapper.queryItemPage(anyString(), any(), any()))
+        if (!tips.isEmpty()) {
+            // 评级编辑后仍按上次通过的行还原勾选，排除另一行，不能参与去重和落库
+            batch.setFld004("ratingEdited");
+            item.setChkRslt("1");
+            SysImpTmpDetlBo skipped = new SysImpTmpDetlBo();
+            skipped.setId(11L);
+            skipped.setFld001(inputCode);
+            skipped.setFld003(item.getFld003());
+            skipped.setFld004(item.getFld004());
+            skipped.setChkRslt("1");
+            items.add(skipped);
+            batch.setTotalCount(2);
+            req.setItemSelectionMode("passed");
+            req.setItemSelectionIds(Collections.singletonList(11L));
+            req.setDeferItemPage(true);
+            when(importMapper.queryItemSelectionIds("IMP3", "passed")).thenReturn(Arrays.asList(10L, 11L));
+            when(importMapper.queryItemSelectionIds("IMP3", "invalidated")).thenReturn(Arrays.asList(10L, 11L));
+            when(importMapper.queryItemsByIds("IMP3", Collections.singletonList(10L))).thenReturn(Collections.singletonList(item));
+        }
+        when(importMapper.queryItemPage(anyString(), any(), any(), any()))
                 .thenReturn(Collections.<SysImpTmpDetlBo>emptyList());
 
         SecurityPoolExcelImportDto dto = service.checkImport(req);
         assertNotNull(dto);
         verify(batchSecurityCheckService).checkExcelItem(any(AdjustCheckReq.class), any());
-        verify(importMapper).editItemCheckResultList(eq("IMP3"), eq(items), any(Date.class));
+        verify(importMapper).editItemCheckResultList(eq("IMP3"), eq(Collections.singletonList(item)), any(Date.class));
         verify(importMapper).editBatchCheckResult(any(SysImpTmpBo.class));
         verify(forbiddenPoolAdjustService, never()).checkCompanyExcelAdjust(any(), any(), anyBoolean());
         assertEquals("1", item.getChkRslt());
         assertEquals("110001.SH", item.getFld001());
         assertEquals(1, dto.getCheckPassCount().intValue());
         assertEquals(0, dto.getCheckFailCount().intValue());
-        assertEquals(0, dto.getPendingCount().intValue());
-        assertEquals(1L, dto.getItems().getTotal());
-        assertEquals(1, dto.getItems().getPageIndex());
-        assertEquals(20, dto.getItems().getPageSize());
-        assertEquals("bond", dto.getItems().getRecords().get(0).getSecurityType());
-        assertEquals("110001.SH", dto.getItems().getRecords().get(0).getSecurityCode());
-        // 明细仍展示持久化的原 Excel 名称，校验结果使用主档名称
-        assertEquals(null, dto.getItems().getRecords().get(0).getSecurityName());
+        assertEquals(items.size() - 1, dto.getPendingCount().intValue());
+        assertEquals(null, batch.getFld004());
+        if (tips.isEmpty()) {
+            assertEquals(items.size(), dto.getItems().getTotal());
+            assertEquals(1, dto.getItems().getPageIndex());
+            assertEquals(20, dto.getItems().getPageSize());
+            assertEquals("bond", dto.getItems().getRecords().get(0).getSecurityType());
+            assertEquals("110001.SH", dto.getItems().getRecords().get(0).getSecurityCode());
+            assertEquals(null, dto.getItems().getRecords().get(0).getSecurityName());
+            verify(batchSecurityCheckService).completeExcelRatingCandidates(
+                    eq(data), eq(Collections.singletonList("110001.SH")), eq(Collections.emptyList()));
+        } else {
+            assertEquals(null, dto.getItems());
+            verify(importMapper).resetItemStatusByIds(eq("IMP3"), eq(Collections.singletonList(11L)), any(Date.class));
+            verify(batchSecurityCheckService, never()).completeExcelRatingCandidates(any(), anyList(), anyList());
+        }
         assertEquals("测试债", dto.getCheckItems().get(0).getSecurityShortName());
         verify(importMapper).queryBatchByImpId("IMP3");
-        verify(importMapper, never()).queryItemCountByCheckResult(anyString(), anyString());
-        verify(importMapper, never()).queryItemPage(anyString(), any(), any());
+        verify(importMapper, never()).queryItemPage(anyString(), any(), any(), any());
         verify(batchSecurityCheckService, never()).loadExcelRatingCandidates(anyList(), anyList());
-        verify(batchSecurityCheckService).completeExcelRatingCandidates(
-                eq(data), eq(Collections.singletonList("110001.SH")), eq(Collections.emptyList()));
         if (!tips.isEmpty()) {
             assertTrue(item.getChkDscr().contains("调整提示"));
             assertEquals(tips, dto.getCheckItems().get(0).getFailReasons());
@@ -1385,7 +1757,8 @@ public class SecurityPoolExcelImportServiceTest {
             verify(batchSecurityCheckService).loadExcelRatingCandidates(
                     Collections.singletonList("110001.SH"), Collections.emptyList());
             verify(importMapper).editItemSaveResultByIds(eq("IMP3"), eq(Collections.singletonList(10L)), any(Date.class));
-            verify(importMapper, times(2)).queryBatchItemList("IMP3");
+            verify(importMapper, never()).queryBatchItemList("IMP3");
+            verify(importMapper, times(2)).queryItemsByIds("IMP3", Collections.singletonList(10L));
             ArgumentCaptor<List<SecurityPoolAdjustSubmitReq>> requests = ArgumentCaptor.forClass(List.class);
             verify(batchSecurityAdjustSubmitService).submit(requests.capture(), any(), eq(false));
             assertEquals(1, requests.getValue().size());
@@ -1506,6 +1879,10 @@ public class SecurityPoolExcelImportServiceTest {
 
         ReflectionTestUtils.invokeMethod(service, "initializeRatingCompanies", Arrays.asList(absItem, bondItem));
 
+        assertEquals("1", absItem.getFld015());
+        assertEquals("1", absItem.getFld016());
+        assertEquals("1", bondItem.getFld015());
+        assertEquals("0", bondItem.getFld016());
         assertEquals("G1", absItem.getFld020());
         assertEquals("G1", absItem.getFld011());
         assertEquals("G2", bondItem.getFld011());

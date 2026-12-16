@@ -303,7 +303,6 @@ public class CrmwPoolExcelImportServiceTest {
         checkDto.setItems(Arrays.asList(ri, linkage));
         when(crmwPoolAdjustService.checkExcelAdjust(any(AdjustCheckReq.class))).thenReturn(checkDto);
 
-        when(importMapper.countByChkRslt(eq("IMP3"), eq("0"))).thenReturn(0);
         when(importMapper.queryItemPage(anyString(), any(), any()))
                 .thenReturn(Collections.<SysImpTmpDetlBo>emptyList());
 
@@ -521,6 +520,16 @@ public class CrmwPoolExcelImportServiceTest {
             rows.add(row);
         }
         when(importMapper.queryAllByImpId(batch.getImpId())).thenReturn(rows);
+        when(importMapper.queryItemsByIds(eq(batch.getImpId()), any())).thenAnswer(call -> {
+            List<Long> ids = call.getArgument(1);
+            List<SysImpTmpDetlBo> matched = new ArrayList<>();
+            for (SysImpTmpDetlBo r : rows) {
+                if (ids.contains(r.getId())) {
+                    matched.add(r);
+                }
+            }
+            return matched;
+        });
         when(crmwPoolAdjustService.checkExcelAdjust(any(AdjustCheckReq.class))).thenAnswer(call -> {
             AdjustCheckReq request = call.getArgument(0);
             List<AdjustCheckDto.CheckResultItem> resultItems = new ArrayList<>();

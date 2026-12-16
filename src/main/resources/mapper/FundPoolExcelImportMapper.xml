@@ -107,9 +107,14 @@
             AND detail.is_deleted = 0
             AND batch.biz_type = 'fund_pool_excel'
             AND batch.is_deleted = 0
-            <if test="chkRslt != null and chkRslt != ''">
-                AND detail.chk_rslt = #{chkRslt}
-            </if>
+            <choose>
+                <when test="chkRslt == 'unverified'">
+                    AND detail.chk_rslt IN ('0', '3')
+                </when>
+                <when test="chkRslt != null and chkRslt != ''">
+                    AND detail.chk_rslt = #{chkRslt}
+                </when>
+            </choose>
             <if test="keyword != null and keyword != ''">
                 AND (detail.fld001 LIKE CONCAT('%', #{keyword}, '%')
                      OR detail.fld002 LIKE CONCAT('%', #{keyword}, '%'))
@@ -117,6 +122,25 @@
         </where>
         ORDER BY detail.row_no ASC
             , detail.id ASC
+    </select>
+
+    <!-- 与明细页使用相同的关键字条件，统计时保留全部校验状态 -->
+    <select id="queryItemFilterCounts" resultType="com.znty.rrs.entity.excelimport.ExcelImportItemPage$FilterCounts">
+        SELECT COUNT(*) AS `all`
+             , COUNT(CASE WHEN detail.chk_rslt = '0' THEN 1 END) AS pending
+             , COUNT(CASE WHEN detail.chk_rslt = '1' THEN 1 END) AS passed
+             , COUNT(CASE WHEN detail.chk_rslt = '2' THEN 1 END) AS failed
+             , COUNT(CASE WHEN detail.chk_rslt = '3' THEN 1 END) AS pre_failed
+        FROM sys_imp_tmp_detl detail
+        INNER JOIN sys_imp_tmp batch ON batch.imp_id = detail.imp_id
+        WHERE detail.imp_id = #{impId}
+          AND detail.is_deleted = 0
+          AND batch.biz_type = 'fund_pool_excel'
+          AND batch.is_deleted = 0
+        <if test="keyword != null and keyword != ''">
+          AND (detail.fld001 LIKE CONCAT('%', #{keyword}, '%')
+               OR detail.fld002 LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
     </select>
 
     <!-- 查询基金批次全部有效来源行 -->
@@ -131,6 +155,53 @@
         ORDER BY detail.row_no ASC
             , detail.id ASC
     </select>
+
+    <!-- 勾选基准只查主键，用于还原跨页勾选和清理未选的旧通过状态 -->
+    <select id="queryItemSelectionIds" resultType="long">
+        SELECT id
+        FROM sys_imp_tmp_detl
+        WHERE imp_id = #{impId}
+          AND is_deleted = 0
+        <choose>
+            <when test="mode == 'passed'">
+                AND chk_rslt = '1'
+            </when>
+            <when test="mode == 'eligible'">
+                AND chk_rslt IN ('0', '1')
+            </when>
+            <when test="mode == 'checked'">
+                AND chk_rslt IN ('1', '2')
+            </when>
+        </choose>
+    </select>
+
+    <!-- 仅加载本次勾选需要的明细 -->
+    <select id="queryItemsByIds" resultType="com.znty.rrs.entity.bo.SysImpTmpDetlBo">
+        SELECT *
+        FROM sys_imp_tmp_detl
+        WHERE imp_id = #{impId}
+          AND is_deleted = 0
+          AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ORDER BY row_no ASC
+               , id ASC
+    </select>
+
+    <!-- 仅清理取消勾选的旧通过状态，保留原始导入内容 -->
+    <update id="resetItemStatusByIds">
+        UPDATE sys_imp_tmp_detl
+        SET chk_rslt = '0'
+          , chk_dscr = NULL
+          , updt_time = #{updtTime}
+        WHERE imp_id = #{impId}
+          AND is_deleted = 0
+          AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
 
     <!-- 保存行级校验、解析池及主档基金名称，不改原始三字段 -->
     <update id="editItemCheckResult">

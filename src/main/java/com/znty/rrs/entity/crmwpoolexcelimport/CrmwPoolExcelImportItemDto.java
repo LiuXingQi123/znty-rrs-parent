@@ -81,9 +81,12 @@ public class CrmwPoolExcelImportItemDto {
     /**
      * 校验结果
      *
-     * 0=待校验、1=通过、2=失败
+     * 0=待校验、1=通过、2=失败、3=预检失败
      */
     private String chkRslt;
+
+    /** 评级主体编辑前用于恢复跨页勾选的旧状态 */
+    private String selectionStatus;
 
     /** 校验说明 */
     private String chkDscr;

@@ -53,6 +53,9 @@ public class SysImpTmpChkDetlBo {
     /** 是否可调整 */
     private boolean canAdjust;
 
+    /** 组装证券和主体分页索引时使用的提示标志，从校验原因取得 */
+    private boolean adjustTips;
+
     /** 是否为需要确认流程的主项 */
     private boolean flowPrimary;
 

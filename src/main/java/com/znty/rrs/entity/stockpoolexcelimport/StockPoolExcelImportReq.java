@@ -43,7 +43,7 @@ public class StockPoolExcelImportReq extends ExcelImportCheckReq {
     /**
      * 行级校验结果筛选
      *
-     * 0=待校验、1=通过、2=失败
+     * 0=待校验、1=通过、2=失败、3=预检失败、unverified=未校验
      */
     private String chkRslt;
 
@@ -52,4 +52,17 @@ public class StockPoolExcelImportReq extends ExcelImportCheckReq {
 
     /** 客户端流程选择，业务数据以服务端快照为准 */
     private List<StockPoolExcelImportCheckItemDto> checkItems;
+
+    /**
+     * 校验前勾选的导入明细基准模式
+     *
+     * all=全选 / eligible=非失败 / passed=已通过 / none=全不选
+     */
+    private String itemSelectionMode;
+
+    /** 逐项勾选或全选排除对应的导入明细主键列表 */
+    private List<Long> itemSelectionIds;
+
+    /** 校验完成后是否延迟加载导入明细首屏 */
+    private boolean deferItemPage;
 }

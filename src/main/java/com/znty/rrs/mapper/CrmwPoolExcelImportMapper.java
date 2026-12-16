@@ -5,6 +5,7 @@ import com.znty.rrs.entity.bo.SysImpTmpBo;
 import com.znty.rrs.entity.bo.SysImpTmpDetlBo;
 import com.znty.rrs.entity.crmwpooladjust.SecurityInfoDetailDto;
 import com.znty.rrs.entity.crmwpoolexcelimport.CrmwPoolExcelImportPoolDto;
+import com.znty.rrs.entity.excelimport.ExcelImportItemPage.FilterCounts;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -116,12 +117,50 @@ public interface CrmwPoolExcelImportMapper {
                                         @Param("keyword") String keyword);
 
     /**
+     * 按关键字一次统计导入明细各状态数量
+     *
+     * @param impId 导入批次编号
+     * @param keyword CRMW 代码或证券代码关键字
+     * @return 命中关键字的全部、待校验、通过和失败行数
+     */
+    FilterCounts queryItemFilterCounts(@Param("impId") String impId, @Param("keyword") String keyword);
+
+    /**
      * 查询批次下全部有效明细
      *
      * @param impId 导入批次编号
      * @return 符合条件的导入明细列表
      */
     List<SysImpTmpDetlBo> queryAllByImpId(@Param("impId") String impId);
+
+    /**
+     * 查询当前勾选基准对应的明细主键
+     *
+     * @param impId 导入批次编号
+     * @param mode 勾选基准范围
+     * @return 对应的明细主键列表
+     */
+    List<Long> queryItemSelectionIds(@Param("impId") String impId, @Param("mode") String mode);
+
+    /**
+     * 按主键读取当前批次的勾选行或提交来源行
+     *
+     * @param impId 导入批次编号
+     * @param ids 明细主键列表
+     * @return 按 Excel 行号排序的明细列表
+     */
+    List<SysImpTmpDetlBo> queryItemsByIds(@Param("impId") String impId, @Param("ids") List<Long> ids);
+
+    /**
+     * 将未再勾选且旧结果失效的明细恢复待校验
+     *
+     * @param impId 导入批次编号
+     * @param ids 需要清除旧状态的明细主键列表
+     * @param updtTime 更新时间
+     * @return 受影响的行数
+     */
+    int resetItemStatusByIds(@Param("impId") String impId, @Param("ids") List<Long> ids,
+                             @Param("updtTime") Date updtTime);
 
     /**
      * 更新单条明细校验结果及解析字段
@@ -146,15 +185,6 @@ public interface CrmwPoolExcelImportMapper {
      * @return 受影响的行数
      */
     int deleteItemsByImpIdSoft(@Param("impId") String impId);
-
-    /**
-     * 统计指定校验结果数量
-     *
-     * @param impId 导入批次编号
-     * @param chkRslt 校验结果代码
-     * @return 指定校验结果的有效导入明细数
-     */
-    int countByChkRslt(@Param("impId") String impId, @Param("chkRslt") String chkRslt);
 
     /**
      * 查询启用叶子 CRMW 投资池列表

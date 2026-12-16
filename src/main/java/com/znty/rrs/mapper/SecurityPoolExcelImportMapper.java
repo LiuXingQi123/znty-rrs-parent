@@ -6,6 +6,7 @@ import com.znty.rrs.entity.bo.SysImpTmpDetlBo;
 import com.znty.rrs.entity.securitypoolexcelimport.PoolMemberDto;
 import com.znty.rrs.entity.securitypoolexcelimport.PoolClearSummaryDto;
 import com.znty.rrs.entity.securitypoolexcelimport.CompanyImportMatchDto;
+import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportItemPage.FilterCounts;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -80,11 +81,24 @@ public interface SecurityPoolExcelImportMapper {
      * @param impId 导入批次编号
      * @param chkRslt 校验结果代码，为空时不筛选
      * @param keyword 用于匹配导入明细的关键字，为空时不筛选
+     * @param bondType 债券类型，为空时不限类型
      * @return 符合条件的导入明细列表
      */
     List<SysImpTmpDetlBo> queryItemPage(@Param("impId") String impId,
                                         @Param("chkRslt") String chkRslt,
-                                        @Param("keyword") String keyword);
+                                        @Param("keyword") String keyword,
+                                        @Param("bondType") String bondType);
+
+    /**
+     * 按代码前缀一次统计导入明细各状态数量
+     *
+     * @param impId 导入批次编号
+     * @param keyword 主体代码或证券代码前缀
+     * @param bondType 债券类型，为空时不限类型
+     * @return 命中前缀的全部、待校验、通过和失败行数
+     */
+    FilterCounts queryItemFilterCounts(@Param("impId") String impId, @Param("keyword") String keyword,
+                                       @Param("bondType") String bondType);
 
     /**
      * 查询批次下全部有效明细
@@ -93,6 +107,35 @@ public interface SecurityPoolExcelImportMapper {
      * @return 符合条件的导入明细列表
      */
     List<SysImpTmpDetlBo> queryBatchItemList(@Param("impId") String impId);
+
+    /**
+     * 查询当前勾选基准对应的明细主键
+     *
+     * @param impId 导入批次号
+     * @param mode 勾选基准或已失效的校验状态范围
+     * @return 对应的明细主键
+     */
+    List<Long> queryItemSelectionIds(@Param("impId") String impId, @Param("mode") String mode);
+
+    /**
+     * 按主键读取当前批次的勾选行或提交来源行
+     *
+     * @param impId 导入批次号
+     * @param ids 明细主键
+     * @return 按 Excel 行号排序的明细
+     */
+    List<SysImpTmpDetlBo> queryItemsByIds(@Param("impId") String impId, @Param("ids") List<Long> ids);
+
+    /**
+     * 将未再勾选且旧结果失效的明细恢复待校验
+     *
+     * @param impId 导入批次号
+     * @param ids 需要清除旧状态的明细主键
+     * @param updtTime 更新时间
+     * @return 受影响的行数
+     */
+    int resetItemStatusByIds(@Param("impId") String impId, @Param("ids") List<Long> ids,
+                             @Param("updtTime") Date updtTime);
 
     /**
      * 按明细 ID 查询本批有效导入行
@@ -124,15 +167,6 @@ public interface SecurityPoolExcelImportMapper {
     int editRatingCompany(SysImpTmpDetlBo bo);
 
     /**
-     * 主体选择变更后清空本批全部行的旧校验结果
-     *
-     * @param impId 导入批次编号
-     * @param updtTime 记录更新时间
-     * @return 受影响的行数
-     */
-    int editItemCheckResultByImpId(@Param("impId") String impId, @Param("updtTime") Date updtTime);
-
-    /**
      * 将本批指定的有效导入明细标记为提交成功
      *
      * @param impId 导入批次号
@@ -150,15 +184,6 @@ public interface SecurityPoolExcelImportMapper {
      * @return 受影响的行数
      */
     int deleteItemsByImpIdSoft(@Param("impId") String impId);
-
-    /**
-     * 统计指定校验结果数量
-     *
-     * @param impId 导入批次编号
-     * @param chkRslt 校验结果代码
-     * @return 指定校验结果的有效导入明细数
-     */
-    int queryItemCountByCheckResult(@Param("impId") String impId, @Param("chkRslt") String chkRslt);
 
     /**
      * 按非空条件集合批量匹配主体；lookupType：0=信用代码 / 1=主体代码 / 2=全称或简称

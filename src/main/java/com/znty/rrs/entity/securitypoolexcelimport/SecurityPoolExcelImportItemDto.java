@@ -15,6 +15,9 @@ public class SecurityPoolExcelImportItemDto {
     /** 明细主键 */
     private Long id;
 
+    /** 修改评级主体后保留原来的勾选基准 */
+    private String selectionStatus;
+
     /** 明细业务号 */
     private String impDetlId;
 

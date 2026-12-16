@@ -3,8 +3,10 @@ package com.znty.rrs.mapper;
 import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMatch;
 import com.znty.rrs.entity.excelimport.AssetClearPoolDto;
 import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMember;
+import com.znty.rrs.entity.excelimport.ExcelImportItemPage.FilterCounts;
 import com.znty.rrs.entity.bo.SysImpTmpBo;
 import com.znty.rrs.entity.bo.SysImpTmpDetlBo;
+import java.util.Date;
 import java.util.List;
 import java.util.Set;
 import org.apache.ibatis.annotations.Mapper;
@@ -86,12 +88,50 @@ public interface FundPoolExcelImportMapper {
                                      @Param("chkRslt") String chkRslt, @Param("keyword") String keyword);
 
     /**
+     * 按关键字一次统计基金导入明细各状态数量
+     *
+     * @param impId 基金导入批次号
+     * @param keyword 基金代码或名称关键字
+     * @return 命中关键字的全部、待校验、通过和失败行数
+     */
+    FilterCounts queryItemFilterCounts(@Param("impId") String impId, @Param("keyword") String keyword);
+
+    /**
      * 查询当前批次全部有效明细
      *
      * @param impId 基金导入批次号
      * @return 符合条件的导入明细列表
      */
     List<SysImpTmpDetlBo> queryBatchItemList(@Param("impId") String impId);
+
+    /**
+     * 查询当前勾选基准对应的明细主键
+     *
+     * @param impId 基金导入批次号
+     * @param mode 勾选基准范围
+     * @return 对应的明细主键列表
+     */
+    List<Long> queryItemSelectionIds(@Param("impId") String impId, @Param("mode") String mode);
+
+    /**
+     * 按主键读取当前批次的勾选行
+     *
+     * @param impId 基金导入批次号
+     * @param ids 明细主键列表
+     * @return 按 Excel 行号排序的明细列表
+     */
+    List<SysImpTmpDetlBo> queryItemsByIds(@Param("impId") String impId, @Param("ids") List<Long> ids);
+
+    /**
+     * 将未再勾选且旧通过状态失效的明细恢复待校验
+     *
+     * @param impId 基金导入批次号
+     * @param ids 需要清除旧状态的明细主键列表
+     * @param updtTime 更新时间
+     * @return 受影响的行数
+     */
+    int resetItemStatusByIds(@Param("impId") String impId, @Param("ids") List<Long> ids,
+                             @Param("updtTime") Date updtTime);
 
     /**
      * 回写明细校验、目标池及权威基金名称

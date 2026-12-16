@@ -52,6 +52,7 @@
           , fail_count = #{failCount}
           , chk_rslt = #{chkRslt}
           , chk_dscr = #{chkDscr}
+          , fld004 = #{fld004}
           , result_json = #{resultJson}
           , updt_time = #{updtTime}
         WHERE imp_id = #{impId}
@@ -118,15 +119,47 @@
         <where>
             imp_id = #{impId}
             AND is_deleted = 0
-            <if test="chkRslt != null and chkRslt != ''">
-                AND chk_rslt = #{chkRslt}
-            </if>
+            <choose>
+                <when test="chkRslt == 'unverified'">
+                    AND chk_rslt IN ('0', '3')
+                </when>
+                <when test="chkRslt != null and chkRslt != ''">
+                    AND chk_rslt = #{chkRslt}
+                </when>
+            </choose>
             <if test="keyword != null and keyword != ''">
                 AND fld001 LIKE CONCAT(#{keyword}, '%')
+            </if>
+            <if test="bondType == 'guaranteed'">
+                AND fld015 = '1'
+            </if>
+            <if test="bondType == 'abs'">
+                AND fld016 = '1'
             </if>
         </where>
         ORDER BY row_no ASC
                  , id ASC
+    </select>
+
+    <!-- 与明细页使用相同的代码前缀和债券类型，统计时保留全部校验状态 -->
+    <select id="queryItemFilterCounts" resultType="com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportItemPage$FilterCounts">
+        SELECT COUNT(*) AS `all`
+             , COUNT(CASE WHEN chk_rslt = '0' THEN 1 END) AS pending
+             , COUNT(CASE WHEN chk_rslt = '1' THEN 1 END) AS passed
+             , COUNT(CASE WHEN chk_rslt = '2' THEN 1 END) AS failed
+             , COUNT(CASE WHEN chk_rslt = '3' THEN 1 END) AS pre_failed
+        FROM sys_imp_tmp_detl
+        WHERE imp_id = #{impId}
+          AND is_deleted = 0
+        <if test="keyword != null and keyword != ''">
+            AND fld001 LIKE CONCAT(#{keyword}, '%')
+        </if>
+        <if test="bondType == 'guaranteed'">
+            AND fld015 = '1'
+        </if>
+        <if test="bondType == 'abs'">
+            AND fld016 = '1'
+        </if>
     </select>
 
     <!-- 查询批次下全部有效明细 -->
@@ -143,6 +176,54 @@
         ORDER BY row_no ASC
                  , id ASC
     </select>
+
+    <!-- 勾选基准只查主键，评级编辑时兼容旧版保存的勾选状态 -->
+    <select id="queryItemSelectionIds" resultType="long">
+        SELECT id
+        FROM sys_imp_tmp_detl
+        WHERE imp_id = #{impId}
+          AND is_deleted = 0
+        <choose>
+            <when test="mode == 'passed'">
+                AND COALESCE(fld017, chk_rslt) = '1'
+            </when>
+            <when test="mode == 'eligible'">
+                AND COALESCE(fld017, chk_rslt) IN ('0', '1')
+            </when>
+            <when test="mode == 'invalidated'">
+                AND (chk_rslt IN ('1', '2') OR fld017 IS NOT NULL)
+            </when>
+        </choose>
+    </select>
+
+    <!-- 仅加载本批需要的明细，避免反序列化其他行的三十个扩展字段 -->
+    <select id="queryItemsByIds" resultType="com.znty.rrs.entity.bo.SysImpTmpDetlBo">
+        SELECT *
+        FROM sys_imp_tmp_detl
+        WHERE imp_id = #{impId}
+          AND is_deleted = 0
+          AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ORDER BY row_no ASC
+                 , id ASC
+    </select>
+
+    <!-- 仅清理取消勾选的旧结果，保留原始导入内容和评级选择 -->
+    <update id="resetItemStatusByIds">
+        UPDATE sys_imp_tmp_detl
+        SET chk_rslt = '0'
+          , chk_dscr = NULL
+          , fld017 = NULL
+          , updt_time = #{updtTime}
+        WHERE imp_id = #{impId}
+          AND is_deleted = 0
+          AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
 
     <!-- 按明细 ID 查询本批有效导入行 -->
     <select id="queryItemById" resultType="com.znty.rrs.entity.bo.SysImpTmpDetlBo">
@@ -167,20 +248,11 @@
           AND is_deleted = 0
     </update>
 
-    <!-- 整批校验包含联动、互斥和清空项，修改主体后整批重新校验 -->
-    <update id="editItemCheckResultByImpId">
-        UPDATE sys_imp_tmp_detl
-        SET chk_rslt = '0'
-          , chk_dscr = NULL
-          , updt_time = #{updtTime}
-        WHERE imp_id = #{impId}
-          AND is_deleted = 0
-    </update>
-
     <!-- 批量回写各行校验结果，空字段按该行的校验值清空 -->
     <update id="editItemCheckResultList">
         UPDATE sys_imp_tmp_detl
-        SET chk_rslt = CASE id
+        SET fld017 = NULL
+          , chk_rslt = CASE id
             <foreach collection="items" item="item">
                 WHEN #{item.id} THEN #{item.chkRslt,jdbcType=VARCHAR}
             </foreach>
@@ -256,15 +328,6 @@
         WHERE imp_id = #{impId}
           AND is_deleted = 0
     </update>
-
-    <!-- 统计指定校验结果数量 -->
-    <select id="queryItemCountByCheckResult" resultType="int">
-        SELECT COUNT(1)
-        FROM sys_imp_tmp_detl
-        WHERE imp_id = #{impId}
-          AND is_deleted = 0
-          AND chk_rslt = #{chkRslt}
-    </select>
 
     <!-- 原查询值随结果返回，保留数据库比较语义；每次由服务层传入最多 500 个非空条件 -->
     <select id="queryCompanyMatchList" resultType="com.znty.rrs.entity.securitypoolexcelimport.CompanyImportMatchDto">
@@ -346,15 +409,8 @@
           <if test="!securityImport">
               AND c.pool_type != 'crmw'
           </if>
-          <choose>
-              <when test="securityImport">
-                  AND (p.pool_name = #{parentPoolName}
-                       OR (c.parent_id IS NULL AND c.pool_name = #{parentPoolName}))
-              </when>
-              <when test="parentPoolName != null and parentPoolName != ''">
-                  AND p.pool_name = #{parentPoolName}
-              </when>
-          </choose>
+          AND (p.pool_name = #{parentPoolName}
+               OR ((c.parent_id IS NULL OR c.parent_id = 0) AND c.pool_name = #{parentPoolName}))
           AND NOT EXISTS (
               SELECT 1
               FROM ip_investment_pool child

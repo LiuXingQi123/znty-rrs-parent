@@ -57,7 +57,7 @@ public class FundPoolExcelImportReq extends ExcelImportCheckReq {
     /**
      * 行级校验结果筛选
      *
-     * 0=待校验、1=通过、2=失败
+     * 0=待校验、1=通过、2=失败、3=预检失败、unverified=未校验
      */
     private String chkRslt;
 
@@ -66,4 +66,13 @@ public class FundPoolExcelImportReq extends ExcelImportCheckReq {
 
     /** 客户端流程选择，业务数据以服务端快照为准 */
     private List<FundPoolExcelImportCheckItemDto> checkItems;
+
+    /** 明细勾选基准，eligible 排除失败、passed 仅通过、all 全选、none 全不选 */
+    private String itemSelectionMode;
+
+    /** 与勾选基准相反的导入明细主键 */
+    private List<Long> itemSelectionIds;
+
+    /** 部分勾选时进入结果页，返回导入明细页后再加载明细 */
+    private boolean deferItemPage;
 }

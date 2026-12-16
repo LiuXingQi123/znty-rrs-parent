@@ -2,6 +2,7 @@ package com.znty.rrs.service;
 
 import com.github.pagehelper.PageHelper;
 import com.znty.rrs.common.enums.AdjustMode;
+import com.znty.rrs.common.util.ExcelImportHelper;
 import com.znty.rrs.entity.excelimport.AssetExcelCheckData;
 import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMatch;
 import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMember;
@@ -208,10 +209,10 @@ public class StockPoolExcelImportServiceTest {
         StockPoolExcelImportReq request = request();
         request.setDirection("in");
         try {
-            service.uploadExcel(request, new MockMultipartFile("file", "test.xlsx", "application/octet-stream", new byte[5 * 1024 * 1024 + 1]), null);
+            service.uploadExcel(request, new MockMultipartFile("file", "test.xlsx", "application/octet-stream", new byte[20 * 1024 * 1024 + 1]), null);
             fail("超大文件应失败");
         } catch (BizException ex) {
-            assertTrue(ex.getMessage().contains("5MB"));
+            assertTrue(ex.getMessage().contains("20MB"));
         }
         request.setClearTarget(true);
         request.setDirection("out");
@@ -501,26 +502,27 @@ public class StockPoolExcelImportServiceTest {
         assertTrue(rows.get(1).getChkDscr().contains("第 2 行"));
     }
 
-    /** 超过 20000 个非空数据行时拒绝上传，恰好 20000 行时分 20 批写入 */
+    /** 验证单次导入上限为 400000 行，超过解析上限时拒绝上传，大批量数据按每批 1000 行写入 */
     @Test
-    public void uploadShouldEnforceTwentyThousandDataRowsAndWriteInBatches() throws Exception {
-        String[][] data = new String[20001][4];
+    public void uploadShouldEnforceMaxDataRowsAndWriteInBatches() throws Exception {
+        assertEquals(400000, ReflectionTestUtils.getField(StockPoolExcelImportService.class, "MAX_ROWS"));
+        String[][] data = new String[20000][4];
         for (int index = 0; index < data.length; index++) {
             data[index] = new String[] {"父池", "池10", "名称", "F" + index};
         }
-        // 构造超过数据行上限的上传请求
+        // 构造上传请求
         StockPoolExcelImportReq req = request();
         req.setDirection("in");
         try {
-            // 真实工作簿验证解析器的非空行上限
-            service.uploadExcel(req, workbookFile(data), null);
-            fail("20001 行应失败");
+            // 真实工作簿验证解析器的非空行上限拦截逻辑
+            ExcelImportHelper.parseFirstSheet(workbookFile(Arrays.copyOf(data, 21)), 20);
+            fail("超过上限行数应失败");
         } catch (BizException ex) {
-            assertTrue(ex.getMessage().contains("20000"));
+            assertTrue(ex.getMessage().contains("20"));
         }
         verify(mapper, never()).addBatch(any());
 
-        StockPoolExcelImportDto dto = service.uploadExcel(req, workbookFile(Arrays.copyOf(data, 20000)), null);
+        StockPoolExcelImportDto dto = service.uploadExcel(req, workbookFile(data), null);
         assertEquals(20000, dto.getTotalCount().intValue());
         assertEquals(20000, rows.size());
         ArgumentCaptor<List<SysImpTmpDetlBo>> chunks = ArgumentCaptor.forClass(List.class);

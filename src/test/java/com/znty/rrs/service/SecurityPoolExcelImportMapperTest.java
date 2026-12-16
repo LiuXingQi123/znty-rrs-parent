@@ -1,11 +1,13 @@
 package com.znty.rrs.service;
 
+import com.znty.rrs.entity.bo.SysImpTmpBo;
 import com.znty.rrs.entity.bo.SysImpTmpDetlBo;
 import com.znty.rrs.mapper.SecurityPoolExcelImportMapper;
 import com.znty.rrs.mapper.ForbiddenPoolAdjustMapper;
 import com.znty.rrs.entity.forbiddenpooladjust.ForbiddenPoolAdjustReq;
 import com.znty.rrs.entity.securitypoolexcelimport.CompanyImportMatchDto;
 import com.znty.rrs.entity.securitypoolexcelimport.PoolMemberDto;
+import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportItemPage.FilterCounts;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
 import org.apache.ibatis.io.Resources;
@@ -32,6 +34,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** 使用真实 Mapper 验证主体名称精确匹配、代码去重和回填持久化。 */
 public class SecurityPoolExcelImportMapperTest {
+
+    /** 仅按本批有效的代码前缀统计三种明细状态，未命中时各项返回零 */
+    @Test
+    public void itemCountsShouldMatchOnlyActiveRowsWithCodePrefix() throws Exception {
+        try (SqlSession session = openSession("excel_item_counts");
+             Statement statement = session.getConnection().createStatement()) {
+            statement.execute("CREATE TABLE sys_imp_tmp_detl (imp_id VARCHAR(32), fld001 VARCHAR(32),"
+                    + " chk_rslt VARCHAR(2), is_deleted INT, fld015 VARCHAR(1), fld016 VARCHAR(1))");
+            statement.execute("INSERT INTO sys_imp_tmp_detl VALUES "
+                    + "('IMP', 'C11', '0', 0, '1', '1'), ('IMP', 'C12', '1', 0, '1', '0'),"
+                    + " ('IMP', 'C13', '1', 0, '0', '1'), ('IMP', 'C14', '2', 0, '0', '0'),"
+                    + " ('IMP', 'XC15', '0', 0, '0', '1'), ('IMP', 'C16', '2', 1, '1', '1'),"
+                    + " ('OTHER', 'C17', '0', 0, '1', '1')");
+            SecurityPoolExcelImportMapper mapper = session.getMapper(SecurityPoolExcelImportMapper.class);
+            assertThat(mapper.queryItemFilterCounts("IMP", "C1", null)).isEqualTo(new FilterCounts(4, 2, 1));
+            assertThat(mapper.queryItemFilterCounts("IMP", "NO_MATCH", null)).isEqualTo(new FilterCounts(0, 0, 0));
+            assertThat(mapper.queryItemFilterCounts("IMP", null, "guaranteed")).isEqualTo(new FilterCounts(2, 1, 0));
+            assertThat(mapper.queryItemFilterCounts("IMP", null, "abs")).isEqualTo(new FilterCounts(3, 1, 0));
+            assertThat(mapper.queryItemFilterCounts("IMP", "C1", "abs")).isEqualTo(new FilterCounts(2, 1, 0));
+        }
+    }
 
     /** 旧单条 SQL 与新批量 SQL 对相同条件返回相同主体代码，保留优先级判断所需的歧义信息。 */
     @Test
@@ -245,7 +268,8 @@ public class SecurityPoolExcelImportMapperTest {
             assertThat(mapper.queryEnabledLeafPoolByParentAndChildName("产品子池", "产品子池", true)).isNull();
             assertThat(mapper.queryEnabledLeafPoolByParentAndChildName(null, "CRMW库", true)).isNull();
             assertThat(mapper.queryEnabledLeafPoolByParentAndChildName("CRMW库", "CRMW库", false)).isNull();
-            assertThat(mapper.queryEnabledLeafPoolByParentAndChildName(null, "普通池", false).getId()).isEqualTo(19L);
+            assertThat(mapper.queryEnabledLeafPoolByParentAndChildName("普通池", "普通池", false).getId()).isEqualTo(19L);
+            assertThat(mapper.queryEnabledLeafPoolByParentAndChildName(null, "普通池", false)).isNull();
             assertThat(mapper.queryClearPoolSummaryList(Arrays.asList(18L, 21L))).hasSize(2);
             assertThat(mapper.queryClearPoolSummaryList(Collections.singletonList(18L)).get(0).getCompanyCount()).isEqualTo(1L);
             assertThat(mapper.queryClearPoolSummaryList(Collections.singletonList(18L)).get(0).getBondCount()).isEqualTo(1L);
@@ -277,6 +301,36 @@ public class SecurityPoolExcelImportMapperTest {
         }
     }
 
+    /** 真实大批次中仅主键命中的十一行参与校验，按原始行号返回 */
+    @Test
+    public void sparseSelectionShouldOnlyReadAndWriteElevenRows() throws Exception {
+        try (SqlSession session = openSession("excel_sparse_items");
+             Statement statement = session.getConnection().createStatement()) {
+            statement.execute("CREATE TABLE sys_imp_tmp_detl (id BIGINT PRIMARY KEY, imp_id VARCHAR(32), row_no INT,"
+                    + " chk_rslt VARCHAR(2), chk_dscr VARCHAR(128), fld001 VARCHAR(32), fld009 VARCHAR(32),"
+                    + " fld010 VARCHAR(32), fld011 VARCHAR(32), fld012 VARCHAR(32), fld013 VARCHAR(32),"
+                    + " fld014 VARCHAR(32), fld017 VARCHAR(2), updt_time TIMESTAMP, is_deleted INT)");
+            statement.execute("INSERT INTO sys_imp_tmp_detl (id, imp_id, row_no, chk_rslt, is_deleted)"
+                    + " SELECT X, 'IMP', 87640 - X, '0', 0 FROM SYSTEM_RANGE(1, 87639)");
+            SecurityPoolExcelImportMapper mapper = session.getMapper(SecurityPoolExcelImportMapper.class);
+            List<Long> ids = Arrays.asList(3L, 51L, 70L, 90L, 180L, 3000L, 4500L, 6734L, 87460L, 87621L, 87639L);
+            List<SysImpTmpDetlBo> selected = mapper.queryItemsByIds("IMP", ids);
+            assertThat(selected).hasSize(11);
+            assertThat(selected.get(0).getRowNo()).isEqualTo(1);
+            assertThat(mapper.queryItemsByIds("OTHER", ids)).isEmpty();
+            selected.forEach(row -> row.setChkRslt("1"));
+            assertThat(mapper.editItemCheckResultList("IMP", selected, new Date())).isEqualTo(11);
+            assertThat(mapper.queryItemSelectionIds("IMP", "passed")).containsExactlyInAnyOrderElementsOf(ids);
+            try (ResultSet result = statement.executeQuery("SELECT COUNT(*) FROM sys_imp_tmp_detl"
+                    + " WHERE chk_rslt = '0' AND updt_time IS NULL")) {
+                assertThat(result.next()).isTrue();
+                assertThat(result.getInt(1)).isEqualTo(87628);
+            }
+            assertThat(mapper.resetItemStatusByIds("IMP", Collections.singletonList(3L), new Date())).isEqualTo(1);
+            assertThat(mapper.queryItemSelectionIds("IMP", "invalidated")).hasSize(10).doesNotContain(3L);
+        }
+    }
+
     /** 批量校验保留各行校验结果和空值，提交只更新同批未删除的指定行 */
     @Test
     public void shouldPersistBatchCheckAndSaveResultsWithinImport() throws Exception {
@@ -285,7 +339,7 @@ public class SecurityPoolExcelImportMapperTest {
                 statement.execute("CREATE TABLE sys_imp_tmp_detl (id BIGINT, imp_id VARCHAR(32),"
                         + " chk_rslt VARCHAR(2), chk_dscr VARCHAR(128), fld001 VARCHAR(32),"
                         + " fld009 VARCHAR(32), fld010 VARCHAR(32), fld011 VARCHAR(32), fld012 VARCHAR(128),"
-                        + " fld013 VARCHAR(32), fld014 VARCHAR(128), updt_time TIMESTAMP, is_deleted INT,"
+                        + " fld013 VARCHAR(32), fld014 VARCHAR(128), fld017 VARCHAR(2), updt_time TIMESTAMP, is_deleted INT,"
                         + " save_rslt VARCHAR(2), save_dscr VARCHAR(128), ref_id BIGINT)");
                 statement.execute("INSERT INTO sys_imp_tmp_detl (id, imp_id, is_deleted, fld001, fld011, ref_id)"
                         + " VALUES (1, 'IMP1', 0, 'OLD', 'OLD', 42), (2, 'IMP1', 0, 'OLD', 'OLD', NULL),"
@@ -335,6 +389,25 @@ public class SecurityPoolExcelImportMapperTest {
             assertThat(saved.getUpdtTime()).isEqualTo(submitTime);
             assertThat(mapper.queryItemById("IMP1", 2L).getSaveRslt()).isNull();
             assertThat(mapper.queryItemById("IMP2", 3L).getSaveRslt()).isNull();
+
+            // 批次标记待校验后，明细表仍保留原状态作为勾选基准
+            try (Statement statement = session.getConnection().createStatement()) {
+                statement.execute("CREATE TABLE sys_imp_tmp (imp_id VARCHAR(32), is_deleted INT, pass_count INT,"
+                        + " fail_count INT, chk_rslt VARCHAR(2), chk_dscr VARCHAR(128), fld004 VARCHAR(32),"
+                        + " result_json VARCHAR(1024), updt_time TIMESTAMP)");
+                statement.execute("INSERT INTO sys_imp_tmp (imp_id, is_deleted) VALUES ('IMP1', 0)");
+                SysImpTmpBo batch = new SysImpTmpBo();
+                batch.setImpId("IMP1");
+                batch.setFld004("ratingEdited");
+                batch.setChkRslt("0");
+                mapper.editBatchCheckResult(batch);
+                try (ResultSet result = statement.executeQuery("SELECT fld004 FROM sys_imp_tmp WHERE imp_id = 'IMP1'")) {
+                    assertThat(result.next()).isTrue();
+                    assertThat(result.getString(1)).isEqualTo("ratingEdited");
+                }
+                assertThat(mapper.queryItemById("IMP1", 1L).getChkRslt()).isEqualTo("1");
+                assertThat(mapper.queryItemById("IMP1", 2L).getChkRslt()).isEqualTo("2");
+            }
         }
     }
 

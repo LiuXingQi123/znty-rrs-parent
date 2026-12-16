@@ -56,10 +56,22 @@ public class CrmwPoolExcelImportReq extends ExcelImportCheckReq {
     /**
      * 校验结果筛选
      *
-     * 0=待校验、1=通过、2=失败
+     * 0=待校验、1=通过、2=失败、3=预检失败、unverified=未校验
      */
     private String chkRslt;
 
     /** CRMW 代码或证券代码关键字 */
     private String keyword;
+
+    /** 明细勾选基准，eligible 排除失败、passed 仅通过、all 全选、none 全不选 */
+    private String itemSelectionMode;
+
+    /** 与勾选基准相反的导入明细主键 */
+    private List<Long> itemSelectionIds;
+
+    /** 部分勾选时进入结果页，返回导入明细页后再加载明细 */
+    private boolean deferItemPage;
+
+    /** 修改评级主体后只返回本行，前端保留原页行号与滚动位置 */
+    private boolean returnEditedItemOnly;
 }

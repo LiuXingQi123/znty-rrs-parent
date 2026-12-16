@@ -11,6 +11,7 @@ import com.znty.rrs.entity.bo.*;
 import com.znty.rrs.entity.excelimport.AssetExcelClearReq;
 import com.znty.rrs.entity.excelimport.ExcelImportCheckReq;
 import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportCheckItemDto;
+import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportDto;
 import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportReq;
 import com.znty.rrs.entity.stockpooladjust.*;
 import com.znty.rrs.entity.investmentpool.InvestmentPoolDto;
@@ -415,7 +416,7 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         req.setSelectAllResults(false);
         req.setSelectionResultIds(Collections.singletonList(blocked));
         assertThatThrownBy(() -> imports.submitImport(req)).isInstanceOf(BizException.class)
-                .hasMessageContaining("未通过本次校验");
+                .hasMessageContaining("提交项与当前校验结果不一致");
 
         req.setCheckFilter("");
         req.setFlowConfirmation(true);
@@ -495,12 +496,12 @@ public class StockPoolAdjustExcelSubmitServiceTest {
 
         req.setFlowConfirmation(false);
         req.setFlowPrimaryOnly(false);
-        req.setPageSize(4001);
+        req.setPageSize(100001);
         PageResult<ObjectNode> largeCheckPage = service.queryCheckPage(batch, req, false);
-        assertThat(largeCheckPage.getPageSize()).isEqualTo(4000);
+        assertThat(largeCheckPage.getPageSize()).isEqualTo(100000);
         assertThat(largeCheckPage.getTotal()).isEqualTo(20000);
-        assertThat(largeCheckPage.getRecords()).hasSize(4000);
-        assertThat(largeCheckPage.getRecords().get(3999).path("stockCode").asText()).isEqualTo("A4000");
+        assertThat(largeCheckPage.getRecords()).hasSize(20000);
+        assertThat(largeCheckPage.getRecords().get(19999).path("stockCode").asText()).isEqualTo("A20000");
         assertThat(count("sys_imp_tmp_chk_detl")).isEqualTo(20001);
     }
 
@@ -516,7 +517,7 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         ExcelImportCheckSnapshotMapper mapper = session.getMapper(ExcelImportCheckSnapshotMapper.class);
         mapper.addCheckItemList(Collections.singletonList(previous));
         Long previousId = previous.getId();
-        assertThat(mapper.queryCheckItemList(batch.getId(), oldVersion, previousId, previousId, null))
+        assertThat(mapper.queryCheckItemList(batch.getId(), oldVersion, previousId, previousId, null, false))
                 .extracting(SysImpTmpChkDetlBo::getMemo).containsExactly("上一轮备注");
         batch.setResultJson("{\"checkVersion\":\"" + oldVersion + "\",\"firstResultId\":"
                 + previousId + ",\"lastResultId\":" + previousId + "}");
@@ -570,9 +571,257 @@ public class StockPoolAdjustExcelSubmitServiceTest {
                 .isEqualTo(description);
     }
 
+    /** 20 万条结果中仅末条有提示，索引读回后仍可准确定位跨断点的大主键 */
+    @Test public void securityIndexShouldFindSparseTipAtEndOfTwoHundredThousandRows() throws Exception {
+        int size = 200000;
+        SysImpTmpChkDetlBo row = new SysImpTmpChkDetlBo();
+        row.setCanAdjust(true);
+        SysImpTmpChkDetlBo last = new SysImpTmpChkDetlBo();
+        last.setCanAdjust(true);
+        last.setAdjustTips(true);
+        List<SysImpTmpChkDetlBo> rows = new ArrayList<>(Collections.nCopies(size, row));
+        rows.set(size - 1, last);
+        SecurityCheckPageIndex index = SecurityCheckPageIndex.build(rows);
+        long firstId = 9007199254740993L;
+        for (int i = 0; i < size; i++) {
+            index.recordId(i, firstId + i + (i < 100000 ? 0 : 77));
+        }
+        ObjectMapper json = new ObjectMapper();
+        byte[] saved = json.writeValueAsBytes(index);
+        assertThat(saved.length).isLessThan(70000);
+        SecurityCheckPageIndex restored = json.readValue(saved, SecurityCheckPageIndex.class);
+        long lastId = firstId + size - 1 + 77;
+        SecurityPoolExcelImportReq req = new SecurityPoolExcelImportReq();
+        req.setPageIndex(0);
+        req.setPageSize(100);
+        req.setCheckFilter("tips");
+        BitSet scope = new BitSet();
+        scope.set(0, size);
+        PageResult<Long> tips = restored.queryPage(req, scope, size);
+        assertThat(tips.getPageIndex()).isEqualTo(1);
+        assertThat(tips.getTotal()).isEqualTo(1);
+        assertThat(tips.getRecords()).containsExactly(lastId);
+        req.setCheckFilter("passed");
+        req.setPageIndex(20);
+        req.setPageSize(10000);
+        PageResult<Long> page = restored.queryPage(req, scope, size);
+        assertThat(page.getTotal()).isEqualTo(size);
+        assertThat(page.getRecords()).hasSize(10000).startsWith(lastId - 9999).endsWith(lastId);
+        req.setPageIndex(Integer.MAX_VALUE);
+        assertThat(restored.queryPage(req, scope, size).getRecords()).isEmpty();
+    }
+
+    /** 空校验快照即使带搜索条件也返回五个零，保留请求的页码 */
+    @Test public void emptySecuritySnapshotShouldReturnFiveZeroCounts() {
+        ExcelImportCheckSnapshotService service = snapshotService();
+        SysImpTmpBo batch = new SysImpTmpBo();
+        batch.setId(118L);
+        batch.setResultJson(service.replaceSecuritySnapshot(batch, Collections.emptyList()));
+        ObjectMapper json = new ObjectMapper();
+        SecurityPoolExcelImportReq req = new SecurityPoolExcelImportReq();
+        req.setCheckVersion(ExcelImportCheckSnapshotService.readSummary(json, batch).getCheckVersion());
+        req.setCheckPoolName("债券池");
+        req.setPageIndex(5);
+        PageResult<ObjectNode> page = service.queryCheckPage(batch, req, true);
+        assertThat(page.getPageIndex()).isEqualTo(5);
+        assertThat(page.getRecords()).isEmpty();
+        assertThat(page.getTotal()).isZero();
+        assertThat(json.valueToTree(page).path("filterCounts")).isEqualTo(json.createObjectNode()
+                .put("all", 0).put("passed", 0).put("failed", 0).put("partial", 0).put("tips", 0));
+        assertThat(json.valueToTree(page).path("batchCounts")).isEqualTo(json.valueToTree(page).path("filterCounts"));
+    }
+
+    /** 首次请求直接带关键词时，同时返回整批数量和本次命中数量 */
+    @Test public void firstSecuritySearchShouldReturnBothScopesWithoutLoadingAllRows() {
+        ExcelImportCheckSnapshotService service = snapshotService();
+        SysImpTmpBo batch = new SysImpTmpBo();
+        batch.setId(121L);
+        SecurityPoolExcelImportCheckItemDto passed = new SecurityPoolExcelImportCheckItemDto();
+        passed.setSecurityCode("COMP-01");
+        passed.setCanAdjust(true);
+        passed.setFailReasons(Collections.singletonList("调整提示"));
+        passed.setAdjustGroupKey("G");
+        SecurityPoolExcelImportCheckItemDto failed = new SecurityPoolExcelImportCheckItemDto();
+        failed.setSecurityCode("COMP-02");
+        failed.setAdjustGroupKey("G");
+        batch.setResultJson(service.replaceSecuritySnapshot(batch, Arrays.asList(passed, failed)));
+        ObjectMapper json = new ObjectMapper();
+        SecurityPoolExcelImportReq req = new SecurityPoolExcelImportReq();
+        req.setCheckVersion(ExcelImportCheckSnapshotService.readSummary(json, batch).getCheckVersion());
+        req.setCheckObjectCode("COMP-02");
+        req.setCheckFilter("tips");
+        PageResult<ObjectNode> page = service.queryCheckPage(batch, req, true);
+        assertThat(page.getTotal()).isZero();
+        JsonNode result = json.valueToTree(page);
+        assertThat(result.path("batchCounts")).isEqualTo(json.createObjectNode()
+                .put("all", 2).put("passed", 1).put("failed", 1).put("partial", 2).put("tips", 1));
+        assertThat(result.path("filterCounts")).isEqualTo(json.createObjectNode()
+                .put("all", 1).put("passed", 0).put("failed", 1).put("partial", 1).put("tips", 0));
+    }
+
+    /** 证券和主体的筛选按展示顺序分页，跨千行写入时允许其他批次占用中间的主键 */
+    @Test public void securityFiltersShouldReadOnlyCurrentPageAcrossInsertBatches() throws Exception {
+        ExcelImportCheckSnapshotService service = snapshotService();
+        ExcelImportCheckSnapshotMapper mapper = session.getMapper(ExcelImportCheckSnapshotMapper.class);
+        ExcelImportCheckSnapshotMapper tracked = mock(ExcelImportCheckSnapshotMapper.class, AdditionalAnswers.delegatesTo(mapper));
+        ReflectionTestUtils.setField(service, "excelImportCheckSnapshotMapper", tracked);
+        doAnswer(call -> {
+            List<SysImpTmpChkDetlBo> chunk = call.getArgument(0);
+            if (chunk.get(0).getSortNo() > 1) {
+                SysImpTmpChkDetlBo other = new SysImpTmpChkDetlBo();
+                other.setImpTmpId(120L);
+                mapper.addCheckItemList(Collections.singletonList(other));
+            }
+            return mapper.addCheckItemList(chunk);
+        }).when(tracked).addCheckItemList(anyList());
+        List<SecurityPoolExcelImportCheckItemDto> rows = new ArrayList<>();
+        for (int i = 0; i < 1005; i++) {
+            SecurityPoolExcelImportCheckItemDto row = new SecurityPoolExcelImportCheckItemDto();
+            row.setSecurityCode("COMP-" + i);
+            row.setSelectedFlowKey("normal");
+            row.setCanAdjust(i != 1000 && i != 1003);
+            if (i == 999 || i == 1000 || i == 1002) {
+                row.setFailReasons(Collections.singletonList("调整说明"));
+            }
+            if (i == 999 || i == 1000) {
+                row.setAdjustGroupKey("COMP_GROUP");
+            }
+            rows.add(row);
+        }
+        SysImpTmpBo batch = new SysImpTmpBo();
+        batch.setId(119L);
+        batch.setResultJson(service.replaceSecuritySnapshot(batch, rows));
+        ObjectMapper json = new ObjectMapper();
+        SecurityPoolExcelImportReq req = new SecurityPoolExcelImportReq();
+        req.setCheckVersion(ExcelImportCheckSnapshotService.readSummary(json, batch).getCheckVersion());
+        req.setPageSize(3);
+        req.setPageIndex(334);
+        PageResult<ObjectNode> all = service.queryCheckPage(batch, req, true);
+        assertThat(all.getTotal()).isEqualTo(1005);
+        ObjectNode fullCounts = json.createObjectNode().put("all", 1005).put("passed", 1003)
+                .put("failed", 2).put("partial", 2).put("tips", 2);
+        assertThat(json.valueToTree(all).path("filterCounts")).isEqualTo(fullCounts);
+        assertThat(json.valueToTree(all).path("batchCounts")).isEqualTo(fullCounts);
+        assertThat(all.getRecords()).extracting(row -> row.path("securityCode").asText())
+                .containsExactly("COMP-999", "COMP-1000", "COMP-1001");
+        verify(tracked).queryCheckItemListByIds(eq(batch.getId()), eq(req.getCheckVersion()), argThat(ids -> ids.size() == 3));
+
+        // 跨过分批插入的主键断点，正选和反选都只读取相同的 11 条快照
+        ExcelImportCheckSnapshotService.SnapshotSummary saved = ExcelImportCheckSnapshotService.readSummary(json, batch);
+        SecurityPoolExcelImportReq submit = new SecurityPoolExcelImportReq();
+        submit.setCheckVersion(saved.getCheckVersion());
+        List<Long> selectedIds = new ArrayList<>();
+        List<String> exclusions = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            if (!rows.get(i).isCanAdjust()) continue;
+            long id = saved.getSecurityPageIndex().resultId(i);
+            if (i < 8 || i >= 1001) selectedIds.add(id);
+            else exclusions.add(Long.toString(id));
+        }
+        assertThat(selectedIds).hasSize(11);
+        List<String> included = selectedIds.stream().map(String::valueOf).collect(Collectors.toList());
+        Collections.reverse(included);
+        submit.setSelectAllResults(false);
+        submit.setSelectionResultIds(included);
+        List<SecurityPoolExcelImportCheckItemDto> selected = service.querySecuritySubmission(batch, saved, submit, new HashMap<>());
+        assertThat(selected).extracting(SecurityPoolExcelImportCheckItemDto::getSecurityCode).containsExactly(
+                "COMP-0", "COMP-1", "COMP-2", "COMP-3", "COMP-4", "COMP-5", "COMP-6", "COMP-7",
+                "COMP-1001", "COMP-1002", "COMP-1004");
+        submit.setSelectAllResults(true);
+        submit.setSelectionResultIds(exclusions);
+        assertThat(service.querySecuritySubmission(batch, saved, submit, new HashMap<>())).hasSize(11);
+        verify(tracked, times(2)).queryCheckItemListByIds(batch.getId(), req.getCheckVersion(), selectedIds);
+        submit.setSelectAllResults(false);
+        for (String invalid : Arrays.asList("bad", String.valueOf(saved.getFirstResultId() + 1000),
+                String.valueOf(saved.getSecurityPageIndex().resultId(1000)), String.valueOf(saved.getLastResultId() + 1))) {
+            submit.setSelectionResultIds(Collections.singletonList(invalid));
+            assertThatThrownBy(() -> service.querySecuritySubmission(batch, saved, submit, new HashMap<>()))
+                    .isInstanceOf(BizException.class);
+        }
+
+        req.setPageIndex(2);
+        req.setPageSize(1);
+        for (String filter : Arrays.asList("failed", "tips", "partial")) {
+            req.setCheckFilter(filter);
+            PageResult<ObjectNode> page = service.queryCheckPage(batch, req, true);
+            assertThat(page.getTotal()).isEqualTo(2);
+            assertThat(json.valueToTree(page).path("filterCounts")).isEqualTo(fullCounts);
+            String expected = "failed".equals(filter) ? "COMP-1003" : "tips".equals(filter) ? "COMP-1002" : "COMP-1000";
+            assertThat(page.getRecords()).extracting(row -> row.path("securityCode").asText()).containsExactly(expected);
+        }
+        req.setCheckFilter("passed");
+        req.setPageIndex(1001);
+        PageResult<ObjectNode> passed = service.queryCheckPage(batch, req, true);
+        assertThat(passed.getTotal()).isEqualTo(1003);
+        assertThat(passed.getRecords().get(0).path("securityCode").asText()).isEqualTo("COMP-1001");
+        req.setPageIndex(1004);
+        assertThat(service.queryCheckPage(batch, req, true).getRecords()).isEmpty();
+        verify(tracked, never()).queryCheckItemList(anyLong(), anyString(), anyLong(), anyLong(), any(), anyBoolean());
+        verify(tracked, never()).querySecurityFilterList(anyLong(), anyString(), anyLong(), anyLong());
+
+        submit.setSelectAllResults(true);
+        submit.setSelectionResultIds(exclusions);
+        submit.setFlowConfirmation(true);
+        submit.setPageSize(20);
+        assertThat(service.queryCheckPage(batch, submit, true).getRecords()).hasSize(11);
+        verify(tracked).queryCheckItemList(eq(batch.getId()), eq(req.getCheckVersion()), anyLong(), anyLong(),
+                argThat(scope -> !scope.isSelectAllResults() && scope.getSelectionResultIds().size() == 11), eq(false));
+
+        req.setCheckObjectCode("COMP-1000");
+        req.setPageIndex(1);
+        PageResult<ObjectNode> single = service.queryCheckPage(batch, req, true);
+        assertThat(single.getTotal()).isZero();
+        assertThat(json.valueToTree(single).path("filterCounts")).isEqualTo(json.createObjectNode()
+                .put("all", 1).put("passed", 0).put("failed", 1).put("partial", 1).put("tips", 0));
+        req.setIncludeGroupItems(true);
+        PageResult<ObjectNode> group = service.queryCheckPage(batch, req, true);
+        assertThat(group.getTotal()).isEqualTo(1);
+        assertThat(group.getRecords().get(0).path("securityCode").asText()).isEqualTo("COMP-999");
+        ObjectNode expandedCounts = json.createObjectNode().put("all", 2).put("passed", 1)
+                .put("failed", 1).put("partial", 2).put("tips", 1);
+        assertThat(json.valueToTree(group).path("filterCounts")).isEqualTo(expandedCounts);
+        assertThat(json.valueToTree(group).path("batchCounts")).isEqualTo(fullCounts);
+        req.setCheckFilter("partial");
+        req.setPageIndex(2);
+        PageResult<ObjectNode> partial = service.queryCheckPage(batch, req, true);
+        assertThat(partial.getTotal()).isEqualTo(2);
+        assertThat(partial.getRecords().get(0).path("securityCode").asText()).isEqualTo("COMP-1000");
+        assertThat(json.valueToTree(partial).path("filterCounts")).isEqualTo(expandedCounts);
+        req.setCheckObjectName("无匹配");
+        PageResult<ObjectNode> empty = service.queryCheckPage(batch, req, true);
+        assertThat(empty.getTotal()).isZero();
+        assertThat(json.valueToTree(empty).path("filterCounts")).isEqualTo(json.createObjectNode()
+                .put("all", 0).put("passed", 0).put("failed", 0).put("partial", 0).put("tips", 0));
+        assertThat(json.valueToTree(empty).path("batchCounts")).isEqualTo(fullCounts);
+
+        ObjectNode summary = (ObjectNode) json.readTree(batch.getResultJson());
+        summary.put("submitted", true);
+        batch.setResultJson(summary.toString());
+        SecurityPoolExcelImportDto dto = ReflectionTestUtils.invokeMethod(
+                new SecurityPoolExcelImportService(), "toTaskDto", batch, 0);
+        summary.remove("securityPageIndex");
+        assertThat(json.readTree(dto.getResultJson())).isEqualTo(summary);
+        batch.setResultJson(summary.toString());
+        jdbc.execute("CREATE ALIAS JSON_EXTRACT FOR '" + getClass().getName() + ".extractJsonArrayElements'");
+        req.setCheckObjectName(null);
+        req.setPageIndex(1);
+        JsonNode oldSearch = json.valueToTree(service.queryCheckPage(batch, req, true));
+        assertThat(oldSearch.path("filterCounts")).isEqualTo(expandedCounts);
+        assertThat(oldSearch.path("batchCounts")).isEqualTo(fullCounts);
+        req.setCheckObjectCode(null);
+        req.setCheckFilter("failed");
+        PageResult<ObjectNode> oldPage = service.queryCheckPage(batch, req, true);
+        assertThat(oldPage.getTotal()).isEqualTo(2);
+        assertThat(json.valueToTree(oldPage).path("filterCounts")).isEqualTo(fullCounts);
+        assertThat(oldPage.getRecords().get(0).path("securityCode").asText()).isEqualTo("COMP-1000");
+    }
+
     /** 配套项可以展示同页或被搜索条件隐藏的来源主项 */
     @Test public void companionConfirmationShouldShowSourcePrimaryAcrossPages() {
         ExcelImportCheckSnapshotService service = snapshotService();
+        ExcelImportCheckSnapshotMapper mapper = session.getMapper(ExcelImportCheckSnapshotMapper.class);
+        ExcelImportCheckSnapshotMapper tracked = mock(ExcelImportCheckSnapshotMapper.class, AdditionalAnswers.delegatesTo(mapper));
+        ReflectionTestUtils.setField(service, "excelImportCheckSnapshotMapper", tracked);
         SysImpTmpBo batch = new SysImpTmpBo();
         batch.setId(110L);
         SecurityPoolExcelImportCheckItemDto primary = new SecurityPoolExcelImportCheckItemDto();
@@ -599,6 +848,8 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         req.setPageSize(2);
 
         PageResult<ObjectNode> first = service.queryCheckPage(batch, req, true);
+        assertThat(new ObjectMapper().valueToTree(first).has("filterCounts")).isFalse();
+        assertThat(new ObjectMapper().valueToTree(first).has("batchCounts")).isFalse();
         JsonNode samePage = first.getRecords().get(1).path("sourceCheckPrimary");
         assertThat(samePage.path("securityShortName").asText()).isEqualTo("24能源信用");
         assertThat(samePage.path("securityCode").asText()).isEqualTo("198103.SH");
@@ -618,6 +869,19 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         JsonNode unselected = service.queryCheckPage(batch, req, true).getRecords().get(0).path("sourceCheckPrimary");
         assertThat(unselected.path("selected").asBoolean()).isFalse();
         assertThat(unselected.path("flowOptions").get(0).path("flowKey").asText()).isEqualTo("bond_normal");
+        Map<Long, SecurityPoolExcelImportCheckItemDto> defaults = new HashMap<>();
+        ExcelImportCheckReq.FlowChoice oldEdit = new ExcelImportCheckReq.FlowChoice();
+        oldEdit.setResultId(Long.toString(summary.getFirstResultId()));
+        oldEdit.setFlowKey("ignored");
+        req.setFlowChoices(Collections.singletonList(oldEdit));
+        assertThat(service.querySecuritySubmission(batch, summary, req, defaults))
+                .extracting(SecurityPoolExcelImportCheckItemDto::getSecurityCode).containsExactly("128103.SZ");
+        assertThat(defaults.get(901L).getSecurityCode()).isEqualTo("198103.SH");
+        assertThat(defaults.get(901L).getFlowKey()).isNotEqualTo("ignored");
+        verify(tracked, never()).queryCheckFlowPrimaryList(anyLong(), anyString(), anyLong(), anyLong(), anyList());
+        oldEdit.setResultId(Long.toString(summary.getLastResultId() + 1));
+        assertThatThrownBy(() -> service.querySecuritySubmission(batch, summary, req, new HashMap<>()))
+                .isInstanceOf(BizException.class);
     }
 
     /** 证券改选使用候选项的标识，保留原服务器校验结果 */
@@ -639,17 +903,17 @@ public class StockPoolAdjustExcelSubmitServiceTest {
         batch.setResultJson(service.replaceSecuritySnapshot(batch, Collections.singletonList(row)));
         ExcelImportCheckSnapshotService.SnapshotSummary summary =
                 ExcelImportCheckSnapshotService.readSummary(new ObjectMapper(), batch);
-        List<SecurityPoolExcelImportCheckItemDto> stored = service.querySecuritySnapshot(batch, summary);
+        SecurityPoolExcelImportReq req = new SecurityPoolExcelImportReq();
+        List<SecurityPoolExcelImportCheckItemDto> stored = service.querySecuritySubmission(batch, summary, req, new HashMap<>());
         ExcelImportCheckReq.FlowChoice choice = new ExcelImportCheckReq.FlowChoice();
         choice.setResultId(stored.get(0).getCheckResultId());
         choice.setFlowId(17L);
         choice.setFlowKey("new-flow");
         choice.setFlowType("normal");
-        SecurityPoolExcelImportReq req = new SecurityPoolExcelImportReq();
         req.setSelectAllResults(true);
         req.setFlowChoices(Collections.singletonList(choice));
 
-        List<SecurityPoolExcelImportCheckItemDto> selection = service.resolveSecuritySelection(stored, req);
+        List<SecurityPoolExcelImportCheckItemDto> selection = service.querySecuritySubmission(batch, summary, req, new HashMap<>());
         assertThat(selection).hasSize(1);
         assertThat(selection.get(0).getFlowKey()).isEqualTo("new-flow");
         assertThat(selection.get(0).getSelectedFlowKey()).isEqualTo("normal|new-flow");

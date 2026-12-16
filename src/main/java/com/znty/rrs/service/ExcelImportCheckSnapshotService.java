@@ -1,5 +1,6 @@
 package com.znty.rrs.service;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -17,6 +18,7 @@ import com.znty.rrs.entity.excelimport.ExcelImportCheckReq;
 import com.znty.rrs.entity.fundpooladjust.FundAdjustCheckDto;
 import com.znty.rrs.entity.stockpooladjust.StockAdjustCheckDto;
 import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportCheckItemDto;
+import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportCheckPage;
 import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportReq;
 import com.znty.rrs.entity.crmwpoolexcelimport.CrmwPoolExcelImportCheckItemDto;
 import com.znty.rrs.entity.crmwpoolexcelimport.CrmwPoolExcelImportReq;
@@ -32,6 +34,7 @@ import java.time.format.DateTimeFormatterBuilder;
 import java.time.temporal.ChronoField;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -43,6 +46,7 @@ import java.util.Objects;
 import java.util.Set;
 import javax.annotation.Resource;
 import lombok.Data;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 
 /**
@@ -54,8 +58,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class ExcelImportCheckSnapshotService {
 
-    /** 每次批量写入的最大条数 */
+    /** 每次批量写入的最大条数（单行含大字段时控制在 1000 条以内） */
     private static final int WRITE_BATCH_SIZE = 1000;
+
+    /** 按主键 IN 分片查询或标记的最大条数 */
+    private static final int QUERY_BATCH_SIZE = 2000;
 
     /** 校验版本按北京时间生成 */
     private static final ZoneId CHECK_VERSION_ZONE = ZoneId.of("Asia/Shanghai");
@@ -82,7 +89,8 @@ public class ExcelImportCheckSnapshotService {
      * 执行顺序：
      * 1. 读取上一轮摘要并生成新版本，按原顺序整理证券或主体校验项，手工及未标记类型的项为流程主项
      * 2. 保存每项完整结果，标记需要补选流程的主项，并统计通过、失败和可调整主项数量
-     * 3. 分批写入本轮结果，清理上一轮结果并返回批次摘要
+     * 3. 为配套项记录同一来源可调整主项的展示序号
+     * 4. 建立状态索引并分批写入本轮结果，清理上一轮结果并返回批次摘要
      *
      * @param batch 导入批次
      * @param checks 按原展示顺序排列的校验结果
@@ -95,6 +103,7 @@ public class ExcelImportCheckSnapshotService {
         // 防止同一批次重复使用上一轮的校验版本
         summary.setCheckVersion(nextCheckVersion(previous));
         List<SysImpTmpChkDetlBo> items = new ArrayList<>(checks.size());
+        Map<Long, Integer> primarySortNos = new HashMap<>();
         for (SecurityPoolExcelImportCheckItemDto check : checks) {
             SysImpTmpChkDetlBo item = new SysImpTmpChkDetlBo();
             item.setImpTmpId(batch.getId());
@@ -110,9 +119,13 @@ public class ExcelImportCheckSnapshotService {
             String tag = Objects.toString(check.getItemTag(), "");
             item.setItemTag(tag);
             item.setFlowPrimary(tag.isEmpty() || "manual".equals(tag));
+            if (!item.isFlowPrimary()) {
+                primarySortNos.put(item.getSourceItemId(), 0);
+            }
             item.setCanAdjust(check.isCanAdjust());
             List<String> reasons = check.getFailReasons();
             boolean hasReasons = reasons != null && !reasons.isEmpty();
+            item.setAdjustTips(hasReasons);
             String description = hasReasons ? String.valueOf(reasons.get(0)) : Objects.toString(check.getAdjustNote(), "");
             item.setChkDscr(description);
             // 2. 保存完整校验结果，供分页展示和提交复核
@@ -126,7 +139,21 @@ public class ExcelImportCheckSnapshotService {
             addToSummary(summary, item, hasReasons);
             items.add(item);
         }
-        // 3. 批量写入本轮结果、清理旧结果并返回摘要
+        // 3. 配套项记录同一来源的可用主项序号，确认和提交时直接按主键补查
+        if (!primarySortNos.isEmpty()) {
+            for (SysImpTmpChkDetlBo item : items) {
+                if (item.isFlowPrimary() && item.isCanAdjust()) {
+                    primarySortNos.replace(item.getSourceItemId(), item.getSortNo());
+                }
+            }
+            for (SysImpTmpChkDetlBo item : items) {
+                if (!item.isFlowPrimary()) {
+                    item.setMemo(primarySortNos.get(item.getSourceItemId()).toString());
+                }
+            }
+        }
+        // 4. 记录证券和主体各状态的展示位置，写入明细时补上实际主键
+        summary.setSecurityPageIndex(SecurityCheckPageIndex.build(items));
         return storeSnapshot(batch, previous, summary, items);
     }
 
@@ -151,6 +178,7 @@ public class ExcelImportCheckSnapshotService {
         // 防止同一批次重复使用上一轮的校验版本
         summary.setCheckVersion(nextCheckVersion(previous));
         List<SysImpTmpChkDetlBo> items = new ArrayList<>(checks.size());
+        Map<Long, Integer> primarySortNos = new HashMap<>();
         for (CrmwPoolExcelImportCheckItemDto check : checks) {
             SysImpTmpChkDetlBo item = new SysImpTmpChkDetlBo();
             item.setImpTmpId(batch.getId());
@@ -166,9 +194,13 @@ public class ExcelImportCheckSnapshotService {
             String tag = Objects.toString(check.getItemTag(), "");
             item.setItemTag(tag);
             item.setFlowPrimary(tag.isEmpty() || "manual".equals(tag));
+            if (!item.isFlowPrimary()) {
+                primarySortNos.put(item.getSourceItemId(), 0);
+            }
             item.setCanAdjust(check.isCanAdjust());
             List<String> reasons = check.getFailReasons();
             boolean hasReasons = reasons != null && !reasons.isEmpty();
+            item.setAdjustTips(hasReasons);
             String description = hasReasons ? String.valueOf(reasons.get(0)) : Objects.toString(check.getAdjustNote(), "");
             item.setChkDscr(description);
             // 2. 保存完整校验结果，供分页展示和提交复核
@@ -182,7 +214,21 @@ public class ExcelImportCheckSnapshotService {
             addToSummary(summary, item, hasReasons);
             items.add(item);
         }
-        // 3. 批量写入本轮结果、清理旧结果并返回摘要
+        // 3. 配套项记录同一来源的可用主项序号，确认和提交时直接按主键补查
+        if (!primarySortNos.isEmpty()) {
+            for (SysImpTmpChkDetlBo item : items) {
+                if (item.isFlowPrimary() && item.isCanAdjust()) {
+                    primarySortNos.replace(item.getSourceItemId(), item.getSortNo());
+                }
+            }
+            for (SysImpTmpChkDetlBo item : items) {
+                if (!item.isFlowPrimary()) {
+                    item.setMemo(primarySortNos.get(item.getSourceItemId()).toString());
+                }
+            }
+        }
+        // 4. 记录 CRMW 各状态的展示位置，写入明细时补上实际主键
+        summary.setSecurityPageIndex(SecurityCheckPageIndex.build(items));
         return storeSnapshot(batch, previous, summary, items);
     }
 
@@ -207,6 +253,7 @@ public class ExcelImportCheckSnapshotService {
         // 防止同一批次重复使用上一轮的校验版本
         summary.setCheckVersion(nextCheckVersion(previous));
         List<SysImpTmpChkDetlBo> items = new ArrayList<>(checks.size());
+        Map<String, Integer> primarySortNos = new HashMap<>();
         for (FundPoolExcelImportCheckItemDto check : checks) {
             SysImpTmpChkDetlBo item = new SysImpTmpChkDetlBo();
             item.setImpTmpId(batch.getId());
@@ -222,9 +269,14 @@ public class ExcelImportCheckSnapshotService {
             String tag = Objects.toString(check.getItemTag(), "");
             item.setItemTag(tag);
             item.setFlowPrimary(tag.isEmpty() || "manual".equals(tag) || "clear".equals(tag));
+            if (!item.isFlowPrimary() && item.getAdjustGroupKey() != null) {
+                primarySortNos.put(item.getAdjustGroupKey(), 0);
+            }
             item.setCanAdjust(check.isCanAdjust());
             List<String> reasons = check.getFailReasons();
             boolean hasReasons = reasons != null && !reasons.isEmpty();
+            boolean hasTips = hasReasons || (check.getWarnings() != null && !check.getWarnings().isEmpty());
+            item.setAdjustTips(hasTips);
             String description = hasReasons ? String.valueOf(reasons.get(0)) : Objects.toString(check.getAdjustmentNote(), "");
             item.setChkDscr(description);
             // 2. 保存完整校验结果，供分页展示和提交复核
@@ -235,10 +287,24 @@ public class ExcelImportCheckSnapshotService {
                 item.setFlowPending(options == null || options.stream().noneMatch(FundAdjustCheckDto.FlowOption::isSelectable));
             }
             // 累计整批通过、失败、可调整主项和调整提示
-            addToSummary(summary, item, hasReasons || (check.getWarnings() != null && !check.getWarnings().isEmpty()));
+            addToSummary(summary, item, hasTips);
             items.add(item);
         }
-        // 3. 批量写入本轮结果、清理旧结果并返回摘要
+        // 3. 配套项记录同组可调整主项的序号，提交时按主键补查默认流程
+        if (!primarySortNos.isEmpty()) {
+            for (SysImpTmpChkDetlBo item : items) {
+                if (item.isFlowPrimary() && item.isCanAdjust() && item.getAdjustGroupKey() != null) {
+                    primarySortNos.replace(item.getAdjustGroupKey(), item.getSortNo());
+                }
+            }
+            for (SysImpTmpChkDetlBo item : items) {
+                if (!item.isFlowPrimary() && item.getAdjustGroupKey() != null) {
+                    item.setMemo(primarySortNos.get(item.getAdjustGroupKey()).toString());
+                }
+            }
+        }
+        // 4. 记录基金各状态的展示位置，写入明细时补上实际主键
+        summary.setSecurityPageIndex(SecurityCheckPageIndex.build(items));
         return storeSnapshot(batch, previous, summary, items);
     }
 
@@ -250,7 +316,8 @@ public class ExcelImportCheckSnapshotService {
      * 执行顺序：
      * 1. 读取上一轮摘要并生成新版本，按原顺序整理股票校验项，清空项也按流程主项处理
      * 2. 保存每项完整结果，标记需要补选流程的主项，并统计通过、失败和可调整主项数量
-     * 3. 分批写入本轮结果，清理上一轮结果并返回批次摘要
+     * 3. 为配套项记录同组可调整主项的展示序号
+     * 4. 建立状态索引并分批写入本轮结果，清理上一轮结果并返回批次摘要
      *
      * @param batch 导入批次
      * @param checks 按原展示顺序排列的校验结果
@@ -263,6 +330,7 @@ public class ExcelImportCheckSnapshotService {
         // 防止同一批次重复使用上一轮的校验版本
         summary.setCheckVersion(nextCheckVersion(previous));
         List<SysImpTmpChkDetlBo> items = new ArrayList<>(checks.size());
+        Map<String, Integer> primarySortNos = new HashMap<>();
         for (StockPoolExcelImportCheckItemDto check : checks) {
             SysImpTmpChkDetlBo item = new SysImpTmpChkDetlBo();
             item.setImpTmpId(batch.getId());
@@ -278,9 +346,14 @@ public class ExcelImportCheckSnapshotService {
             String tag = Objects.toString(check.getItemTag(), "");
             item.setItemTag(tag);
             item.setFlowPrimary(tag.isEmpty() || "manual".equals(tag) || "clear".equals(tag));
+            if (!item.isFlowPrimary() && item.getAdjustGroupKey() != null) {
+                primarySortNos.put(item.getAdjustGroupKey(), 0);
+            }
             item.setCanAdjust(check.isCanAdjust());
             List<String> reasons = check.getFailReasons();
             boolean hasReasons = reasons != null && !reasons.isEmpty();
+            boolean hasTips = hasReasons || (check.getWarnings() != null && !check.getWarnings().isEmpty());
+            item.setAdjustTips(hasTips);
             String description = hasReasons ? String.valueOf(reasons.get(0)) : Objects.toString(check.getAdjustmentNote(), "");
             item.setChkDscr(description);
             // 2. 保存完整校验结果，供分页展示和提交复核
@@ -291,10 +364,24 @@ public class ExcelImportCheckSnapshotService {
                 item.setFlowPending(options == null || options.stream().noneMatch(StockAdjustCheckDto.FlowOption::isSelectable));
             }
             // 累计整批通过、失败、可调整主项和调整提示
-            addToSummary(summary, item, hasReasons || (check.getWarnings() != null && !check.getWarnings().isEmpty()));
+            addToSummary(summary, item, hasTips);
             items.add(item);
         }
-        // 3. 批量写入本轮结果、清理旧结果并返回摘要
+        // 3. 配套项记录同组可调整主项的序号，提交时按主键补查默认流程
+        if (!primarySortNos.isEmpty()) {
+            for (SysImpTmpChkDetlBo item : items) {
+                if (item.isFlowPrimary() && item.isCanAdjust() && item.getAdjustGroupKey() != null) {
+                    primarySortNos.replace(item.getAdjustGroupKey(), item.getSortNo());
+                }
+            }
+            for (SysImpTmpChkDetlBo item : items) {
+                if (!item.isFlowPrimary() && item.getAdjustGroupKey() != null) {
+                    item.setMemo(primarySortNos.get(item.getAdjustGroupKey()).toString());
+                }
+            }
+        }
+        // 4. 记录股票各状态的展示位置，写入明细时补上实际主键
+        summary.setSecurityPageIndex(SecurityCheckPageIndex.build(items));
         return storeSnapshot(batch, previous, summary, items);
     }
 
@@ -365,6 +452,9 @@ public class ExcelImportCheckSnapshotService {
                 if (item.getId() == null) {
                     throw new BizException("校验结果主键获取失败，请重新校验");
                 }
+                if (summary.getSecurityPageIndex() != null) {
+                    summary.getSecurityPageIndex().recordId(item.getSortNo() - 1, item.getId());
+                }
                 if (summary.getFirstResultId() == 0 || item.getId() < summary.getFirstResultId()) {
                     summary.setFirstResultId(item.getId());
                 }
@@ -433,10 +523,34 @@ public class ExcelImportCheckSnapshotService {
         requireVersion(summary, req.getCheckVersion());
         int pageIndex = Math.max(1, req.getPageIndex());
         int pageSize = req.getPageSize();
+        boolean indexedPaging = req instanceof SecurityPoolExcelImportReq
+                || req instanceof CrmwPoolExcelImportReq
+                || req instanceof FundPoolExcelImportReq
+                || req instanceof StockPoolExcelImportReq;
+        if (indexedPaging && !req.isFlowConfirmation() && !"pending".equals(req.getCheckFilter())) {
+            // 证券、主体、CRMW、基金和股票普通分页同时返回本次查询范围内的五个状态数量
+            return querySecurityCheckPage(batch, summary, req);
+        }
         if (summary.getFirstResultId() == 0) {
             return new PageResult<>(Collections.emptyList(), 0, pageIndex, pageSize);
         }
-        // 2. 按请求查询本页，搜索、部分可调整、有调整提示或提交范围并非整批全选时另外查询总数
+        // 全选后取消大部分时，确认弹窗改用较短的勾选清单，保留原搜索条件
+        if (indexedPaging && req.isFlowConfirmation() && req.isSelectAllResults() && !req.isFlowPrimaryOnly()
+                && summary.getSecurityPageIndex() != null && req.getSelectionResultIds() != null
+                && req.getSelectionResultIds().size() > summary.getCheckPassCount() / 2) {
+            ExcelImportCheckReq scoped = new ExcelImportCheckReq();
+            BeanUtils.copyProperties(req, scoped);
+            // 按当前版本的可调整位置扣除排除项
+            List<Long> selected = summary.getSecurityPageIndex().selectedIds(readSelectedIds(req), true);
+            List<String> included = new ArrayList<>(selected.size());
+            for (Long id : selected) {
+                included.add(id.toString());
+            }
+            scoped.setSelectAllResults(false);
+            scoped.setSelectionResultIds(included);
+            req = scoped;
+        }
+        // 2. 搜索、部分可调整、有调整提示或提交范围并非整批全选时另外查询总数
         boolean allSelections = req.getSelectionResultIds() == null || req.getSelectionResultIds().isEmpty();
         boolean countRequired = req.hasCheckSearchKeyword()
                 || "partial".equals(req.getCheckFilter())
@@ -454,7 +568,7 @@ public class ExcelImportCheckSnapshotService {
         }
         Page<SysImpTmpChkDetlBo> page = PageHelper.startPage(pageIndex, pageSize, countRequired);
         List<SysImpTmpChkDetlBo> items = excelImportCheckSnapshotMapper.queryCheckItemList(batch.getId(),
-                summary.getCheckVersion(), summary.getFirstResultId(), summary.getLastResultId(), req);
+                summary.getCheckVersion(), summary.getFirstResultId(), summary.getLastResultId(), req, false);
         if (countRequired) {
             total = page.getTotal();
         }
@@ -475,6 +589,70 @@ public class ExcelImportCheckSnapshotService {
             }
         }
         return new PageResult<>(records, total, pageIndex, pageSize);
+    }
+
+    /**
+     * 查询证券或主体的校验明细，并返回应用关键词和同组条件后的各状态数量
+     *
+     * 执行顺序：
+     * 1. 取得本次校验的状态位图，旧版本从分组和状态字段还原
+     * 2. 有关键词时仅读取命中位置，无关键词时使用整批展示范围
+     * 3. 按同一范围统计和分页，只还原当前页的快照
+     *
+     * @param batch 导入批次
+     * @param summary 已核对版本的校验摘要
+     * @param req 当前搜索、状态和分页条件
+     * @return 当前页校验结果和各状态数量
+     */
+    private SecurityPoolExcelImportCheckPage querySecurityCheckPage(SysImpTmpBo batch,
+            SnapshotSummary summary, ExcelImportCheckReq req) {
+        // 1. 老批次缺少位图时只读取建立索引需要的字段
+        SecurityCheckPageIndex index = summary.getSecurityPageIndex();
+        if (index == null) {
+            List<SysImpTmpChkDetlBo> states = summary.getFirstResultId() == 0 ? Collections.emptyList()
+                    : excelImportCheckSnapshotMapper.querySecurityFilterList(batch.getId(), summary.getCheckVersion(),
+                            summary.getFirstResultId(), summary.getLastResultId());
+            index = SecurityCheckPageIndex.build(states);
+        }
+        // 2. 搜索条件复用原查询，命中的展示序号从 1 开始
+        int size = summary.getCheckPassCount() + summary.getCheckFailCount();
+        BitSet scope = new BitSet(size);
+        if (size > 0 && req.hasCheckSearchKeyword()) {
+            for (SysImpTmpChkDetlBo row : excelImportCheckSnapshotMapper.queryCheckItemList(batch.getId(),
+                    summary.getCheckVersion(), summary.getFirstResultId(), summary.getLastResultId(), req, true)) {
+                scope.set(row.getSortNo() - 1);
+            }
+        } else {
+            scope.set(0, size);
+        }
+        // 3. 各状态数量和本页主键都从相同范围取得
+        SecurityCheckPageIndex.IdPage page = index.queryPage(req, scope, size);
+        List<ObjectNode> records = new ArrayList<>(page.getRecords().size());
+        if (!page.getRecords().isEmpty()) {
+            // 按固定批次分段查询，避免单页 10 万条时拼出超大 IN 参数
+            List<SysImpTmpChkDetlBo> fetched = querySecurityRows(batch, summary, page.getRecords());
+            if (req.isPassedFirst()) {
+                // 可调整优先排序时按位图分页产出的主键顺序还原展示顺序
+                Map<Long, SysImpTmpChkDetlBo> byId = new HashMap<>(fetched.size());
+                for (SysImpTmpChkDetlBo item : fetched) {
+                    byId.put(item.getId(), item);
+                }
+                for (Long id : page.getRecords()) {
+                    SysImpTmpChkDetlBo item = byId.get(id);
+                    if (item != null) {
+                        // 还原本页展示的校验明细
+                        records.add(toResultNode(item));
+                    }
+                }
+            } else {
+                for (SysImpTmpChkDetlBo item : fetched) {
+                    // 还原本页展示的校验明细
+                    records.add(toResultNode(item));
+                }
+            }
+        }
+        return new SecurityPoolExcelImportCheckPage(records, page.getTotal(), page.getPageIndex(),
+                page.getPageSize(), page.getFilterCounts(), page.getBatchCounts());
     }
 
     /**
@@ -505,9 +683,8 @@ public class ExcelImportCheckSnapshotService {
         // 只补查有配套项且主项不在本页的组
         companionGroups.removeAll(primaryRows.keySet());
         if (!companionGroups.isEmpty()) {
-            for (SysImpTmpChkDetlBo source : excelImportCheckSnapshotMapper.queryAssetFlowPrimaryList(
-                    batch.getId(), summary.getCheckVersion(), summary.getFirstResultId(), summary.getLastResultId(),
-                    new ArrayList<>(companionGroups))) {
+            // 新快照通过备注中的主项序号按主键补查，旧快照或备注异常时回退按调整组查询
+            for (SysImpTmpChkDetlBo source : queryGroupPrimaries(batch, summary, items, companionGroups)) {
                 // 将来源主项保存的快照还原为页面结果
                 primaryRows.put(source.getAdjustGroupKey(), toResultNode(source));
             }
@@ -572,19 +749,19 @@ public class ExcelImportCheckSnapshotService {
         Set<String> selectionIds = req.getSelectionResultIds() == null
                 ? Collections.emptySet() : new HashSet<>(req.getSelectionResultIds());
         Map<Long, ObjectNode> bySource = new HashMap<>();
-        if (req.isSelectAllResults() && selectionIds.isEmpty()) {
+        if (req instanceof SecurityPoolExcelImportReq || req instanceof CrmwPoolExcelImportReq
+                || (req.isSelectAllResults() && selectionIds.isEmpty())) {
             for (int index = 0; index < items.size(); index++) {
                 SysImpTmpChkDetlBo item = items.get(index);
                 if (item.isFlowPrimary() && sources.remove(item.getSourceItemId())) {
-                    // 全选时直接复用本页已读的来源主项
+                    // 确认页已按勾选范围过滤，直接复用同页来源主项
                     bySource.put(item.getSourceItemId(), buildSourcePrimary(records.get(index), true));
                 }
             }
         }
         if (!sources.isEmpty()) {
             // 一次查询不在本页的主项，或需要单独核对勾选状态的主项
-            List<SysImpTmpChkDetlBo> primaries = excelImportCheckSnapshotMapper.queryCheckFlowPrimaryList(batch.getId(),
-                    summary.getCheckVersion(), summary.getFirstResultId(), summary.getLastResultId(), new ArrayList<>(sources));
+            List<SysImpTmpChkDetlBo> primaries = querySourcePrimaries(batch, summary, items, sources);
             for (SysImpTmpChkDetlBo primary : primaries) {
                 boolean selected = req.isSelectAllResults() != selectionIds.contains(primary.getId().toString());
                 // 读取来源主项快照，补齐展示信息和需要的候选流程
@@ -630,24 +807,155 @@ public class ExcelImportCheckSnapshotService {
     }
 
     /**
-     * 批量读取提交所需的证券校验快照
+     * 按勾选范围读取证券和主体的提交项
      *
      * 执行顺序：
-     * 1. 一次读取当前批次和版本的全部校验明细，没有明细时返回空列表
-     * 2. 补齐校验项 ID 并还原为证券或主体校验结果，供提交时复核
+     * 1. 核对勾选项，按索引分批取快照，旧版分页快照用原有提交确认条件过滤
+     * 2. 只还原实际勾选的可调整项，改选的流程必须来自服务器候选
+     * 3. 只选配套项时另取来源主项的默认流程，主项不进入提交列表
      *
      * @param batch 导入批次
-     * @param summary 当前快照范围
-     * @return 按原校验顺序排列的证券校验项，无明细时返回空列表
+     * @param summary 当前校验版本
+     * @param req 跨页勾选和改选流程
+     * @param defaults 按来源行存放未勾选主项的默认流程
+     * @return 按原校验顺序排列的已选项
      */
-    public List<SecurityPoolExcelImportCheckItemDto> querySecuritySnapshot(SysImpTmpBo batch, SnapshotSummary summary) {
-        // 1. 一次读取当前校验版本的全部明细
-        List<SysImpTmpChkDetlBo> items = querySnapshotRows(batch, summary);
+    List<SecurityPoolExcelImportCheckItemDto> querySecuritySubmission(SysImpTmpBo batch, SnapshotSummary summary,
+            SecurityPoolExcelImportReq req, Map<Long, SecurityPoolExcelImportCheckItemDto> defaults) {
+        // 1. 勾选和排除列表都不能有重复项
+        Set<String> ids = readSelectedIds(req);
+        int expected = req.isSelectAllResults() ? summary.getCheckPassCount() - ids.size() : ids.size();
+        List<SysImpTmpChkDetlBo> items;
+        if (summary.getSecurityPageIndex() != null) {
+            List<Long> selected = summary.getSecurityPageIndex().selectedIds(ids, req.isSelectAllResults());
+            // 按已选主键分段读取，避免大量排除项进入 SQL
+            items = querySecurityRows(batch, summary, selected);
+        } else {
+            // 旧版分页快照没有位置索引，提交不受弹窗搜索条件影响
+            SecurityPoolExcelImportReq scope = new SecurityPoolExcelImportReq();
+            scope.setFlowConfirmation(true);
+            scope.setSelectAllResults(req.isSelectAllResults());
+            scope.setSelectionResultIds(req.getSelectionResultIds());
+            items = excelImportCheckSnapshotMapper.queryCheckItemList(batch.getId(), summary.getCheckVersion(),
+                    summary.getFirstResultId(), summary.getLastResultId(), scope, false);
+        }
+        if (items.size() != expected) {
+            throw new BizException("提交项与当前校验结果不一致，请重新校验");
+        }
+        // 2. 只应用勾选项的流程改选，保留服务器校验顺序
+        Map<String, ExcelImportCheckReq.FlowChoice> choices = readFlowChoices(req);
         List<SecurityPoolExcelImportCheckItemDto> result = new ArrayList<>(items.size());
-        // 2. 还原证券或主体校验结果并补上校验项 ID
-        for (SysImpTmpChkDetlBo item : items) {
-            // 从已保存结果中读取完整校验数据
-            result.add(objectMapper.convertValue(toResultNode(item), SecurityPoolExcelImportCheckItemDto.class));
+        Set<Long> missing = new HashSet<>();
+        for (SysImpTmpChkDetlBo row : items) {
+            // 从服务器快照还原校验项和主键
+            SecurityPoolExcelImportCheckItemDto item = objectMapper.convertValue(toResultNode(row),
+                    SecurityPoolExcelImportCheckItemDto.class);
+            if (!item.isCanAdjust()) {
+                throw new BizException("提交项未通过本次校验，请重新选择");
+            }
+            ExcelImportCheckReq.FlowChoice choice = choices.remove(item.getCheckResultId());
+            // 改选流程必须匹配当前项的有效候选
+            result.add(choice == null ? item : applySecurityFlowChoice(item, choice));
+            if (!row.isFlowPrimary()) {
+                missing.add(row.getSourceItemId());
+            }
+        }
+        if (!choices.isEmpty()) {
+            // 旧页面会连同取消勾选前的改选一起发送，核对其归属后忽略
+            if (summary.getSecurityPageIndex() == null) {
+                throw new BizException("提交项与当前校验结果不一致，请重新校验");
+            }
+            summary.getSecurityPageIndex().selectedIds(choices.keySet(), false);
+        }
+        // 3. 已选主项无需再次读取，补查的主项仅用于取默认流程
+        if (!missing.isEmpty()) {
+            for (SysImpTmpChkDetlBo row : items) {
+                if (row.isFlowPrimary()) {
+                    missing.remove(row.getSourceItemId());
+                }
+            }
+            // 配套项只沿用相同来源行的流程
+            for (SysImpTmpChkDetlBo primary : querySourcePrimaries(batch, summary, items, missing)) {
+                defaults.put(primary.getSourceItemId(), objectMapper.convertValue(toResultNode(primary),
+                        SecurityPoolExcelImportCheckItemDto.class));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 按勾选范围读取 CRMW 的提交项
+     *
+     * 执行顺序：
+     * 1. 核对勾选项，按索引分批取快照，旧版分页快照用原有提交确认条件过滤
+     * 2. 只还原实际勾选的可调整项，改选的流程必须来自服务器候选
+     * 3. 只选配套项时另取来源主项的默认流程，主项不进入提交列表
+     *
+     * @param batch 导入批次
+     * @param summary 当前校验版本
+     * @param req 跨页勾选和改选流程
+     * @param defaults 按来源行存放未勾选主项的默认流程
+     * @return 按原校验顺序排列的已选项
+     */
+    List<CrmwPoolExcelImportCheckItemDto> queryCrmwSubmission(SysImpTmpBo batch, SnapshotSummary summary,
+            CrmwPoolExcelImportReq req, Map<Long, CrmwPoolExcelImportCheckItemDto> defaults) {
+        // 1. 勾选和排除列表都不能有重复项
+        Set<String> ids = readSelectedIds(req);
+        int expected = req.isSelectAllResults() ? summary.getCheckPassCount() - ids.size() : ids.size();
+        List<SysImpTmpChkDetlBo> items;
+        if (summary.getSecurityPageIndex() != null) {
+            List<Long> selected = summary.getSecurityPageIndex().selectedIds(ids, req.isSelectAllResults());
+            // 按已选主键分段读取，避免大量排除项进入 SQL
+            items = querySecurityRows(batch, summary, selected);
+        } else {
+            // 旧版分页快照没有位置索引，提交不受弹窗搜索条件影响
+            CrmwPoolExcelImportReq scope = new CrmwPoolExcelImportReq();
+            scope.setFlowConfirmation(true);
+            scope.setSelectAllResults(req.isSelectAllResults());
+            scope.setSelectionResultIds(req.getSelectionResultIds());
+            items = excelImportCheckSnapshotMapper.queryCheckItemList(batch.getId(), summary.getCheckVersion(),
+                    summary.getFirstResultId(), summary.getLastResultId(), scope, false);
+        }
+        if (items.size() != expected) {
+            throw new BizException("提交项与当前校验结果不一致，请重新校验");
+        }
+        // 2. 只应用勾选项的流程改选，保留服务器校验顺序
+        Map<String, ExcelImportCheckReq.FlowChoice> choices = readFlowChoices(req);
+        List<CrmwPoolExcelImportCheckItemDto> result = new ArrayList<>(items.size());
+        Set<Long> missing = new HashSet<>();
+        for (SysImpTmpChkDetlBo row : items) {
+            // 从服务器快照还原校验项和主键
+            CrmwPoolExcelImportCheckItemDto item = objectMapper.convertValue(toResultNode(row),
+                    CrmwPoolExcelImportCheckItemDto.class);
+            if (!item.isCanAdjust()) {
+                throw new BizException("提交项未通过本次校验，请重新选择");
+            }
+            ExcelImportCheckReq.FlowChoice choice = choices.remove(item.getCheckResultId());
+            // 改选流程必须匹配当前项的有效候选
+            result.add(choice == null ? item : applyCrmwFlowChoice(item, choice));
+            if (!row.isFlowPrimary()) {
+                missing.add(row.getSourceItemId());
+            }
+        }
+        if (!choices.isEmpty()) {
+            // 核对未勾选主项残留的改选归属，非法项直接拒绝
+            if (summary.getSecurityPageIndex() == null) {
+                throw new BizException("提交项与当前校验结果不一致，请重新校验");
+            }
+            summary.getSecurityPageIndex().selectedIds(choices.keySet(), false);
+        }
+        // 3. 已选主项无需再次读取，补查的主项仅用于取默认流程
+        if (!missing.isEmpty()) {
+            for (SysImpTmpChkDetlBo row : items) {
+                if (row.isFlowPrimary()) {
+                    missing.remove(row.getSourceItemId());
+                }
+            }
+            // 配套项只沿用相同来源行的流程
+            for (SysImpTmpChkDetlBo primary : querySourcePrimaries(batch, summary, items, missing)) {
+                defaults.put(primary.getSourceItemId(), objectMapper.convertValue(toResultNode(primary),
+                        CrmwPoolExcelImportCheckItemDto.class));
+            }
         }
         return result;
     }
@@ -673,6 +981,211 @@ public class ExcelImportCheckSnapshotService {
             result.add(objectMapper.convertValue(toResultNode(item), CrmwPoolExcelImportCheckItemDto.class));
         }
         return result;
+    }
+
+    /**
+     * 按勾选范围读取基金的提交项，并补齐未勾选主项的默认流程
+     *
+     * 执行顺序：
+     * 1. 核对勾选项并按位图索引分批读取快照，旧版快照按确认范围查询
+     * 2. 只还原实际勾选的可调整项并应用改选流程，核对未勾选主项残留改选的归属
+     * 3. 补查仅选配套项时缺失的同组主项，存入 flowSources 供提交取默认流程
+     *
+     * @param batch 导入批次
+     * @param summary 当前校验版本
+     * @param req 跨页勾选和改选流程
+     * @param flowSources 按调整组存放可调整主项（含未勾选但需沿用默认流程的主项）
+     * @return 按原校验顺序排列的已选项
+     */
+    List<FundPoolExcelImportCheckItemDto> queryFundSubmission(SysImpTmpBo batch, SnapshotSummary summary,
+            FundPoolExcelImportReq req, Map<String, FundPoolExcelImportCheckItemDto> flowSources) {
+        // 1. 勾选和排除列表都不能有重复项
+        Set<String> ids = readSelectedIds(req);
+        int expected = req.isSelectAllResults() ? summary.getCheckPassCount() - ids.size() : ids.size();
+        List<SysImpTmpChkDetlBo> items;
+        if (summary.getSecurityPageIndex() != null) {
+            List<Long> selected = summary.getSecurityPageIndex().selectedIds(ids, req.isSelectAllResults());
+            // 按已选主键分段读取，避免全表读取整批快照
+            items = querySecurityRows(batch, summary, selected);
+        } else {
+            ExcelImportCheckReq scope = new ExcelImportCheckReq();
+            scope.setFlowConfirmation(true);
+            scope.setSelectAllResults(req.isSelectAllResults());
+            scope.setSelectionResultIds(req.getSelectionResultIds());
+            items = excelImportCheckSnapshotMapper.queryCheckItemList(batch.getId(), summary.getCheckVersion(),
+                    summary.getFirstResultId(), summary.getLastResultId(), scope, false);
+        }
+        if (items.size() != expected) {
+            throw new BizException("提交项与当前校验结果不一致，请重新校验");
+        }
+        // 2. 还原已勾选的可调整项并应用流程改选
+        Map<String, ExcelImportCheckReq.FlowChoice> choices = readFlowChoices(req);
+        List<FundPoolExcelImportCheckItemDto> result = new ArrayList<>(items.size());
+        Set<String> missingGroups = new HashSet<>();
+        for (SysImpTmpChkDetlBo row : items) {
+            // 从服务器快照还原校验项和主键
+            FundPoolExcelImportCheckItemDto item = objectMapper.convertValue(toResultNode(row),
+                    FundPoolExcelImportCheckItemDto.class);
+            if (!item.isCanAdjust()) {
+                throw new BizException("提交项未通过本次校验，请重新选择");
+            }
+            ExcelImportCheckReq.FlowChoice choice = choices.remove(item.getCheckResultId());
+            if (choice != null && row.isFlowPrimary()) {
+                // 改选流程必须来自服务器候选
+                FundPoolExcelImportCheckItemDto applied = applyFundFlowChoice(item, choice);
+                item.setSelectedFlowId(applied.getSelectedFlowId());
+                item.setSelectedFlowKey(applied.getSelectedFlowKey());
+                item.setSelectedFlowType(applied.getSelectedFlowType());
+            }
+            result.add(item);
+            if (row.isFlowPrimary()) {
+                flowSources.put(item.getAdjustGroupKey(), item);
+            } else if (item.getAdjustGroupKey() != null) {
+                missingGroups.add(item.getAdjustGroupKey());
+            }
+        }
+        if (!choices.isEmpty()) {
+            if (summary.getSecurityPageIndex() == null) {
+                throw new BizException("提交项与当前校验结果不一致，请重新校验");
+            }
+            summary.getSecurityPageIndex().selectedIds(choices.keySet(), false);
+        }
+        // 3. 补查未勾选但配套项需要沿用默认流程的来源主项
+        missingGroups.removeAll(flowSources.keySet());
+        if (!missingGroups.isEmpty()) {
+            // 按配套项备注或分组回退查询缺失的同组主项
+            for (SysImpTmpChkDetlBo primary : queryGroupPrimaries(batch, summary, items, missingGroups)) {
+                FundPoolExcelImportCheckItemDto dto = objectMapper.convertValue(toResultNode(primary),
+                        FundPoolExcelImportCheckItemDto.class);
+                flowSources.put(dto.getAdjustGroupKey(), dto);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 按勾选范围读取股票的提交项，并补齐未勾选主项的默认流程
+     *
+     * 执行顺序：
+     * 1. 核对勾选项并按位图索引分批读取快照，旧版快照按确认范围查询
+     * 2. 只还原实际勾选的可调整项并应用改选流程，核对未勾选主项残留改选的归属
+     * 3. 补查仅选配套项时缺失的同组主项，存入 flowSources 供提交取默认流程
+     *
+     * @param batch 导入批次
+     * @param summary 当前校验版本
+     * @param req 跨页勾选和改选流程
+     * @param flowSources 按调整组存放可调整主项（含未勾选但需沿用默认流程的主项）
+     * @return 按原校验顺序排列的已选项
+     */
+    List<StockPoolExcelImportCheckItemDto> queryStockSubmission(SysImpTmpBo batch, SnapshotSummary summary,
+            StockPoolExcelImportReq req, Map<String, StockPoolExcelImportCheckItemDto> flowSources) {
+        // 1. 勾选和排除列表都不能有重复项
+        Set<String> ids = readSelectedIds(req);
+        int expected = req.isSelectAllResults() ? summary.getCheckPassCount() - ids.size() : ids.size();
+        List<SysImpTmpChkDetlBo> items;
+        if (summary.getSecurityPageIndex() != null) {
+            List<Long> selected = summary.getSecurityPageIndex().selectedIds(ids, req.isSelectAllResults());
+            // 按已选主键分段读取，避免全表读取整批快照
+            items = querySecurityRows(batch, summary, selected);
+        } else {
+            ExcelImportCheckReq scope = new ExcelImportCheckReq();
+            scope.setFlowConfirmation(true);
+            scope.setSelectAllResults(req.isSelectAllResults());
+            scope.setSelectionResultIds(req.getSelectionResultIds());
+            items = excelImportCheckSnapshotMapper.queryCheckItemList(batch.getId(), summary.getCheckVersion(),
+                    summary.getFirstResultId(), summary.getLastResultId(), scope, false);
+        }
+        if (items.size() != expected) {
+            throw new BizException("提交项与当前校验结果不一致，请重新校验");
+        }
+        // 2. 还原已勾选的可调整项并应用流程改选
+        Map<String, ExcelImportCheckReq.FlowChoice> choices = readFlowChoices(req);
+        List<StockPoolExcelImportCheckItemDto> result = new ArrayList<>(items.size());
+        Set<String> missingGroups = new HashSet<>();
+        for (SysImpTmpChkDetlBo row : items) {
+            // 从服务器快照还原校验项和主键
+            StockPoolExcelImportCheckItemDto item = objectMapper.convertValue(toResultNode(row),
+                    StockPoolExcelImportCheckItemDto.class);
+            if (!item.isCanAdjust()) {
+                throw new BizException("提交项未通过本次校验，请重新选择");
+            }
+            ExcelImportCheckReq.FlowChoice choice = choices.remove(item.getCheckResultId());
+            if (choice != null && row.isFlowPrimary()) {
+                // 改选流程必须来自服务器候选
+                StockPoolExcelImportCheckItemDto applied = applyStockFlowChoice(item, choice);
+                item.setSelectedFlowId(applied.getSelectedFlowId());
+                item.setSelectedFlowKey(applied.getSelectedFlowKey());
+                item.setSelectedFlowType(applied.getSelectedFlowType());
+            }
+            result.add(item);
+            if (row.isFlowPrimary()) {
+                flowSources.put(item.getAdjustGroupKey(), item);
+            } else if (item.getAdjustGroupKey() != null) {
+                missingGroups.add(item.getAdjustGroupKey());
+            }
+        }
+        if (!choices.isEmpty()) {
+            if (summary.getSecurityPageIndex() == null) {
+                throw new BizException("提交项与当前校验结果不一致，请重新校验");
+            }
+            summary.getSecurityPageIndex().selectedIds(choices.keySet(), false);
+        }
+        // 3. 补查未勾选但配套项需要沿用默认流程的来源主项
+        missingGroups.removeAll(flowSources.keySet());
+        if (!missingGroups.isEmpty()) {
+            // 按配套项备注或分组回退查询缺失的同组主项
+            for (SysImpTmpChkDetlBo primary : queryGroupPrimaries(batch, summary, items, missingGroups)) {
+                StockPoolExcelImportCheckItemDto dto = objectMapper.convertValue(toResultNode(primary),
+                        StockPoolExcelImportCheckItemDto.class);
+                flowSources.put(dto.getAdjustGroupKey(), dto);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 按调整组补查基金和股票缺少的来源主项
+     *
+     * 执行顺序：
+     * 1. 新快照从配套项备注记录的主项序号还原主键并按主键查找
+     * 2. 旧快照或备注未记录主项序号时回退按调整组批量查询
+     *
+     * @param batch 导入批次
+     * @param summary 当前校验版本
+     * @param items 已读取的勾选快照
+     * @param groups 缺少主项的调整组标识
+     * @return 可调整的来源主项列表
+     */
+    private List<SysImpTmpChkDetlBo> queryGroupPrimaries(SysImpTmpBo batch, SnapshotSummary summary,
+            List<SysImpTmpChkDetlBo> items, Set<String> groups) {
+        if (groups.isEmpty()) {
+            return Collections.emptyList();
+        }
+        // 1. 新快照通过备注中的主项序号直接按主键查主项
+        SecurityCheckPageIndex index = summary.getSecurityPageIndex();
+        if (index != null) {
+            Set<Long> primaryIds = new HashSet<>();
+            boolean resolved = true;
+            for (SysImpTmpChkDetlBo item : items) {
+                if (!item.isFlowPrimary() && groups.contains(item.getAdjustGroupKey())) {
+                    // 安全解析配套项备注中记录的主项序号
+                    Integer sortNo = parsePrimarySortNo(item.getMemo());
+                    if (sortNo == null) {
+                        resolved = false;
+                        break;
+                    }
+                    if (sortNo > 0) {
+                        primaryIds.add(index.resultId(sortNo - 1));
+                    }
+                }
+            }
+            if (resolved) {
+                return querySecurityRows(batch, summary, new ArrayList<>(primaryIds));
+            }
+        }
+        // 2. 旧版快照或备注缺失时按调整组查询主项
+        return excelImportCheckSnapshotMapper.queryAssetFlowPrimaryList(batch.getId(), summary.getCheckVersion(),
+                summary.getFirstResultId(), summary.getLastResultId(), new ArrayList<>(groups));
     }
 
     /**
@@ -736,47 +1249,88 @@ public class ExcelImportCheckSnapshotService {
             return Collections.emptyList();
         }
         return excelImportCheckSnapshotMapper.queryCheckItemList(batch.getId(),
-                summary.getCheckVersion(), summary.getFirstResultId(), summary.getLastResultId(), null);
+                summary.getCheckVersion(), summary.getFirstResultId(), summary.getLastResultId(), null, false);
     }
 
     /**
-     * 根据服务器证券校验快照还原提交勾选和流程
+     * 按校验顺序分批读取勾选项或来源主项
+     *
+     * @param batch 导入批次
+     * @param summary 当前校验版本
+     * @param ids 按校验顺序排列的快照主键
+     * @return 当前批次和版本下的匹配项
+     */
+    private List<SysImpTmpChkDetlBo> querySecurityRows(SysImpTmpBo batch, SnapshotSummary summary, List<Long> ids) {
+        List<SysImpTmpChkDetlBo> rows = new ArrayList<>(ids.size());
+        for (int offset = 0; offset < ids.size(); offset += QUERY_BATCH_SIZE) {
+            rows.addAll(excelImportCheckSnapshotMapper.queryCheckItemListByIds(batch.getId(), summary.getCheckVersion(),
+                    ids.subList(offset, Math.min(offset + QUERY_BATCH_SIZE, ids.size()))));
+        }
+        return rows;
+    }
+
+    /**
+     * 补查本页或本次提交缺少的来源主项
      *
      * 执行顺序：
-     * 1. 读取跨页勾选和改选的流程，遇到重复校验项或重复改选时拒绝提交
-     * 2. 按服务器结果还原全选或逐项勾选，已选项的改选流程必须来自服务器候选
-     * 3. 遇到不属于当前校验版本的勾选项或流程改选时拒绝提交
+     * 1. 新快照从配套项记录的主项序号还原主键，按主键查找
+     * 2. 没有主项序号的历史快照和其他导入类型仍按来源行查询
      *
-     * @param stored 当前版本的完整服务器快照
-     * @param req 跨页勾选和改选流程
-     * @return 原提交入口使用的选择列表
+     * @param batch 导入批次
+     * @param summary 当前校验版本
+     * @param items 已读取的结果
+     * @param sources 缺少主项的来源行
+     * @return 可调整的来源主项
      */
-    public List<SecurityPoolExcelImportCheckItemDto> resolveSecuritySelection(
-            List<SecurityPoolExcelImportCheckItemDto> stored, SecurityPoolExcelImportReq req) {
-        // 1. 读取勾选项和改选流程，拒绝重复提交
-        Set<String> selectedIds = readSelectedIds(req);
-        // 读取按校验项 ID 保存的流程改选
-        Map<String, ExcelImportCheckReq.FlowChoice> choices = readFlowChoices(req);
-        // 2. 以当前服务器校验结果为准，逐项核对勾选和流程
-        List<SecurityPoolExcelImportCheckItemDto> result = new ArrayList<>();
-        for (SecurityPoolExcelImportCheckItemDto item : stored) {
-            String id = item.getCheckResultId();
-            boolean explicitlySelected = selectedIds.remove(id);
-            if (explicitlySelected && !item.isCanAdjust()) {
-                throw new BizException("提交项未通过本次校验，请重新选择");
+    private List<SysImpTmpChkDetlBo> querySourcePrimaries(SysImpTmpBo batch, SnapshotSummary summary,
+            List<SysImpTmpChkDetlBo> items, Set<Long> sources) {
+        if (sources.isEmpty()) {
+            return Collections.emptyList();
+        }
+        // 1. 序号为 0 表示该来源没有可调整主项，备注缺失或非数字时回退按来源行查询
+        SecurityCheckPageIndex index = summary.getSecurityPageIndex();
+        if (index != null) {
+            Set<Long> primaryIds = new HashSet<>();
+            boolean resolved = true;
+            for (SysImpTmpChkDetlBo item : items) {
+                if (sources.contains(item.getSourceItemId())) {
+                    // 解析配套项备注中记录的主项序号
+                    Integer sortNo = parsePrimarySortNo(item.getMemo());
+                    if (sortNo == null) {
+                        resolved = false;
+                        break;
+                    }
+                    if (sortNo > 0) {
+                        primaryIds.add(index.resultId(sortNo - 1));
+                    }
+                }
             }
-            ExcelImportCheckReq.FlowChoice choice = choices.remove(id);
-            boolean selected = req.isSelectAllResults() != explicitlySelected;
-            if (item.isCanAdjust() && selected) {
-                // 改选流程只使用服务端校验时给出的候选
-                result.add(choice == null ? item : applySecurityFlowChoice(item, choice));
+            if (resolved) {
+                // 每个来源只需读取一次主项
+                return querySecurityRows(batch, summary, new ArrayList<>(primaryIds));
             }
         }
-        // 3. 拒绝当前版本不存在的校验项及流程改选
-        if (!selectedIds.isEmpty() || !choices.isEmpty()) {
-            throw new BizException("提交项与当前校验结果不一致，请重新校验");
+        // 2. 旧版快照或备注未记录主项位置时按来源行查询
+        return excelImportCheckSnapshotMapper.queryCheckFlowPrimaryList(batch.getId(), summary.getCheckVersion(),
+                summary.getFirstResultId(), summary.getLastResultId(), new ArrayList<>(sources));
+    }
+
+    /**
+     * 安全解析配套项备注中的主项展示序号
+     *
+     * @param memo 配套项备注
+     * @return 非负序号，空值或非数字备注返回 null
+     */
+    private Integer parsePrimarySortNo(String memo) {
+        if (memo == null || memo.isEmpty()) {
+            return null;
         }
-        return result;
+        try {
+            int sortNo = Integer.parseInt(memo);
+            return sortNo >= 0 ? sortNo : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /**
@@ -1052,9 +1606,9 @@ public class ExcelImportCheckSnapshotService {
     public Map<Long, SysImpTmpDetlBo> queryAssetSourceItems(String impId, Set<Long> sourceIds) {
         List<Long> ids = new ArrayList<>(sourceIds);
         Map<Long, SysImpTmpDetlBo> sources = new HashMap<>();
-        for (int offset = 0; offset < ids.size(); offset += WRITE_BATCH_SIZE) {
+        for (int offset = 0; offset < ids.size(); offset += QUERY_BATCH_SIZE) {
             excelImportCheckSnapshotMapper.queryAssetSourceItemList(impId,
-                    ids.subList(offset, Math.min(offset + WRITE_BATCH_SIZE, ids.size())))
+                    ids.subList(offset, Math.min(offset + QUERY_BATCH_SIZE, ids.size())))
                     .forEach(item -> sources.put(item.getId(), item));
         }
         return sources;
@@ -1089,11 +1643,11 @@ public class ExcelImportCheckSnapshotService {
      * @param sourceIds 已成功提交的原始行 ID
      */
     public void saveSubmittedSources(String impId, Set<Long> sourceIds) {
-        // 按写入批次拆分已提交的来源行
+        // 按主键分片标记已提交的来源行
         List<Long> ids = new ArrayList<>(sourceIds);
-        for (int offset = 0; offset < ids.size(); offset += WRITE_BATCH_SIZE) {
+        for (int offset = 0; offset < ids.size(); offset += QUERY_BATCH_SIZE) {
             excelImportCheckSnapshotMapper.editSourceItemSaveList(impId,
-                    ids.subList(offset, Math.min(offset + WRITE_BATCH_SIZE, ids.size())));
+                    ids.subList(offset, Math.min(offset + QUERY_BATCH_SIZE, ids.size())));
         }
     }
 
@@ -1351,5 +1905,9 @@ public class ExcelImportCheckSnapshotService {
 
         /** 仍需选择流程的主项 ID */
         private List<String> missingFlowIds = new ArrayList<>();
+
+        /** 证券和主体新快照的状态分页索引，仅保存在服务端 */
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private SecurityCheckPageIndex securityPageIndex;
     }
 }

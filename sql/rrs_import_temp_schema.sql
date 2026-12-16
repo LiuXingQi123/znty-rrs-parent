@@ -85,7 +85,7 @@ CREATE TABLE `sys_imp_tmp_detl`
     `imp_detl_id` VARCHAR(32)  DEFAULT NULL COMMENT '导入明细号',
     `imp_id`      VARCHAR(32)  DEFAULT NULL COMMENT '导入批次号',
     `row_no`      INT          DEFAULT NULL COMMENT 'Excel 行号',
-    `chk_rslt`    VARCHAR(1)   DEFAULT NULL COMMENT '校验结果：0=待校验 / 1=通过 / 2=失败',
+    `chk_rslt`    VARCHAR(1)   DEFAULT NULL COMMENT '校验结果：0=待校验 / 1=通过 / 2=失败 / 3=预检失败',
     `chk_dscr`    VARCHAR(2000) DEFAULT NULL COMMENT '校验说明',
     `save_rslt`   VARCHAR(1)   DEFAULT NULL COMMENT '保存结果：0=未保存 / 1=成功 / 2=失败 / 3=跳过',
     `save_dscr`   VARCHAR(500) DEFAULT NULL COMMENT '保存说明',

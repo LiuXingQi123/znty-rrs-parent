@@ -20,11 +20,15 @@
 
     <!-- 按批次、校验版本和主键范围查询结果，可筛选校验结果或本次选中的提交确认项 -->
     <select id="queryCheckItemList" resultType="com.znty.rrs.entity.bo.SysImpTmpChkDetlBo">
-        SELECT id
+        SELECT sort_no
+        <if test="!positionsOnly">
+             , id
              , source_item_id
+             , adjust_group_key
              , flow_primary
              , snapshot_json
              , memo
+        </if>
         FROM sys_imp_tmp_chk_detl
         WHERE id BETWEEN #{firstId} AND #{lastId}
           AND imp_tmp_id = #{batchId}
@@ -117,6 +121,8 @@
                 </choose>
             </if>
             <choose>
+                <!-- 搜索范围只由关键词和含同组决定，各状态在服务端按同一范围统计 -->
+                <when test="positionsOnly" />
                 <when test="req.checkFilter == 'failed'">
                     AND can_adjust = 0
                 </when>
@@ -165,11 +171,49 @@
                 </if>
             </if>
         </if>
-        ORDER BY
-        <if test="req != null and req.passedFirst and req.checkFilter != 'partial' and !(req.includeGroupItems and req.hasCheckSearchKeyword())">
-            can_adjust DESC,
+        <if test="!positionsOnly">
+            ORDER BY
+            <if test="req != null and req.passedFirst and req.checkFilter != 'partial' and !(req.includeGroupItems and req.hasCheckSearchKeyword())">
+                can_adjust DESC,
+            </if>
+            sort_no ASC
+            , id ASC
         </if>
-        sort_no ASC, id ASC
+    </select>
+
+    <!-- 旧校验未保存筛选位图，仅读取用于还原各状态的字段 -->
+    <select id="querySecurityFilterList" resultType="com.znty.rrs.entity.bo.SysImpTmpChkDetlBo">
+        SELECT id
+             , adjust_group_key
+             , can_adjust
+             , CASE WHEN can_adjust = 1
+                     AND JSON_EXTRACT(snapshot_json, '$.failReasons[*]', '$.warnings[*]') IS NOT NULL
+                    THEN 1 ELSE 0 END AS adjust_tips
+        FROM sys_imp_tmp_chk_detl
+        WHERE id BETWEEN #{firstId} AND #{lastId}
+          AND imp_tmp_id = #{batchId}
+          AND check_version = #{version}
+        ORDER BY sort_no ASC
+               , id ASC
+    </select>
+
+    <!-- 按分页或提交范围查快照，保留配套项定位来源主项所需的字段 -->
+    <select id="queryCheckItemListByIds" resultType="com.znty.rrs.entity.bo.SysImpTmpChkDetlBo">
+        SELECT id
+             , source_item_id
+             , adjust_group_key
+             , flow_primary
+             , memo
+             , snapshot_json
+        FROM sys_imp_tmp_chk_detl
+        WHERE imp_tmp_id = #{batchId}
+          AND check_version = #{version}
+          AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ORDER BY sort_no ASC
+               , id ASC
     </select>
 
     <!-- 按来源行批量读取流程主项，供提交确认页显示主项名称、代码或查找默认流程 -->

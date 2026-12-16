@@ -2,6 +2,7 @@ package com.znty.rrs.service;
 
 import com.github.pagehelper.PageHelper;
 import com.znty.rrs.common.enums.AdjustMode;
+import com.znty.rrs.common.util.ExcelImportHelper;
 import com.znty.rrs.entity.bo.FundInfoBo;
 import com.znty.rrs.entity.excelimport.AssetExcelCheckData;
 import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMatch;
@@ -27,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -244,10 +246,10 @@ public class FundPoolExcelImportServiceTest {
         FundPoolExcelImportReq request = request();
         request.setDirection("in");
         try {
-            service.uploadExcel(request, new MockMultipartFile("file", "test.xlsx", "application/octet-stream", new byte[5 * 1024 * 1024 + 1]), null);
+            service.uploadExcel(request, new MockMultipartFile("file", "test.xlsx", "application/octet-stream", new byte[20 * 1024 * 1024 + 1]), null);
             fail("超大文件应失败");
         } catch (BizException ex) {
-            assertTrue(ex.getMessage().contains("5MB"));
+            assertTrue(ex.getMessage().contains("20MB"));
         }
         request.setClearTarget(true);
         try {
@@ -620,22 +622,20 @@ public class FundPoolExcelImportServiceTest {
         assertTrue(rows.get(1).getChkDscr().contains("第 2 行"));
     }
 
-    /** 首个工作表超过 20000 个非空数据行时拒绝上传 */
+    /** 验证单次导入上限为 400000 行，且解析器在超过上限时拒绝上传 */
     @Test
-    public void uploadShouldRejectMoreThanTwentyThousandDataRows() throws Exception {
-        String[][] data = new String[20001][7];
+    public void uploadShouldRejectMoreThanMaxDataRows() throws Exception {
+        assertEquals(400000, ReflectionTestUtils.getField(FundPoolExcelImportService.class, "MAX_ROWS"));
+        String[][] data = new String[21][7];
         for (int index = 0; index < data.length; index++) {
             data[index] = new String[] {"父池", "池10", "名称", "F" + index, "80", "stock", "0"};
         }
-        // 构造超过数据行上限的上传请求
-        FundPoolExcelImportReq req = request();
-        req.setDirection("in");
         try {
-            // 真实工作簿验证解析器的非空行上限
-            service.uploadExcel(req, workbookFile(data), null);
-            fail("20001 行应失败");
+            // 真实工作簿验证解析器的非空行上限拦截逻辑
+            ExcelImportHelper.parseFirstSheet(workbookFile(data), 20);
+            fail("超过上限行数应失败");
         } catch (BizException ex) {
-            assertTrue(ex.getMessage().contains("20000"));
+            assertTrue(ex.getMessage().contains("20"));
         }
         verify(mapper, never()).addBatch(any());
     }
@@ -790,10 +790,26 @@ public class FundPoolExcelImportServiceTest {
         checked.get(1).setCheckResultId("20");
         batch.setResultJson("{\"checkVersion\":\"20261203100000000\",\"checkPassCount\":2}");
         ExcelImportCheckSnapshotService snapshot = mock(ExcelImportCheckSnapshotService.class);
-        when(snapshot.queryFundSnapshot(eq(batch), any())).thenReturn(checked);
+        when(snapshot.resolveFundSelection(anyList(), any())).thenCallRealMethod();
+        when(snapshot.queryFundSubmission(eq(batch), any(), any(), any())).thenAnswer(invocation -> {
+            FundPoolExcelImportReq submitReq = invocation.getArgument(2);
+            Map<String, FundPoolExcelImportCheckItemDto> flowSources = invocation.getArgument(3);
+            snapshot.resolveFundSelection(checked, submitReq);
+            Set<String> ids = submitReq.getSelectionResultIds() == null ? Collections.emptySet()
+                    : new HashSet<>(submitReq.getSelectionResultIds());
+            List<FundPoolExcelImportCheckItemDto> selected = new ArrayList<>();
+            for (FundPoolExcelImportCheckItemDto item : checked) {
+                if (item.isCanAdjust() && ("manual".equals(item.getItemTag()) || "clear".equals(item.getItemTag()))) {
+                    flowSources.put(item.getAdjustGroupKey(), item);
+                }
+                if (item.isCanAdjust() && (submitReq.isSelectAllResults() != ids.contains(item.getCheckResultId()))) {
+                    selected.add(item);
+                }
+            }
+            return selected;
+        });
         when(snapshot.queryAssetSourceItems("IMPORT", Collections.singleton(2L)))
                 .thenReturn(Collections.singletonMap(2L, rows.get(1)));
-        when(snapshot.resolveFundSelection(anyList(), any())).thenCallRealMethod();
         ReflectionTestUtils.setField(service, "excelImportCheckSnapshotService", snapshot);
         FundPoolExcelImportReq req = request();
         req.setCheckVersion("20261203100000000");

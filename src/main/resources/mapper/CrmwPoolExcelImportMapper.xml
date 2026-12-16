@@ -92,8 +92,49 @@
     <!-- 查询当前批次的单条导入行 -->
     <select id="queryItemById" resultType="com.znty.rrs.entity.bo.SysImpTmpDetlBo">
         SELECT id
+               , imp_detl_id
                , imp_id
+               , row_no
+               , chk_rslt
+               , chk_dscr
+               , save_rslt
+               , save_dscr
+               , imp_time
+               , opter_id
+               , ref_id
+               , fld001
+               , fld002
+               , fld003
                , fld004
+               , fld005
+               , fld006
+               , fld007
+               , fld008
+               , fld009
+               , fld010
+               , fld011
+               , fld012
+               , fld013
+               , fld014
+               , fld015
+               , fld016
+               , fld017
+               , fld018
+               , fld019
+               , fld020
+               , fld021
+               , fld022
+               , fld023
+               , fld024
+               , fld025
+               , fld026
+               , fld027
+               , fld028
+               , fld029
+               , fld030
+               , is_deleted
+               , crte_time
+               , updt_time
         FROM sys_imp_tmp_detl
         WHERE imp_id = #{impId}
           AND id = #{itemId}
@@ -131,6 +172,7 @@
           , fail_count = #{failCount}
           , chk_rslt = #{chkRslt}
           , chk_dscr = #{chkDscr}
+          , fld007 = #{fld007}
           , result_json = #{resultJson}
           , updt_time = #{updtTime}
         WHERE imp_id = #{impId}
@@ -234,9 +276,14 @@
         <where>
             imp_id = #{impId}
             AND is_deleted = 0
-            <if test="chkRslt != null and chkRslt != ''">
-                AND chk_rslt = #{chkRslt}
-            </if>
+            <choose>
+                <when test="chkRslt == 'unverified'">
+                    AND chk_rslt IN ('0', '3')
+                </when>
+                <when test="chkRslt != null and chkRslt != ''">
+                    AND chk_rslt = #{chkRslt}
+                </when>
+            </choose>
             <if test="keyword != null and keyword != ''">
                 AND (fld001 LIKE CONCAT('%', #{keyword}, '%')
                      OR fld004 LIKE CONCAT(#{keyword}, '%'))
@@ -244,6 +291,22 @@
         </where>
         ORDER BY row_no ASC
                  , id ASC
+    </select>
+
+    <!-- 与明细页使用相同的关键字条件，统计时保留全部校验状态 -->
+    <select id="queryItemFilterCounts" resultType="com.znty.rrs.entity.excelimport.ExcelImportItemPage$FilterCounts">
+        SELECT COUNT(*) AS `all`
+             , COUNT(CASE WHEN chk_rslt = '0' THEN 1 END) AS pending
+             , COUNT(CASE WHEN chk_rslt = '1' THEN 1 END) AS passed
+             , COUNT(CASE WHEN chk_rslt = '2' THEN 1 END) AS failed
+             , COUNT(CASE WHEN chk_rslt = '3' THEN 1 END) AS pre_failed
+        FROM sys_imp_tmp_detl
+        WHERE imp_id = #{impId}
+          AND is_deleted = 0
+        <if test="keyword != null and keyword != ''">
+          AND (fld001 LIKE CONCAT('%', #{keyword}, '%')
+               OR fld004 LIKE CONCAT(#{keyword}, '%'))
+        </if>
     </select>
 
     <!-- 查询批次下全部有效明细 -->
@@ -299,6 +362,53 @@
                  , id ASC
     </select>
 
+    <!-- 勾选基准只查主键，用于还原跨页勾选和清理未选的旧通过状态 -->
+    <select id="queryItemSelectionIds" resultType="long">
+        SELECT id
+        FROM sys_imp_tmp_detl
+        WHERE imp_id = #{impId}
+          AND is_deleted = 0
+        <choose>
+            <when test="mode == 'passed'">
+                AND chk_rslt = '1'
+            </when>
+            <when test="mode == 'eligible'">
+                AND chk_rslt IN ('0', '1')
+            </when>
+            <when test="mode == 'checked'">
+                AND chk_rslt IN ('1', '2')
+            </when>
+        </choose>
+    </select>
+
+    <!-- 仅加载本次勾选或提交需要的明细 -->
+    <select id="queryItemsByIds" resultType="com.znty.rrs.entity.bo.SysImpTmpDetlBo">
+        SELECT *
+        FROM sys_imp_tmp_detl
+        WHERE imp_id = #{impId}
+          AND is_deleted = 0
+          AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ORDER BY row_no ASC
+                 , id ASC
+    </select>
+
+    <!-- 仅清理取消勾选的旧通过状态，保留原始导入内容和评级选择 -->
+    <update id="resetItemStatusByIds">
+        UPDATE sys_imp_tmp_detl
+        SET chk_rslt = '0'
+          , chk_dscr = NULL
+          , updt_time = #{updtTime}
+        WHERE imp_id = #{impId}
+          AND is_deleted = 0
+          AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+
     <!-- 更新单条明细校验结果及解析字段 -->
     <update id="editItemCheckResult">
         UPDATE sys_imp_tmp_detl
@@ -337,15 +447,6 @@
         WHERE imp_id = #{impId}
           AND is_deleted = 0
     </update>
-
-    <!-- 统计指定校验结果数量 -->
-    <select id="countByChkRslt" resultType="int">
-        SELECT COUNT(1)
-        FROM sys_imp_tmp_detl
-        WHERE imp_id = #{impId}
-          AND is_deleted = 0
-          AND chk_rslt = #{chkRslt}
-    </select>
 
     <!-- 查询启用叶子 CRMW 投资池列表 -->
     <select id="queryEnabledLeafCrmwPoolList"

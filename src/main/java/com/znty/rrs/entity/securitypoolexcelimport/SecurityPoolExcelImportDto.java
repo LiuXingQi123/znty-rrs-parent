@@ -90,6 +90,9 @@ public class SecurityPoolExcelImportDto {
     /** 明细分页（上传首屏、查询） */
     private PageResult<SecurityPoolExcelImportItemDto> items;
 
+    /** 评级主体保存后的最新明细，供页面局部更新 */
+    private SecurityPoolExcelImportItemDto editedItem;
+
     /** 调库校验结果（点校验后填充；含手工、联动、互斥、清空） */
     private List<SecurityPoolExcelImportCheckItemDto> checkItems;
 

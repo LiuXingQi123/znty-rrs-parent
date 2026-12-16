@@ -48,10 +48,35 @@ public interface ExcelImportCheckSnapshotMapper {
      * @param firstId 本批最小校验项主键
      * @param lastId 本批最大校验项主键
      * @param req 分页筛选及跨页勾选条件，查询整批快照时传 null
-     * @return 按校验顺序排列的结果明细
+     * @param positionsOnly 仅查询关键词及同组条件命中的展示序号，忽略状态和排序
+     * @return 仅含展示序号的搜索结果，或按校验顺序排列的结果明细
      */
     List<SysImpTmpChkDetlBo> queryCheckItemList(@Param("batchId") Long batchId, @Param("version") String version,
-            @Param("firstId") long firstId, @Param("lastId") long lastId, @Param("req") ExcelImportCheckReq req);
+            @Param("firstId") long firstId, @Param("lastId") long lastId, @Param("req") ExcelImportCheckReq req,
+            @Param("positionsOnly") boolean positionsOnly);
+
+    /**
+     * 读取旧证券和主体快照中构建筛选状态所需的字段
+     *
+     * @param batchId 导入批次主键
+     * @param version 校验版本
+     * @param firstId 本批最小校验项主键
+     * @param lastId 本批最大校验项主键
+     * @return 按展示顺序排列的主键、分组和状态
+     */
+    List<SysImpTmpChkDetlBo> querySecurityFilterList(@Param("batchId") Long batchId, @Param("version") String version,
+            @Param("firstId") long firstId, @Param("lastId") long lastId);
+
+    /**
+     * 按校验项主键读取分页或提交需要的快照
+     *
+     * @param batchId 导入批次主键
+     * @param version 校验版本
+     * @param ids 当前页、提交项或配套项来源主项的主键
+     * @return 按原展示顺序排列的匹配快照
+     */
+    List<SysImpTmpChkDetlBo> queryCheckItemListByIds(@Param("batchId") Long batchId, @Param("version") String version,
+            @Param("ids") List<Long> ids);
 
     /**
      * 删除已被替换或失效的校验结果

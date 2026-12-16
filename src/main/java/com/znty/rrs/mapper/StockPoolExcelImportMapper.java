@@ -3,8 +3,10 @@ package com.znty.rrs.mapper;
 import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMatch;
 import com.znty.rrs.entity.excelimport.AssetClearPoolDto;
 import com.znty.rrs.entity.excelimport.AssetExcelCheckData.PoolMember;
+import com.znty.rrs.entity.excelimport.ExcelImportItemPage.FilterCounts;
 import com.znty.rrs.entity.bo.SysImpTmpBo;
 import com.znty.rrs.entity.bo.SysImpTmpDetlBo;
+import java.util.Date;
 import java.util.List;
 import java.util.Set;
 import org.apache.ibatis.annotations.Mapper;
@@ -84,6 +86,44 @@ public interface StockPoolExcelImportMapper {
      */
     List<SysImpTmpDetlBo> queryItemPage(@Param("impId") String impId,
                                      @Param("chkRslt") String chkRslt, @Param("keyword") String keyword);
+
+    /**
+     * 按关键字统计各行级校验状态的明细数量
+     *
+     * @param impId 股票导入批次号
+     * @param keyword 可选股票代码或名称关键字
+     * @return 全部、待校验、通过、失败的命中数量
+     */
+    FilterCounts queryItemFilterCounts(@Param("impId") String impId, @Param("keyword") String keyword);
+
+    /**
+     * 按校验基准模式查询导入明细主键列表
+     *
+     * @param impId 股票导入批次号
+     * @param mode 基准模式：all / eligible / passed
+     * @return 导入明细主键列表
+     */
+    List<Long> queryItemSelectionIds(@Param("impId") String impId, @Param("mode") String mode);
+
+    /**
+     * 按主键列表批量查询导入明细
+     *
+     * @param impId 股票导入批次号
+     * @param ids 待读取的导入明细主键列表
+     * @return 按行号排序的导入明细列表
+     */
+    List<SysImpTmpDetlBo> queryItemsByIds(@Param("impId") String impId, @Param("ids") List<Long> ids);
+
+    /**
+     * 将本次未勾选的旧通过明细重置为待校验状态
+     *
+     * @param impId 股票导入批次号
+     * @param ids 待重置的导入明细主键列表
+     * @param updtTime 本次更新时间
+     * @return 受影响的行数
+     */
+    int resetItemStatusByIds(@Param("impId") String impId, @Param("ids") List<Long> ids,
+                             @Param("updtTime") Date updtTime);
 
     /**
      * 查询当前批次全部有效明细

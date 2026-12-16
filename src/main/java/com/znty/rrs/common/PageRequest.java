@@ -30,14 +30,14 @@ public class PageRequest {
      *
      * 执行顺序：
      * 1. 条数为 null 或小于 1 时使用默认值 20
-     * 2. 超过 4000 时按 4000 条查询，其余值原样返回
+     * 2. 超过 100000 时按 100000 条查询，其余值原样返回
      *
-     * @return 处理后的每页条数，最大为 4000
+     * @return 处理后的每页条数，最大为 100000
      */
     public int getPageSize() {
         if (pageSize == null || pageSize < 1) {
             return 20;
         }
-        return Math.min(pageSize, 4000);
+        return Math.min(pageSize, 100000);
     }
 }

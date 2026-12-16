@@ -37,7 +37,10 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.CountDownLatch;
@@ -374,9 +377,25 @@ public class FundPoolAdjustExcelSubmitServiceTest {
             companion.setCheckResultId("12");
             batch.get().setResultJson("{\"checkVersion\":\"20261203210000000\",\"checkPassCount\":2}");
             ExcelImportCheckSnapshotService snapshots = mock(ExcelImportCheckSnapshotService.class);
-            when(snapshots.queryFundSnapshot(any(), any())).thenReturn(checks);
-            when(snapshots.queryAssetSourceItems(anyString(), any())).thenReturn(Collections.singletonMap(rows.get(0).getId(), rows.get(0)));
             when(snapshots.resolveFundSelection(anyList(), any())).thenCallRealMethod();
+            when(snapshots.queryFundSubmission(any(), any(), any(), any())).thenAnswer(invocation -> {
+                FundPoolExcelImportReq submitReq = invocation.getArgument(2);
+                Map<String, FundPoolExcelImportCheckItemDto> flowSources = invocation.getArgument(3);
+                snapshots.resolveFundSelection(checks, submitReq);
+                Set<String> ids = submitReq.getSelectionResultIds() == null ? Collections.emptySet()
+                        : new HashSet<>(submitReq.getSelectionResultIds());
+                List<FundPoolExcelImportCheckItemDto> selected = new ArrayList<>();
+                for (FundPoolExcelImportCheckItemDto item : checks) {
+                    if (item.isCanAdjust() && ("manual".equals(item.getItemTag()) || "clear".equals(item.getItemTag()))) {
+                        flowSources.put(item.getAdjustGroupKey(), item);
+                    }
+                    if (item.isCanAdjust() && (submitReq.isSelectAllResults() != ids.contains(item.getCheckResultId()))) {
+                        selected.add(item);
+                    }
+                }
+                return selected;
+            });
+            when(snapshots.queryAssetSourceItems(anyString(), any())).thenReturn(Collections.singletonMap(rows.get(0).getId(), rows.get(0)));
             ReflectionTestUtils.setField(importService, "excelImportCheckSnapshotService", snapshots);
             req.setCheckVersion("20261203210000000");
             req.setSelectAllResults(false);

@@ -96,6 +96,9 @@ public class CrmwPoolExcelImportDto {
     /** 明细分页 */
     private PageResult<CrmwPoolExcelImportItemDto> items;
 
+    /** 仅更新评级主体时返回本行明细，避免重查整页 */
+    private CrmwPoolExcelImportItemDto editedItem;
+
     /** 调库校验结果 */
     private List<CrmwPoolExcelImportCheckItemDto> checkItems;
 
