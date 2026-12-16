@@ -17,6 +17,7 @@ import com.znty.rrs.schedule.DynamicTaskScheduler;
 import com.znty.rrs.schedule.RrsScheduledTask;
 import com.znty.rrs.schedule.ScheduledTaskResult;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -30,6 +31,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /**
@@ -55,6 +58,9 @@ public class ScheduledTaskService {
     /** MySQL 命名锁前缀 */
     private static final String LOCK_NAME_PREFIX = "rrs_scheduled_";
 
+    /** 长任务每隔 30 秒打印一次已用时间 */
+    private static final long RUN_LOG_INTERVAL_MS = TimeUnit.SECONDS.toMillis(30);
+
     /** taskCode → 业务实现 */
     private final Map<String, RrsScheduledTask> taskMap;
 
@@ -68,6 +74,10 @@ public class ScheduledTaskService {
     /** 动态调度器 */
     @Resource
     private DynamicTaskScheduler dynamicTaskScheduler;
+
+    /** 用 Spring 的调度线程打印运行状态，避免业务线程都在忙时没有日志 */
+    @Resource
+    private TaskScheduler taskScheduler;
 
     /** 多实例任务锁 */
     @Resource
@@ -451,7 +461,9 @@ public class ScheduledTaskService {
      * 1. 查找业务实现并识别触发方式
      * 2. 获取本机锁和 MySQL 命名锁
      * 3. 持锁读取最新配置，未启用的定时触发直接跳过
-     * 4. 执行业务并保存最近执行摘要与执行历史
+     * 4. 记录任务开始，执行期间定期打印已用时间
+     * 5. 执行业务并保存最近执行摘要与执行历史
+     * 6. 停止定期打印，记录本次执行结果
      *
      * @param taskCode 任务编码
      * @param triggerType 任务触发类型编码
@@ -485,22 +497,39 @@ public class ScheduledTaskService {
                 String configuredName = config != null && StringUtils.hasText(config.getTaskName())
                         ? ScheduledAdjustLogHelper.withTaskScope(taskCode, config.getTaskName()) : null;
                 String displayName = configuredName == null ? taskCode : configuredName;
-                log.info("执行定时任务 {} ({}) trigger={}", displayName, taskCode, triggerType);
+                // 4. 只为实际执行的任务打印运行状态，长时间查询数据库时也能看到已用时间
+                String taskInfo = displayName + " (" + taskCode + ") trigger=" + triggerType;
                 Date startTime = new Date();
+                log.info("定时任务开始执行 {}", taskInfo);
+                ScheduledFuture<?> heartbeat = taskScheduler.scheduleWithFixedDelay(
+                        () -> log.info("定时任务仍在执行 {} 已用时={}秒", taskInfo,
+                                TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis() - startTime.getTime())),
+                        new Date(startTime.getTime() + RUN_LOG_INTERVAL_MS), RUN_LOG_INTERVAL_MS);
                 try {
-                    // 4. 执行业务并保存最近执行摘要与执行历史
+                    // 5. 执行业务并保存最近执行摘要与执行历史
                     resultHolder[0] = ScheduledAdjustLogHelper.runWithTaskName(configuredName, task::execute);
                     // 将本次执行结果写入主表最近执行摘要与执行历史表（失败仅打日志，不向上抛）
                     persistRunResult(taskCode, displayName, resultHolder[0], triggerType, operatorId, operatorName);
                 } catch (RuntimeException | Error e) {
                     // 未捕获异常也要记录失败结果，再保留原异常继续向上抛出
                     long duration = System.currentTimeMillis() - startTime.getTime();
-                    ScheduledTaskResult failure = ScheduledTaskResult.failure(taskCode, displayName,
+                    resultHolder[0] = ScheduledTaskResult.failure(taskCode, displayName,
                             // 生成异常摘要，异常消息为空时回退到异常类型
                             "执行异常: " + buildExceptionMessage(e), startTime, duration);
                     // 将本次执行结果写入主表最近执行摘要与执行历史表（失败仅打日志，不向上抛）
-                    persistRunResult(taskCode, displayName, failure, triggerType, operatorId, operatorName);
+                    persistRunResult(taskCode, displayName, resultHolder[0], triggerType, operatorId, operatorName);
                     throw e;
+                } finally {
+                    // 6. 成功、失败或抛出异常都停止定期打印，只记录汇总信息
+                    heartbeat.cancel(false);
+                    ScheduledTaskResult result = resultHolder[0];
+                    long elapsedMs = System.currentTimeMillis() - startTime.getTime();
+                    if (result != null && result.isSuccess()) {
+                        log.info("定时任务执行成功 {} 耗时={}毫秒 影响条数={}", taskInfo, elapsedMs, result.getAffectedCount());
+                    } else {
+                        log.warn("定时任务执行失败 {} 耗时={}毫秒 影响条数={}", taskInfo, elapsedMs,
+                                result == null ? 0 : result.getAffectedCount());
+                    }
                 }
             });
             if (!acquired) {

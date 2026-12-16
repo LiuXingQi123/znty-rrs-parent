@@ -1,5 +1,8 @@
 package com.znty.rrs.service;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.znty.rrs.common.PageResult;
 import com.znty.rrs.entity.bo.SysScheduledTaskBo;
 import com.znty.rrs.entity.schedule.ScheduledTaskInfoDto;
@@ -9,14 +12,19 @@ import com.znty.rrs.mapper.ScheduledTaskMapper;
 import com.znty.rrs.schedule.DynamicTaskScheduler;
 import com.znty.rrs.schedule.RrsScheduledTask;
 import com.znty.rrs.schedule.ScheduledTaskResult;
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.ScheduledFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -33,6 +41,34 @@ import static org.mockito.Mockito.when;
  * 定时任务服务单元测试。
  */
 public class ScheduledTaskServiceTest {
+
+    /** 只收集统一执行入口的日志 */
+    private final Logger logger = (Logger) LoggerFactory.getLogger(ScheduledTaskService.class);
+
+    /** 本次测试打印的日志 */
+    private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
+
+    /** 手动触发定期日志回调，测试无需等待 30 秒 */
+    private final TaskScheduler taskScheduler = mock(TaskScheduler.class);
+
+    /** 用于验证执行结束后取消定期日志 */
+    private final ScheduledFuture<?> heartbeat = mock(ScheduledFuture.class);
+
+    /** 模拟日志调度并收集服务器输出 */
+    @Before
+    public void captureRunLogs() {
+        when(taskScheduler.scheduleWithFixedDelay(any(Runnable.class), any(Date.class), eq(30000L)))
+                .thenAnswer(invocation -> heartbeat);
+        logs.start();
+        logger.addAppender(logs);
+    }
+
+    /** 移除本次测试的日志收集器 */
+    @After
+    public void stopCapturingRunLogs() {
+        logger.detachAppender(logs);
+        logs.stop();
+    }
 
     @Test
     public void queryTaskListShouldReturnDbRows() {
@@ -310,6 +346,7 @@ public class ScheduledTaskServiceTest {
         ReflectionTestUtils.setField(service, "dynamicTaskScheduler", scheduler);
         JobLockService jobLockService = executeTaskJobLock();
         ReflectionTestUtils.setField(service, "jobLockService", jobLockService);
+        ReflectionTestUtils.setField(service, "taskScheduler", taskScheduler);
 
         ScheduledTaskReq req = new ScheduledTaskReq();
         req.setTaskCode(taskCode);
@@ -318,6 +355,50 @@ public class ScheduledTaskServiceTest {
         assertThat(ScheduledAdjustLogHelper.labelCurrentTask("人工调整")).isEqualTo("人工调整");
         verify(task, times(1)).execute();
         verify(mapper).addRunLog(any());
+        verify(heartbeat).cancel(false);
+        assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage)
+                .filteredOn(line -> line.contains("trigger=manual"))
+                .hasSize(2)
+                .anyMatch(line -> line.contains("定时任务执行成功") && line.contains("影响条数=1"));
+    }
+
+    /** 长任务只按时间打印运行状态，失败后停止打印，服务器日志不展开业务明细 */
+    @Test
+    public void longTaskShouldLogElapsedTimeUntilFailure() {
+        RrsScheduledTask task = mockTask("long_task");
+        ScheduledTaskMapper mapper = mock(ScheduledTaskMapper.class);
+        SysScheduledTaskBo config = new SysScheduledTaskBo();
+        config.setTaskCode("long_task");
+        config.setTaskName("长任务");
+        when(mapper.queryTaskByCode("long_task")).thenReturn(config);
+        ScheduledTaskService service = new ScheduledTaskService(Collections.singletonList(task));
+        ReflectionTestUtils.setField(service, "scheduledTaskMapper", mapper);
+        ReflectionTestUtils.setField(service, "jobLockService", executeTaskJobLock());
+        ReflectionTestUtils.setField(service, "taskScheduler", taskScheduler);
+        long before = System.currentTimeMillis();
+        when(task.execute()).thenAnswer(invocation -> {
+            ArgumentCaptor<Runnable> callback = ArgumentCaptor.forClass(Runnable.class);
+            ArgumentCaptor<Date> firstRun = ArgumentCaptor.forClass(Date.class);
+            verify(taskScheduler).scheduleWithFixedDelay(callback.capture(), firstRun.capture(), eq(30000L));
+            assertThat(firstRun.getValue().getTime()).isBetween(before + 30000L, System.currentTimeMillis() + 30000L);
+            verify(heartbeat, never()).cancel(false);
+            callback.getValue().run();
+            callback.getValue().run();
+            return ScheduledTaskResult.failure("long_task", "长任务", "失败摘要", new Date(), 65000L, "逐条明细");
+        });
+
+        ScheduledTaskReq req = new ScheduledTaskReq();
+        req.setTaskCode("long_task");
+        assertThat(service.executeTask(req).isSuccess()).isFalse();
+        verify(heartbeat).cancel(false);
+        assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage)
+                .noneMatch(line -> line.contains("逐条明细"))
+                .filteredOn(line -> line.contains("长任务 (long_task) trigger=manual"))
+                .satisfiesExactly(
+                        line -> assertThat(line).contains("定时任务开始执行"),
+                        line -> assertThat(line).contains("定时任务仍在执行", "已用时="),
+                        line -> assertThat(line).contains("定时任务仍在执行", "已用时="),
+                        line -> assertThat(line).contains("定时任务执行失败", "耗时=", "影响条数=0"));
     }
 
     @Test
@@ -355,6 +436,7 @@ public class ScheduledTaskServiceTest {
         ReflectionTestUtils.setField(service, "scheduledTaskMapper", mapper);
         ReflectionTestUtils.setField(service, "dynamicTaskScheduler", scheduler);
         ReflectionTestUtils.setField(service, "jobLockService", executeTaskJobLock());
+        ReflectionTestUtils.setField(service, "taskScheduler", taskScheduler);
         service.initAfterStartup();
 
         ArgumentCaptor<Runnable> callback = ArgumentCaptor.forClass(Runnable.class);
@@ -370,9 +452,13 @@ public class ScheduledTaskServiceTest {
         verify(task, never()).execute();
         verify(mapper, never()).addRunLog(any());
         verify(mapper, never()).editTaskLastRun(any(SysScheduledTaskBo.class));
+        verify(taskScheduler, never()).scheduleWithFixedDelay(any(Runnable.class), any(Date.class), eq(30000L));
 
         callback.getValue().run();
         verify(task).execute();
+        verify(heartbeat).cancel(false);
+        assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage)
+                .anyMatch(line -> line.contains("定时任务执行成功 任务A (a) trigger=cron"));
         verify(mapper).addRunLog(any());
         verify(mapper).editTaskLastRun(any(SysScheduledTaskBo.class));
     }
@@ -416,12 +502,16 @@ public class ScheduledTaskServiceTest {
         ReflectionTestUtils.setField(service, "scheduledTaskMapper", mapper);
         ReflectionTestUtils.setField(service, "dynamicTaskScheduler", scheduler);
         ReflectionTestUtils.setField(service, "jobLockService", executeTaskJobLock());
+        ReflectionTestUtils.setField(service, "taskScheduler", taskScheduler);
 
         ScheduledTaskReq req = new ScheduledTaskReq();
         req.setTaskCode("a");
         assertThatThrownBy(() -> service.executeTask(req))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("测试异常");
+        verify(heartbeat).cancel(false);
+        assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage)
+                .anyMatch(line -> line.contains("定时任务执行失败 任务A (a) trigger=manual"));
         assertThat(ScheduledAdjustLogHelper.labelCurrentTask("人工调整")).isEqualTo("人工调整");
         verify(mapper).addRunLog(any());
         verify(mapper).editTaskLastRun(any(SysScheduledTaskBo.class));
