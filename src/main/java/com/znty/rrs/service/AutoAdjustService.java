@@ -36,7 +36,7 @@ import java.util.Set;
  * 执行顺序：
  * 1. 合并扩展参数和关系配置中的扫描池
  * 2. 扫描 ip_pool_status 内已生效且状态为 D 或摘牌日早于截止日的债券（含 ABS、CRMW）
- * 3. 剔除 Excel 保护记录，跳过命中调出限制池或已提前出池的记录
+ * 3. 按到期任务的开关处理 Excel 保护，跳过命中调出限制池或已提前出池的记录
  * 4. 软删除池状态成功后写入自动出池日志并统计实际出池数量
  * 5. 返回本轮扫描、出池和未处理数量
  */
@@ -56,6 +56,10 @@ public class AutoAdjustService implements RrsScheduledTask {
     /** 任务默认展示名称 */
     private static final String DEFAULT_TASK_NAME = "到期证券自动出池";
 
+    /** 配置页和运行日志共用同一条到期出池说明 */
+    private static final String EXPIRY_SOURCE_RULE = ExcelPoolExclusionService.PROTECT_EXCEL_ON_EXPIRY
+            ? "先按在池记录 ID 剔除 Excel 保护项，再" : "不区分入池来源，";
+
     /**
      * 本任务扩展参数说明（配置页按行拆成列表展示）
      */
@@ -71,7 +75,7 @@ public class AutoAdjustService implements RrsScheduledTask {
                     + "扫描范围：扩展参数 poolIds 与投资池关系配置绑定本任务的池取并集；并集为空时本轮失败\n"
                     + "候选查询：扫描 ip_pool_status 中已生效且未删除的债券（含 ABS、CRMW）。证券状态为 D 或摘牌日早于截止日时进入候选\n"
                     + "CRMW 组合池：ip_pool_status_crmw 中的凭证与标的组合由“CRMW到期自动出池”任务处理\n"
-                    + "最终出池：先按在池记录 ID 剔除 Excel 保护项，再跳过缺少证券编码或命中调出限制池的记录\n"
+                    + "最终出池：" + EXPIRY_SOURCE_RULE + "跳过缺少证券编码或命中调出限制池的记录\n"
                     + "执行方式：直接生效，不走审批；仅软删除成功才写日志并计入影响条数\n"
                     + "参数格式错误时，本轮任务失败";
 
@@ -83,7 +87,7 @@ public class AutoAdjustService implements RrsScheduledTask {
     @Resource
     private SecurityPoolAdjustMapper securityPoolAdjustMapper;
 
-    /** 读取到期扫描需要排除的 Excel 保护记录 */
+    /** 开启到期保护时读取 Excel 入池记录 */
     @Resource
     private ExcelPoolExclusionService excelPoolExclusionService;
 
@@ -221,8 +225,9 @@ public class AutoAdjustService implements RrsScheduledTask {
         Date submitTime = batchNoContext.getSubmitTime();
         // 4. 读取全量池关系，供调出限制池校验
         List<PoolRelationBo> allRelations = securityPoolAdjustMapper.queryAllPoolRelationList();
-        Set<Long> protectedStatusIds = poolIds.isEmpty() ? Collections.emptySet()
-                : excelPoolExclusionService.loadProtectedStatusIds(poolIds, true);
+        // 关闭到期保护时不查询 Excel 入池及主体跟随记录
+        Set<Long> protectedStatusIds = ExcelPoolExclusionService.PROTECT_EXCEL_ON_EXPIRY
+                ? excelPoolExclusionService.loadProtectedStatusIds(poolIds, true) : Collections.emptySet();
         AutoOutSummary summary = new AutoOutSummary();
         // 5. 逐池扫描到期证券，同时标记调出限制命中结果
         for (Long poolId : poolIds) {
@@ -238,13 +243,15 @@ public class AutoAdjustService implements RrsScheduledTask {
                     poolId, RelationType.OUT_RESTRICT.getCode(), allRelations);
             List<ScheduledAdjustCandidateDto> expiredList = autoAdjustMapper.queryPoolSecurityByExpired(
                     poolId, maturityOffsetDays, outRestrictPoolIds);
-            // 统计 Excel 保护跳过数，区分没有查到候选和候选全部受保护
             int matchedCount = expiredList == null ? 0 : expiredList.size();
-            expiredList = ExcelPoolExclusionService.excludeProtectedRows(expiredList, protectedStatusIds);
+            if (!protectedStatusIds.isEmpty()) {
+                expiredList = ExcelPoolExclusionService.excludeProtectedRows(expiredList, protectedStatusIds);
+            }
             int candidateCount = expiredList == null ? 0 : expiredList.size();
             // 写 INFO 级过程日志并同步控制台
             infoDetail(detail, "扫描结果：池【" + pool.getPoolName() + "】到期命中 "
-                    + matchedCount + " 条，Excel 保护跳过 " + (matchedCount - candidateCount) + " 条");
+                    + matchedCount + " 条" + (ExcelPoolExclusionService.PROTECT_EXCEL_ON_EXPIRY
+                    ? "，Excel 保护跳过 " + (matchedCount - candidateCount) + " 条" : ""));
             if (expiredList == null || expiredList.isEmpty()) {
                 summary.addPool(poolId, pool.getPoolName(), 0, 0, 0);
                 continue;
@@ -267,7 +274,9 @@ public class AutoAdjustService implements RrsScheduledTask {
                     continue;
                 }
                 // 7. 软删仍在目标池的记录，实际删到才写出池日志
-                int deleted = securityPoolAdjustMapper.deleteUnprotectedPoolStatusSoft(sec.getSecurityCode(), poolId);
+                int deleted = ExcelPoolExclusionService.PROTECT_EXCEL_ON_EXPIRY
+                        ? securityPoolAdjustMapper.deleteUnprotectedPoolStatusSoft(sec.getSecurityCode(), poolId)
+                        : securityPoolAdjustMapper.deletePoolStatusSoft(sec.getSecurityCode(), poolId);
                 if (deleted == 0) {
                     poolSkippedCount++;
                     // 记录一条业务上未处理的原因，不把可预期情况写成任务异常
@@ -325,8 +334,8 @@ public class AutoAdjustService implements RrsScheduledTask {
                 + "按证券代码匹配 rrs_securityinfo，证券状态为 D 或" + maturityRule
                 + "（数据库日期，maturityOffsetDays=" + maturityOffsetDays + "）");
         // 3. 区分查到的到期债券和实际能出池的记录
-        infoDetail(detail, "最终出池范围：先按在池记录 ID 剔除 Excel 保护项，"
-                + "再跳过缺少证券编码或命中调出限制池的记录，软删除成功才写调库记录并计入实际出池");
+        infoDetail(detail, "最终出池范围：" + EXPIRY_SOURCE_RULE
+                + "跳过缺少证券编码或命中调出限制池的记录，软删除成功才写调库记录并计入实际出池");
     }
 
     /**

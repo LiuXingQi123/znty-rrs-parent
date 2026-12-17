@@ -61,7 +61,7 @@ public class AutoAdjustServiceTest {
         when(poolMapper.queryPoolList()).thenReturn(Collections.singletonList(pool));
         when(mapper.queryBoundPoolIds(AutoAdjustService.TASK_CODE, "auto_out"))
                 .thenReturn(Collections.singletonList(15L));
-        when(adjustMapper.deleteUnprotectedPoolStatusSoft("S001", 15L)).thenReturn(1);
+        when(adjustMapper.deletePoolStatusSoft("S001", 15L)).thenReturn(1);
 
         for (int days : new int[]{3, 0, -1}) {
             conf.setParamJson("{\"maturityOffsetDays\":" + days + "}");
@@ -128,13 +128,13 @@ public class AutoAdjustServiceTest {
         expired.setSecurityStatus("D");
         when(autoAdjustMapper.queryPoolSecurityByExpired(10L, 1, Collections.emptyList())).thenReturn(Arrays.asList(expired));
         when(securityPoolAdjustMapper.queryAllPoolRelationList()).thenReturn(Collections.<PoolRelationBo>emptyList());
-        when(securityPoolAdjustMapper.deleteUnprotectedPoolStatusSoft("S001", 10L)).thenReturn(1);
+        when(securityPoolAdjustMapper.deletePoolStatusSoft("S001", 10L)).thenReturn(1);
 
         ScheduledTaskResult result = service.execute();
 
         ArgumentCaptor<IpAdjustLogBo> logCaptor = ArgumentCaptor.forClass(IpAdjustLogBo.class);
         verify(securityPoolAdjustMapper).addAdjustLog(logCaptor.capture());
-        verify(securityPoolAdjustMapper).deleteUnprotectedPoolStatusSoft("S001", 10L);
+        verify(securityPoolAdjustMapper).deletePoolStatusSoft("S001", 10L);
         IpAdjustLogBo log = logCaptor.getValue();
         assertThat(log.getSecurityType()).isEqualTo("crmw");
         assertThat(log.getAdjustType()).isEqualTo("自动调整");
@@ -150,8 +150,9 @@ public class AutoAdjustServiceTest {
                 .contains("信用债大库（10）：扫描 1 条，出池 1 条，未处理 0 条");
         assertThat(result.getDetailLog()).contains("任务开始：到期证券自动出池")
                 .contains("扫描条件：扫描 ip_pool_status 中已生效且未删除的债券（含 ABS、CRMW）")
-                .contains("最终出池范围：先按在池记录 ID 剔除 Excel 保护项")
-                .contains("扫描结果：池【信用债大库】到期命中 1 条，Excel 保护跳过 0 条")
+                .contains("最终出池范围：不区分入池来源")
+                .contains("扫描结果：池【信用债大库】到期命中 1 条")
+                .doesNotContain("Excel 保护跳过")
                 .contains("处理结果：池【信用债大库】实际出池 1 条，未处理 0 条")
                 .contains("任务结束：任务完成：扫描候选 1 条");
         assertThat(result.getDetailLog()).doesNotContain("批次号");
@@ -191,7 +192,7 @@ public class AutoAdjustServiceTest {
         when(autoAdjustMapper.queryPoolSecurityByExpired(10L, 1, Collections.emptyList())).thenReturn(Arrays.asList(first, second));
         when(securityPoolAdjustMapper.queryAllPoolRelationList())
                 .thenReturn(Collections.<PoolRelationBo>emptyList());
-        when(securityPoolAdjustMapper.deleteUnprotectedPoolStatusSoft(any(String.class), eq(10L))).thenReturn(1);
+        when(securityPoolAdjustMapper.deletePoolStatusSoft(any(String.class), eq(10L))).thenReturn(1);
 
         ScheduledTaskResult result = service.execute();
 
@@ -279,7 +280,7 @@ public class AutoAdjustServiceTest {
         expired.setSecurityCode("S001");
         when(autoAdjustMapper.queryPoolSecurityByExpired(10L, 1, Collections.emptyList())).thenReturn(Arrays.asList(expired));
         when(securityPoolAdjustMapper.queryAllPoolRelationList()).thenReturn(Collections.<PoolRelationBo>emptyList());
-        when(securityPoolAdjustMapper.deleteUnprotectedPoolStatusSoft("S001", 10L)).thenReturn(0);
+        when(securityPoolAdjustMapper.deletePoolStatusSoft("S001", 10L)).thenReturn(0);
 
         ScheduledTaskResult result = service.execute();
 
@@ -326,7 +327,7 @@ public class AutoAdjustServiceTest {
 
         ScheduledTaskResult result = service.execute();
 
-        verify(securityPoolAdjustMapper, never()).deleteUnprotectedPoolStatusSoft(any(String.class), any(Long.class));
+        verify(securityPoolAdjustMapper, never()).deletePoolStatusSoft(any(String.class), any(Long.class));
         verify(securityPoolAdjustMapper, never()).addAdjustLog(any(IpAdjustLogBo.class));
         assertThat(result.isSuccess()).isTrue();
         assertThat(result.getAffectedCount()).isEqualTo(0);
@@ -345,7 +346,7 @@ public class AutoAdjustServiceTest {
         assertThatThrownBy(() -> service.parsePoolIds("{\"poolIds\":[]}")).isInstanceOf(BizException.class);
         assertThatThrownBy(() -> service.parsePoolIds(null)).isInstanceOf(BizException.class);
         assertThatThrownBy(() -> service.parsePoolIds("{\"poolIds\":'123'}")).isInstanceOf(BizException.class);
-        assertThat(service.getParamHelp()).contains("poolIds", "扫描 ip_pool_status", "含 ABS、CRMW", "剔除 Excel 保护项");
+        assertThat(service.getParamHelp()).contains("poolIds", "扫描 ip_pool_status", "含 ABS、CRMW", "不区分入池来源");
     }
 
     @Test
@@ -374,7 +375,7 @@ public class AutoAdjustServiceTest {
         expired.setSecurityCode("S001");
         when(autoAdjustMapper.queryPoolSecurityByExpired(10L, 1, Collections.emptyList())).thenReturn(Arrays.asList(expired));
         when(securityPoolAdjustMapper.queryAllPoolRelationList()).thenReturn(Collections.<PoolRelationBo>emptyList());
-        when(securityPoolAdjustMapper.deleteUnprotectedPoolStatusSoft("S001", 10L)).thenReturn(1);
+        when(securityPoolAdjustMapper.deletePoolStatusSoft("S001", 10L)).thenReturn(1);
 
         ScheduledTaskResult result = service.execute();
 
@@ -383,6 +384,7 @@ public class AutoAdjustServiceTest {
         verify(autoAdjustMapper).queryPoolSecurityByExpired(10L, 1, Collections.emptyList());
     }
 
+    /** 合并参数池和关系池，Excel 导入与普通来源的到期证券都要出池 */
     @Test
     public void autoOutExpiredShouldUnionParamAndBoundPools() {
         AutoAdjustMapper autoAdjustMapper = mock(AutoAdjustMapper.class);
@@ -422,16 +424,19 @@ public class AutoAdjustServiceTest {
                 .thenReturn(Collections.singletonList(ordinaryStatus));
         when(exclusions.queryExcelProtectedPoolStatusIds(Arrays.asList(10L, 16L), true))
                 .thenReturn(Collections.singleton(100L));
-        when(securityPoolAdjustMapper.deleteUnprotectedPoolStatusSoft("B001", 16L)).thenReturn(1);
+        when(securityPoolAdjustMapper.deletePoolStatusSoft("B001", 10L)).thenReturn(1);
+        when(securityPoolAdjustMapper.deletePoolStatusSoft("B001", 16L)).thenReturn(1);
         when(securityPoolAdjustMapper.queryAllPoolRelationList()).thenReturn(Collections.<PoolRelationBo>emptyList());
 
         ScheduledTaskResult result = service.execute();
 
         assertThat(result.isSuccess()).isTrue();
-        assertThat(result.getAffectedCount()).isEqualTo(1);
-        verify(exclusions).queryExcelProtectedPoolStatusIds(Arrays.asList(10L, 16L), true);
-        verify(securityPoolAdjustMapper, never()).deleteUnprotectedPoolStatusSoft("B001", 10L);
-        verify(securityPoolAdjustMapper).deleteUnprotectedPoolStatusSoft("B001", 16L);
+        assertThat(result.getAffectedCount()).isEqualTo(2);
+        verify(exclusions, never()).queryExcelProtectedPoolStatusIds(any(), any(Boolean.class));
+        verify(securityPoolAdjustMapper, never()).deleteUnprotectedPoolStatusSoft(any(), any());
+        verify(securityPoolAdjustMapper, times(2)).addAdjustLog(any(IpAdjustLogBo.class));
+        verify(securityPoolAdjustMapper).deletePoolStatusSoft("B001", 10L);
+        verify(securityPoolAdjustMapper).deletePoolStatusSoft("B001", 16L);
         verify(autoAdjustMapper).queryPoolSecurityByExpired(10L, 1, Collections.emptyList());
         verify(autoAdjustMapper).queryPoolSecurityByExpired(16L, 1, Collections.emptyList());
     }

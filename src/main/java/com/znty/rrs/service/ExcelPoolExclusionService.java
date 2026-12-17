@@ -28,6 +28,9 @@ import java.util.stream.Collectors;
 @Service
 public class ExcelPoolExclusionService {
 
+    /** 仅控制证券和 CRMW 到期自动出池，改为 true 可恢复两项任务的 Excel 入池保护 */
+    static final boolean PROTECT_EXCEL_ON_EXPIRY = false;
+
     /** 批量读取已生效的 Excel 调库流水和受保护池状态 */
     @Resource
     private ExcelPoolExclusionMapper excelPoolExclusionMapper;

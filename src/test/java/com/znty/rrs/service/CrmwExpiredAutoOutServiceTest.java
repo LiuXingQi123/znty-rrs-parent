@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -94,6 +95,7 @@ public class CrmwExpiredAutoOutServiceTest {
         verify(mapper, never()).queryCrmwPoolByExpired(any(Long.class), any(Integer.class), any());
     }
 
+    /** 凭证到期后，普通组合和 Excel 导入组合都出池并分别写入流水 */
     @Test
     public void execute_ShouldOutExpiredCrmw() {
         AutoAdjustMapper autoAdjustMapper = mock(AutoAdjustMapper.class);
@@ -134,20 +136,24 @@ public class CrmwExpiredAutoOutServiceTest {
         protectedItem.setSecurityCode("B001");
         protectedItem.setCrmwScode("CRMW002");
         protectedItem.setCrmwStype("crmw");
+        protectedItem.setSecurityStatus("D");
         when(autoAdjustMapper.queryCrmwPoolByExpired(18L, 1, Collections.emptyList()))
                 .thenReturn(Arrays.asList(item, protectedItem));
         when(autoAdjustMapper.deleteExpiredCrmwStatus(81L)).thenReturn(1);
+        when(autoAdjustMapper.deleteExpiredCrmwStatus(82L)).thenReturn(1);
         when(crmwPoolAdjustMapper.addAdjustLog(any(IpAdjustLogBo.class))).thenReturn(1);
 
         ScheduledTaskResult result = service.execute();
 
         assertThat(result.isSuccess()).isTrue();
-        assertThat(result.getAffectedCount()).isEqualTo(1);
-        assertThat(result.getMessage()).contains("本轮共自动出池 1 条到期 CRMW 组合")
-                .contains("目标池明细：CRMW库(18)：1 条 CRMW 组合");
+        assertThat(result.getAffectedCount()).isEqualTo(2);
+        assertThat(service.getParamHelp()).contains("不区分入池来源");
+        assertThat(result.getMessage()).contains("本轮共自动出池 2 条到期 CRMW 组合")
+                .contains("目标池明细：CRMW库(18)：2 条 CRMW 组合");
+        verify(exclusions, never()).loadProtectedCrmwStatusIds(any());
         verify(autoAdjustMapper).deleteExpiredCrmwStatus(81L);
-        verify(autoAdjustMapper, never()).deleteExpiredCrmwStatus(82L);
-        verify(crmwPoolAdjustMapper).addAdjustLog(any(IpAdjustLogBo.class));
+        verify(autoAdjustMapper).deleteExpiredCrmwStatus(82L);
+        verify(crmwPoolAdjustMapper, times(2)).addAdjustLog(any(IpAdjustLogBo.class));
         assertThat(item.getAdjustMode()).isEqualTo(AdjustMode.OUT.getCode());
         assertThat(item.getAuditStatus()).isEqualTo(AuditStatus.APPROVED.getCode());
         assertThat(item.getAdjustReason())

@@ -53,7 +53,7 @@ public class ExpiredAutoOutMapperTest {
                 BoundSql bound = statement.getBoundSql(params);
                 assertThat(bound.getSql()).contains(
                         "AND (" + (crmw ? "crmw" : "si") + ".security_status = 'D'",
-                        ".delist_date IS NOT NULL", ".delist_date != ''",
+                        "OR (" + (crmw ? "crmw" : "si") + ".delist_date IS NOT NULL",
                         (crmw ? "crmw" : "si") + ".delist_date < " + MYSQL_CUTOFF)
                         .doesNotContain(".delist_date <=", "out_restricted");
                 PreparedStatement prepared = mock(PreparedStatement.class);
@@ -81,9 +81,9 @@ public class ExpiredAutoOutMapperTest {
         }
     }
 
-    /** 到期候选包含 ABS 和 CRMW，排除股票，再按在池记录 ID 排除 Excel 保护项 */
+    /** 到期候选包含 Excel 导入及主体跟随记录，排除股票，其他任务仍可按记录 ID 过滤 */
     @Test
-    public void expiredQueryShouldExcludeOnlyProtectedStatusRows() throws Exception {
+    public void expiredQueryShouldIncludeExcelAndCompanyFollowRows() throws Exception {
         Assume.assumeTrue("H2 2.3.232 SQL 测试需 Java 11 以上运行时",
                 !System.getProperty("java.specification.version").startsWith("1."));
         Configuration configuration = loadMapper();
@@ -162,6 +162,11 @@ public class ExpiredAutoOutMapperTest {
                         }
                     }
                     assertThat(candidates).hasSize(poolId == 17L ? 10 : 1);
+                    if (poolId == 17L) {
+                        assertThat(candidates).extracting(ScheduledAdjustCandidateDto::getSecurityCode)
+                                .contains("DIRECT", "FOLLOW", "CRMW_EXCEL").doesNotContain("STOCK");
+                    }
+                    // 单独验证共用过滤逻辑仍能供其他任务使用
                     assertThat(ExcelPoolExclusionService.excludeProtectedRows(candidates, protectedIds))
                             .extracting(ScheduledAdjustCandidateDto::getSecurityCode)
                             .containsExactlyInAnyOrder(poolId == 17L
