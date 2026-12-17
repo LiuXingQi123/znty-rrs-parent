@@ -38,7 +38,10 @@ public enum AdjustType {
     TEMP_CODE_OUT("临时代码调出"),
 
     /** Wind 代码变更调出 */
-    WIND_CODE_CHANGE_OUT("Wind代码变更调出");
+    WIND_CODE_CHANGE_OUT("Wind代码变更调出"),
+
+    /** 外部导入（备用） */
+    EXTERNAL_IMPORT("外部导入");
 
     /** 调整类型编码 */
     private final String code;
