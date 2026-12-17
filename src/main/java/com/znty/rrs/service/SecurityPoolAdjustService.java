@@ -318,8 +318,11 @@ public class SecurityPoolAdjustService {
             dto.setRelatedMarketCodes(securityMarketService.queryRelatedMarketCodes(dto.getWindCode()));
         }
         if (CreditBondSpecialInboundRule.isAbs(dto)) {
-            dto.setAbsIdentity(absIdentityService.queryCurrentIdentity(currentMaster == null
-                    ? securityPoolAdjustMapper.querySecurityBoByCode(req.getSecurityCode()) : currentMaster));
+            SecurityInfoBo master = currentMaster == null
+                    ? securityPoolAdjustMapper.querySecurityBoByCode(req.getSecurityCode()) : currentMaster;
+            dto.setAbsIdentity(absIdentityService.queryCurrentIdentity(master));
+            // 补充 ABS 实际发行人展示用评级（未选权益人时仅前端展示，不参与信用债大库矩阵判定）
+            dto.setAbsIssuerRating(absIdentityService.queryAbsIssuerDisplayRating(master == null ? dto : master));
         }
         return dto;
     }
@@ -364,18 +367,21 @@ public class SecurityPoolAdjustService {
             throw new BizException("证券代码不能为空");
         }
         String securityCode = req.getSecurityCode().trim();
-        // 页面明确传入空主体时直接留白，不回查历史主档或财报
-        if (req.getSelectedRatingCompany() != null
-                // 将空字符串归一化为空值，避免重复提交比较受空串表现影响
-                && emptyToNull(req.getSelectedRatingCompany().getCompanyCode()) == null) {
-            return Collections.emptyList();
-        }
-        // 2. 确定本次财报使用的发行主体，ABS 优先复用所选主体
+        // 2. 确定本次财报使用的发行主体，ABS 优先复用所选权益人，空选时回退到实际发行人
         String selectedIssuer = req.getSelectedRatingCompany() == null ? emptyToNull(req.getIssuerCode())
                 // 将空字符串归一化为空值，避免重复提交比较受空串表现影响
                 : emptyToNull(req.getSelectedRatingCompany().getCompanyCode());
+        if (selectedIssuer == null && req.getSelectedRatingCompany() != null) {
+            // 页面明确未选权益人时，仅回退到 ABS 实际发行人代码，不借用历史主档权益人
+            selectedIssuer = resolveAbsFallbackFinancialIssuer(securityCode);
+            if (selectedIssuer == null) {
+                return Collections.emptyList();
+            }
+        }
         // 确定 ABS 当前选择的财报主体，避免审核前借用空主档或其他身份
         if (selectedIssuer == null) selectedIssuer = resolveFinancialIssuer(securityCode, req.getRightsHolderCode(), req.getSelfSelectedRightsHolderCode());
+        // ABS 未选权益人时回退使用实际发行人代码查询财报
+        if (selectedIssuer == null) selectedIssuer = resolveAbsFallbackFinancialIssuer(securityCode);
         // 3. 确定最近报告日并计算展示日期
         Long latestDate = selectedIssuer == null
                 ? securityPoolAdjustMapper.queryLatestIssuerFinancialReportDate(securityCode)
@@ -431,18 +437,22 @@ public class SecurityPoolAdjustService {
             throw new BizException("财报修改列表不能为空");
         }
         String securityCode = req.getSecurityCode().trim();
-        // 1. 空选择不能借用主档中的历史主体保存财报
-        if (req.getSelectedRatingCompany() != null
-                // 将空字符串归一化为空值，避免重复提交比较受空串表现影响
-                && emptyToNull(req.getSelectedRatingCompany().getCompanyCode()) == null) {
-            throw new BizException("请选择权益人或自选权益人后保存财报");
-        }
-        // 2. 直接使用页面选择；普通债未传主体时只查一次主档
+        // 1. 直接使用页面选择；ABS 空选权益人时回退到实际发行人，不借用历史主档权益人
         String selectedIssuer = req.getSelectedRatingCompany() == null ? emptyToNull(req.getIssuerCode())
                 // 将空字符串归一化为空值，避免重复提交比较受空串表现影响
                 : emptyToNull(req.getSelectedRatingCompany().getCompanyCode());
+        if (selectedIssuer == null && req.getSelectedRatingCompany() != null) {
+            // 页面明确未选权益人时，优先按 ABS 实际发行人保存财报，无实际发行人时再提示选择权益人
+            selectedIssuer = resolveAbsFallbackFinancialIssuer(securityCode);
+            if (selectedIssuer == null) {
+                throw new BizException("请选择权益人或自选权益人后保存财报");
+            }
+        }
+        // 2. 普通债未传主体时只查一次主档
         // 确定 ABS 当前选择的财报主体，避免审核前借用空主档或其他身份
         if (selectedIssuer == null) selectedIssuer = resolveFinancialIssuer(securityCode, req.getRightsHolderCode(), req.getSelfSelectedRightsHolderCode());
+        // ABS 未选权益人时回退使用实际发行人代码保存财报
+        if (selectedIssuer == null) selectedIssuer = resolveAbsFallbackFinancialIssuer(securityCode);
         String issuerCode = selectedIssuer;
         if (issuerCode == null) {
             SecurityInfoBo security = securityPoolAdjustMapper.querySecurityBoByCode(securityCode);
@@ -501,23 +511,44 @@ public class SecurityPoolAdjustService {
         }
         // 1. 校验报告日期格式及允许的报告期
         validateFinancialReportDate(req.getReportDate());
-        // 2. 空主体仅保留请求的报告期，指标全部留空
-        if (req.getSelectedRatingCompany() != null
-                // 将空字符串归一化为空值，避免重复提交比较受空串表现影响
-                && emptyToNull(req.getSelectedRatingCompany().getCompanyCode()) == null) {
-            IssuerFinancialDto empty = new IssuerFinancialDto();
-            empty.setReportDate(req.getReportDate());
-            return empty;
-        }
-        // 将空字符串归一化为空值，避免重复提交比较受空串表现影响
+        // 2. 确定财报主体，ABS 空选权益人时回退到实际发行人，无实际发行人时指标留空
         String selectedIssuer = req.getSelectedRatingCompany() == null ? emptyToNull(req.getIssuerCode())
                 // 将空字符串归一化为空值，避免重复提交比较受空串表现影响
                 : emptyToNull(req.getSelectedRatingCompany().getCompanyCode());
+        if (selectedIssuer == null && req.getSelectedRatingCompany() != null) {
+            // 页面明确未选权益人时，仅回退到 ABS 实际发行人代码
+            selectedIssuer = resolveAbsFallbackFinancialIssuer(req.getSecurityCode().trim());
+            if (selectedIssuer == null) {
+                IssuerFinancialDto empty = new IssuerFinancialDto();
+                empty.setReportDate(req.getReportDate());
+                return empty;
+            }
+        }
         // 确定 ABS 当前选择的财报主体，避免审核前借用空主档或其他身份
         if (selectedIssuer == null) selectedIssuer = resolveFinancialIssuer(req.getSecurityCode(), req.getRightsHolderCode(), req.getSelfSelectedRightsHolderCode());
+        // ABS 未选权益人时回退使用实际发行人代码按报告期查财报
+        if (selectedIssuer == null) selectedIssuer = resolveAbsFallbackFinancialIssuer(req.getSecurityCode().trim());
         return selectedIssuer == null
                 ? securityPoolAdjustMapper.queryIssuerFinancialByReportDate(req.getSecurityCode(), req.getReportDate())
                 : securityPoolAdjustMapper.queryFinancialByIssuerAndDate(selectedIssuer, req.getReportDate());
+    }
+
+    /**
+     * ABS 未选权益人时回退使用实际发行人代码查存财报
+     *
+     * 执行顺序：
+     * 1. 查询证券主档，仅 ABS 返回非空实际发行人代码
+     *
+     * @param securityCode 证券代码
+     * @return ABS 实际发行人代码，非 ABS 或未配置时返回 null
+     */
+    private String resolveAbsFallbackFinancialIssuer(String securityCode) {
+        SecurityInfoBo security = securityPoolAdjustMapper.querySecurityBoByCode(securityCode);
+        if (!CreditBondSpecialInboundRule.isAbs(security)) {
+            return null;
+        }
+        // 将空白实际发行人代码统一归一化为 null
+        return emptyToNull(security.getAbsIssuerCode());
     }
 
     /**
@@ -811,7 +842,7 @@ public class SecurityPoolAdjustService {
         }
         // 2. 按证券类型解析本次评级主体：非 ABS 使用担保人，ABS 使用权益人或自选权益人
         applySelectedRatingCompanyInternal(securityInfo, req.getGuarantorCode(), req.getRightsHolderCode(),
-                req.getSelfSelectedRightsHolderCode(), false, req.getSelectedRatingCompany());
+                req.getSelfSelectedRightsHolderCode(), req.getSelectedRatingCompany());
         // 3. 可转债 / 可交换债 / CRMW 不适用信用债 1～5，选池直接去掉
         if (CreditBondSpecialInboundRule.isExcludedFromCreditBondGradedPool(securityInfo)) {
             // 去掉信用债大库整棵树
@@ -1341,7 +1372,8 @@ public class SecurityPoolAdjustService {
             // 创建任何流程前先复核本行的证券、评级主体和关联码
             SubmitSharedData shared = prepareSubmitSharedData(req, batchNo, batch);
             if (!clear) {
-                if (CreditBondSpecialInboundRule.isAbs(shared.securityInfo)) {
+                if (CreditBondSpecialInboundRule.isAbs(shared.securityInfo)
+                            && StringUtils.hasText(shared.securityInfo.getIssuerCode())) {
                     String previous = absIdentities.put(req.getSecurityCode(), shared.securityInfo.getIssuerCode());
                     if (previous != null && !previous.equals(shared.securityInfo.getIssuerCode())) {
                         throw new BizException("同一 ABS[" + req.getSecurityCode() + "]在同批申请中选择了不同主体");
@@ -1600,7 +1632,8 @@ public class SecurityPoolAdjustService {
         for (SecurityPoolAdjustSubmitReq req : requests) {
             // 写入新流程前检查本行既有在途流程、重复提交和配套互斥调出
             SubmitSharedData shared = prepareSubmitSharedData(req, batchNoContext, batch);
-            if (CreditBondSpecialInboundRule.isAbs(shared.securityInfo)) {
+            if (CreditBondSpecialInboundRule.isAbs(shared.securityInfo)
+                        && StringUtils.hasText(shared.securityInfo.getIssuerCode())) {
                 String previous = absIdentities.put(req.getSecurityCode(), shared.securityInfo.getIssuerCode());
                 if (previous != null && !previous.equals(shared.securityInfo.getIssuerCode())) {
                     throw new BizException("同一 ABS[" + req.getSecurityCode() + "]在同批申请中选择了不同主体");
@@ -2239,7 +2272,7 @@ public class SecurityPoolAdjustService {
      *
      * 执行顺序：
      * 1. 优先使用页面提供的快照来源，再使用本次批量读取的普通债主档
-     * 2. 提交时重新校验并读取最终评级主体，ABS 必须选择权益人或自选权益人
+     * 2. 提交时重新校验并读取最终评级主体，ABS 未选权益人时清空本次主体和评级
      * 3. 全量投资池，构建 ID → Bo 索引，供后续快速查找池详情
      * 4. 独立调入的证券代码在批内只出现一次，共用本次读取的状态
      * 5. 加载池关系映射
@@ -2276,11 +2309,11 @@ public class SecurityPoolAdjustService {
                 throw new BizException("证券不存在");
             }
         }
-        // 2. 提交时重新校验并读取最终评级主体，ABS 必须选择权益人或自选权益人
+        // 2. 提交时重新校验并读取最终评级主体，ABS 未选权益人时清空本次主体和评级
         SelectedRatingCompanyData selectedRatingCompany = applySelectedRatingCompanyInternal(
                 securityInfo, req.getGuarantorCode(), req.getRightsHolderCode(), req.getSelfSelectedRightsHolderCode(),
                 // 识别证券 Excel 导入及清空来源，两者都仅提示业务限制
-                true, batch == null || isExcelAdjustType(req.getAdjustType()) ? req.getSelectedRatingCompany() : null,
+                batch == null || isExcelAdjustType(req.getAdjustType()) ? req.getSelectedRatingCompany() : null,
                 batch == null ? null : batch.data);
 
         // 3. 全量投资池，构建 ID → Bo 索引，供后续快速查找池详情
@@ -3381,7 +3414,7 @@ public class SecurityPoolAdjustService {
      *
      * 执行顺序：
      * 1. 证券基础信息（兼含存在性校验）
-     * 2. 使用本次已选评级主体，ABS 必须选择权益人或自选权益人
+     * 2. 使用本次已选评级主体，ABS 未选权益人时清空本次主体和评级
      * 3. 全量投资池，构建 ID → Bo 索引，供后续快速查找池详情
      * 4. 证券当前有效入池 ID 集合（audit_status='20' 表示已生效）
      * 5. 评级下调三标志：主体与展望按发行人评级判定，担保人按本次所选担保人代码判定
@@ -3398,9 +3431,9 @@ public class SecurityPoolAdjustService {
         if (securityInfo == null) {
             throw new BizException("证券不存在");
         }
-        // 2. 使用本次已选评级主体，ABS 必须选择权益人或自选权益人
+        // 2. 使用本次已选评级主体，ABS 未选权益人时清空本次主体和评级
         applySelectedRatingCompanyInternal(securityInfo, req.getGuarantorCode(), req.getRightsHolderCode(),
-                req.getSelfSelectedRightsHolderCode(), true, req.getSelectedRatingCompany());
+                req.getSelfSelectedRightsHolderCode(), req.getSelectedRatingCompany());
 
         // 3. 全量投资池，构建 ID → Bo 索引，供后续快速查找池详情
         Map<Long, InvestmentPoolBo> poolMap = new HashMap<>();
@@ -3483,15 +3516,14 @@ public class SecurityPoolAdjustService {
      * @param guarantorCode 担保人代码
      * @param rightsHolderCode 普通权益人
      * @param selfSelectedRightsHolderCode 自选权益人代码
-     * @param requireAbsSelection ABS 是否需要选择主体
      * @return 本次快照使用的主体名称
      */
     private SelectedRatingCompanyData applySelectedRatingCompanyInternal(
             SecurityInfoBo securityInfo, String guarantorCode, String rightsHolderCode,
-            String selfSelectedRightsHolderCode, boolean requireAbsSelection) {
+            String selfSelectedRightsHolderCode) {
         // 执行共用评级主体选择后转换为现有调库结果
         SecurityPoolCheckRules.RatingSelection selection = checkRules().applySelectedRatingCompanyInternal(
-                securityInfo, guarantorCode, rightsHolderCode, selfSelectedRightsHolderCode, requireAbsSelection);
+                securityInfo, guarantorCode, rightsHolderCode, selfSelectedRightsHolderCode);
         SelectedRatingCompanyData result = new SelectedRatingCompanyData();
         result.rightsHolderName = selection.rightsHolderName;
         result.selfSelectedRightsHolderName = selection.selfSelectedRightsHolderName;
@@ -3509,16 +3541,15 @@ public class SecurityPoolAdjustService {
      * @param guarantorCode 担保人代码
      * @param rightsHolderCode 普通权益人代码
      * @param selfSelectedRightsHolderCode 自选权益人代码
-     * @param requireAbsSelection ABS 是否需要选择主体
      * @param selected 页面已选主体
      * @return 本次快照使用的主体名称
      */
     private SelectedRatingCompanyData applySelectedRatingCompanyInternal(
             SecurityInfoBo securityInfo, String guarantorCode, String rightsHolderCode,
-            String selfSelectedRightsHolderCode, boolean requireAbsSelection, RatingCompanySelectionReq selected) {
+            String selfSelectedRightsHolderCode, RatingCompanySelectionReq selected) {
         // 执行共用评级主体选择后转换为现有调库结果
         return applySelectedRatingCompanyInternal(securityInfo, guarantorCode, rightsHolderCode,
-                selfSelectedRightsHolderCode, requireAbsSelection, selected, null);
+                selfSelectedRightsHolderCode, selected, null);
     }
 
     /**
@@ -3531,18 +3562,17 @@ public class SecurityPoolAdjustService {
      * @param guarantorCode 担保人代码
      * @param rightsHolderCode 普通权益人
      * @param selfSelectedRightsHolderCode 自选权益人代码
-     * @param requireAbsSelection ABS 是否需要选择主体
      * @param selected 页面已选主体
      * @param batchData 批次数据
      * @return 本次快照使用的主体名称
      */
     private SelectedRatingCompanyData applySelectedRatingCompanyInternal(
             SecurityInfoBo securityInfo, String guarantorCode, String rightsHolderCode, String selfSelectedRightsHolderCode,
-            boolean requireAbsSelection, RatingCompanySelectionReq selected, BatchSecurityCheckData batchData) {
+            RatingCompanySelectionReq selected, BatchSecurityCheckData batchData) {
         // 获取规则组件，直接构造服务时沿用显式注入的依赖
         SecurityPoolCheckRules.RatingSelection selection = checkRules().applySelectedRatingCompanyInternal(
                 securityInfo, guarantorCode, rightsHolderCode, selfSelectedRightsHolderCode,
-                requireAbsSelection, selected, batchData);
+                selected, batchData);
         SelectedRatingCompanyData result = new SelectedRatingCompanyData();
         result.rightsHolderName = selection.rightsHolderName;
         result.selfSelectedRightsHolderName = selection.selfSelectedRightsHolderName;
@@ -3559,15 +3589,14 @@ public class SecurityPoolAdjustService {
      * @param guarantorCode 担保人代码
      * @param rightsHolderCode 普通权益人
      * @param selfSelectedRightsHolderCode 自选权益人代码
-     * @param requireAbsSelection ABS 是否需要选择主体
      * @return 主体名称留痕数据
      */
     public SelectedRatingCompanyData applySelectedRatingCompany(
             SecurityInfoBo securityInfo, String guarantorCode, String rightsHolderCode,
-            String selfSelectedRightsHolderCode, boolean requireAbsSelection) {
+            String selfSelectedRightsHolderCode) {
         // 按证券类型校验并回填本次评级主体：ABS 自选权益人优先，非 ABS 使用担保人
         return applySelectedRatingCompanyInternal(securityInfo, guarantorCode, rightsHolderCode,
-                selfSelectedRightsHolderCode, requireAbsSelection);
+                selfSelectedRightsHolderCode);
     }
 
     /**
@@ -3580,16 +3609,15 @@ public class SecurityPoolAdjustService {
      * @param guarantorCode 担保人代码
      * @param rightsHolderCode 权益人代码
      * @param selfSelectedRightsHolderCode 自选主体代码
-     * @param requireAbsSelection 是否要求主体
      * @param selected 页面已选主体
      * @return 主体名称留痕数据
      */
     public SelectedRatingCompanyData applySelectedRatingCompany(SecurityInfoBo securityInfo,
             String guarantorCode, String rightsHolderCode, String selfSelectedRightsHolderCode,
-            boolean requireAbsSelection, RatingCompanySelectionReq selected) {
+            RatingCompanySelectionReq selected) {
         // 复用页面数据回填本次主体
         return applySelectedRatingCompanyInternal(securityInfo, guarantorCode, rightsHolderCode,
-                selfSelectedRightsHolderCode, requireAbsSelection, selected);
+                selfSelectedRightsHolderCode, selected);
     }
 
     /**
@@ -4740,7 +4768,7 @@ public class SecurityPoolAdjustService {
                 && !hasAllowedLevelFivePool(ctx)) {
             fail = "重点观察名单已在库债券只能调出";
         }
-        if ("所选权益人无内评分".equals(fail)) {
+        if ("所选权益人无内评分".equals(fail) || SecurityPoolCheckRules.ABS_NO_SELECTION.equals(fail)) {
             // ABS 的评级主体取主档发行人代码，有代码时才附在提醒中
             String ratingCompanyCode = sec.getIssuerCode();
             return StringUtils.hasText(ratingCompanyCode)
@@ -4833,8 +4861,14 @@ public class SecurityPoolAdjustService {
             throw new BizException(context + "缺少入库证券快照，无法确定评级主体");
         }
         String companyCode = snapshot.getIssuerCode();
-        if (companyCode == null || companyCode.trim().isEmpty()) {
-            throw new BizException(context + "入库快照缺少实际评级主体代码");
+        if (!StringUtils.hasText(companyCode)) {
+            // 本笔未选权益人，改判时不能借用主档或快照中的旧评级
+            sec.setIssuer(null);
+            sec.setIssuerCode(null);
+            sec.setRatingBondissuer(null);
+            sec.setRatingBondissuerAgency(null);
+            sec.setInnerIssuerRating(null);
+            return;
         }
         if (companyCode.contains(",")) {
             throw new BizException(context + "快照评级主体不是单一代码，无法确定实际选择");

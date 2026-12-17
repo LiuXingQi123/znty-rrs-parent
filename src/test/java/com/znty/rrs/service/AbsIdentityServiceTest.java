@@ -7,6 +7,7 @@ import com.znty.rrs.entity.bo.SecurityInfoBo;
 import com.znty.rrs.entity.securitypooladjust.RelatedRatingCompanyDto;
 import com.znty.rrs.entity.securitypooladjust.AdjustCheckDto;
 import com.znty.rrs.entity.securitypooladjust.SecurityInfoDetailDto;
+import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderDto;
 import com.znty.rrs.entity.schedule.ScheduledAdjustCandidateDto;
 import com.znty.rrs.exception.BizException;
 import com.znty.rrs.mapper.AbsIdentityMapper;
@@ -208,6 +209,10 @@ public class AbsIdentityServiceTest {
         when(mapper.queryOccupiedIdentityCodes("ABS1")).thenReturn(Collections.singletonList("A"));
         service.validateIdentity("ABS1", "A");
         assertThat(service.queryIdentityFailure("ABS1", "B")).contains("主体[A]", "不能更换主体");
+        assertThat(service.queryIdentityFailure("ABS1", null)).contains("主体[A]", "不能清空权益人");
+        when(securityMapper.querySecuritySnapshotDetailByAdjustLogId(10L, "ABS1")).thenReturn(new SecurityInfoDetailDto());
+        assertThatThrownBy(() -> service.approveIdentities(Collections.singletonList(log(10L, "调入"))))
+                .isInstanceOf(BizException.class).hasMessageContaining("不能清空权益人");
         assertThatThrownBy(() -> service.validateIdentity("ABS1", "B")).isInstanceOf(BizException.class);
         verify(mapper, never()).editApprovedIdentity(any());
 
@@ -444,6 +449,56 @@ public class AbsIdentityServiceTest {
         verify(mapper, times(2)).addSyncAlert(any());
     }
 
+    /** 上次主体已全部出库，再次空选入库不能重新绑定旧主体 */
+    @Test
+    public void emptyReentryShouldClearReleasedHistoricalIdentity() {
+        SecurityInfoDetailDto empty = new SecurityInfoDetailDto();
+        empty.setWindCode("ABS1");
+        when(securityMapper.querySecuritySnapshotDetailByAdjustLogId(10L, "ABS1")).thenReturn(empty);
+        service.approveIdentities(Collections.singletonList(log(10L, "调入")));
+        ArgumentCaptor<SecurityInfoBo> value = ArgumentCaptor.forClass(SecurityInfoBo.class);
+        verify(mapper).editApprovedIdentity(value.capture());
+        assertThat(value.getValue().getIssuerCode()).isNull();
+        assertThat(value.getValue().getInnerIssuerRating()).isNull();
+    }
+
+    /** 人工空选可以完成入库和出库，不能把空主体识别为联动待办 */
+    @Test
+    public void emptyManualSnapshotsShouldAllowApprovalAndOutbound() {
+        master.setIssuerCode(null);
+        master.setIssuer(null);
+        SecurityInfoDetailDto empty = new SecurityInfoDetailDto();
+        empty.setWindCode("ABS1");
+        when(securityMapper.querySecuritySnapshotDetailByAdjustLogId(10L, "ABS1")).thenReturn(empty);
+        when(mapper.queryCrmwIdentitySnapshot(11L, "ABS1")).thenReturn(empty);
+        IpAdjustLogBo inbound = log(10L, "调入");
+        service.validateApprovalIdentities(Collections.singletonList(inbound));
+        service.approveIdentities(Collections.singletonList(inbound));
+        service.processCrmwApproval(Collections.singletonList(log(11L, "调出")), false);
+        service.processCrmwApproval(Collections.singletonList(log(11L, "调入")), true);
+        verify(mapper, never()).editApprovedIdentity(any());
+        when(mapper.queryUnconfirmedActiveOrPending("ABS1")).thenReturn(true);
+        assertThat(service.queryIdentityFailure("ABS1", null)).contains("主体确认");
+    }
+
+    /** 同券多行全部空选允许审批，空选与非空主体混用或选择不同主体均拒绝 */
+    @Test
+    public void emptyAndSelectedRowsInSameBatchShouldConflict() {
+        when(securityMapper.querySecuritySnapshotDetailByAdjustLogId(10L, "ABS1")).thenReturn(snapshot("A"));
+        when(securityMapper.querySecuritySnapshotDetailByAdjustLogId(11L, "ABS1")).thenReturn(new SecurityInfoDetailDto());
+        when(securityMapper.querySecuritySnapshotDetailByAdjustLogId(12L, "ABS1")).thenReturn(snapshot("B"));
+        assertThatThrownBy(() -> service.approveIdentities(Arrays.asList(log(11L, "调入"), log(10L, "调入"))))
+                .isInstanceOf(BizException.class).hasMessageContaining("不同主体");
+        assertThatThrownBy(() -> service.approveIdentities(Arrays.asList(
+                log(10L, "调入"), log(12L, "调入"))))
+                .isInstanceOf(BizException.class).hasMessageContaining("不同主体");
+        Map<String, String> choices = new HashMap<>();
+        service.validateBatchSelection("ABS1", null, null, choices);
+        service.validateBatchSelection("ABS1", "", null, choices);
+        assertThatThrownBy(() -> service.validateBatchSelection("ABS1", "A", null, choices))
+                .isInstanceOf(BizException.class).hasMessageContaining("同批申请中选择了不同主体");
+    }
+
     /** 申请快照与日志的实际代码必须一致 */
     @Test
     public void missingApprovalSnapshotShouldFail() {
@@ -459,6 +514,33 @@ public class AbsIdentityServiceTest {
         service.validateBatchSelection("ABS1", "B", "A", choices);
         assertThatThrownBy(() -> service.validateBatchSelection("ABS1", "B", null, choices))
                 .isInstanceOf(BizException.class).hasMessageContaining("同批申请中选择了不同主体");
+    }
+
+    /** ABS 实际发行人展示用评级按 absIssuerCode 补全内外评，非 ABS 返回空 */
+    @Test
+    public void absIssuerDisplayRatingShouldEnrichInnerAndOuterRatings() {
+        master.setAbsIssuerCode("SPV01");
+        master.setAbsIssuer("某信托计划管理人有限公司");
+        SelfSelectedRightsHolderDto inner = new SelfSelectedRightsHolderDto();
+        inner.setCompanyCode("SPV01");
+        inner.setInnerRating("2+");
+        SelfSelectedRightsHolderDto outer = new SelfSelectedRightsHolderDto();
+        outer.setCompanyCode("SPV01");
+        outer.setRatingBondissuer("AAA");
+        outer.setRatingBondissuerAgency("中诚信");
+        when(securityMapper.querySelfSelectedInnerGradeList(Collections.singletonList("SPV01")))
+                .thenReturn(Collections.singletonList(inner));
+        when(securityMapper.querySelfSelectedOuterRatingList(Collections.singletonList("SPV01")))
+                .thenReturn(Collections.singletonList(outer));
+        SelfSelectedRightsHolderDto rating = service.queryAbsIssuerDisplayRating(master);
+        assertThat(rating).isNotNull();
+        assertThat(rating.getInnerRating()).isEqualTo("2+");
+        assertThat(rating.getRatingBondissuer()).isEqualTo("AAA");
+        assertThat(rating.getRatingBondissuerAgency()).isEqualTo("中诚信");
+        SecurityInfoBo normal = new SecurityInfoBo();
+        normal.setAbsFlag(0);
+        normal.setAbsIssuerCode("SPV01");
+        assertThat(service.queryAbsIssuerDisplayRating(normal)).isNull();
     }
 
     /** ABS 的黑名单硬限制不能因当前身份 A 未命中就忽略关联 B */

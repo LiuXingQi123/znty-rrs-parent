@@ -36,6 +36,7 @@
     <select id="querySecurityIssuerList" resultType="com.znty.rrs.entity.bo.SecurityInfoBo">
         SELECT wind_code
                , security_type
+               , abs_flag
                , issuer_code
                , issuer
         FROM rrs_securityinfo

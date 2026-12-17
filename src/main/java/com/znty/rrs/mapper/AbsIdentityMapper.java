@@ -27,12 +27,12 @@ public interface AbsIdentityMapper {
     List<String> queryOccupiedIdentityCodes(@Param("securityCode") String securityCode);
 
     /**
-     * 判断 ABS 是否存在主体未确认的在池记录或在途申请
+     * 判断 ABS 是否存在自动联动待确认流程
      *
-     * 普通池和 CRMW 池的在池记录按主档判断，在途申请没有有效快照或快照中的主体代码为空白时也视为未确认
+     * 人工调库允许空选权益人，不产生联动待办
      *
      * @param securityCode ABS 证券代码
-     * @return 存在未确认主体的生效池状态或未结束申请时为 true
+     * @return true=存在未结束的自动联动待确认流程，false=不存在
      */
     boolean queryUnconfirmedActiveOrPending(@Param("securityCode") String securityCode);
 

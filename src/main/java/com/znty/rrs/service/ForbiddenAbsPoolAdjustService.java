@@ -265,6 +265,8 @@ public class ForbiddenAbsPoolAdjustService {
         }
         if (CreditBondSpecialInboundRule.isAbs(dto)) {
             dto.setAbsIdentity(absIdentityService.queryCurrentIdentity(dto));
+            // 补充 ABS 实际发行人展示用评级（未选权益人时仅前端展示，不参与信用债大库矩阵判定）
+            dto.setAbsIssuerRating(absIdentityService.queryAbsIssuerDisplayRating(dto));
         }
         return dto;
     }
@@ -1207,7 +1209,7 @@ public class ForbiddenAbsPoolAdjustService {
         // 3. ABS 按证券池调库口径校验权益人，自选权益人优先
         SecurityPoolAdjustService.SelectedRatingCompanyData selectedRatingCompany =
                 securityPoolAdjustService.applySelectedRatingCompany(securityInfo, req.getGuarantorCode(), req.getRightsHolderCode(),
-                        req.getSelfSelectedRightsHolderCode(), true, req.getSelectedRatingCompany());
+                        req.getSelfSelectedRightsHolderCode(), req.getSelectedRatingCompany());
 
         // 4. 全量投资池，构建 ID → Bo 索引，供后续快速查找池详情
         Map<Long, InvestmentPoolBo> poolMap = new HashMap<>();
@@ -2146,7 +2148,7 @@ public class ForbiddenAbsPoolAdjustService {
         validateAbsSecurity(securityInfo);
         // 3. ABS 按证券池调库口径校验权益人，自选权益人优先
         securityPoolAdjustService.applySelectedRatingCompany(securityInfo, req.getGuarantorCode(), req.getRightsHolderCode(),
-                req.getSelfSelectedRightsHolderCode(), true, req.getSelectedRatingCompany());
+                req.getSelfSelectedRightsHolderCode(), req.getSelectedRatingCompany());
 
         // 4. 全量投资池，构建 ID → Bo 索引，供后续快速查找池详情
         Map<Long, InvestmentPoolBo> poolMap = new HashMap<>();
@@ -3396,7 +3398,7 @@ public class ForbiddenAbsPoolAdjustService {
      *
      * 执行顺序：
      * 1. 空串视为无内评
-     * 2. 临时代码占位常无内评，默认最低档 4
+     * 2. 临时代码缺内评时使用档 4，未选权益人的 ABS 除外
      *
      * @param sec 证券主数据
      * @return 内评档编码；正式券无内评返回 null
@@ -3404,8 +3406,9 @@ public class ForbiddenAbsPoolAdjustService {
     private String resolveMatrixGradeCode(SecurityInfoBo sec) {
         // 1. 空串视为无内评
         String gradeCode = normalizeGradeCode(sec.getInnerIssuerRating());
-        // 2. 临时代码占位常无内评，默认最低档 4
-        if (gradeCode == null && isTemporarySecurity(sec)) {
+        // 2. 临时代码缺内评时使用档 4，未选权益人的 ABS 除外
+        if (gradeCode == null && isTemporarySecurity(sec)
+                && (!CreditBondSpecialInboundRule.isAbs(sec) || StringUtils.hasText(sec.getIssuerCode()))) {
             gradeCode = "4";
         }
         if (gradeCode != null && CreditBondSpecialInboundRule.isGuaranteed(sec)

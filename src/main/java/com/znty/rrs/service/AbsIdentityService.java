@@ -362,6 +362,20 @@ public class AbsIdentityService {
     }
 
     /**
+     * 判断本次主体是否已被在库或在途申请占用
+     *
+     * 执行顺序：
+     * 1. 按证券代码查询已占用的主体，供单笔调库核实锁定主体的评分
+     *
+     * @param securityCode 证券代码
+     * @param companyCode 本次主体代码
+     * @return true=该主体已被在库或在途申请占用，false=未被占用
+     */
+    public boolean isOccupiedIdentity(String securityCode, String companyCode) {
+        return absIdentityMapper.queryOccupiedIdentityCodes(securityCode).contains(companyCode);
+    }
+
+    /**
      * 校验同一 ABS 所有有效在库及未结束申请只使用一个主体
      *
      * 执行顺序：
@@ -413,17 +427,16 @@ public class AbsIdentityService {
      * 查询主体占用冲突，供调整说明展示，正常业务冲突不抛异常
      *
      * 执行顺序：
-     * 1. 本次主体代码已填写时查询是否已有未确认主体的在库或在途记录
-     * 2. 可以比对身份时查询已占用的主体代码，按结果生成冲突原因
+     * 1. 只识别真正的主体联动待确认流程，人工空选不产生待确认状态
+     * 2. 检查在库和在途主体，已占用时不能改选或清空
      *
      * @param securityCode 证券代码
      * @param companyCode 本次主体代码
      * @return 不可调整的具体原因，无冲突时返回 null
      */
     public String queryIdentityFailure(String securityCode, String companyCode) {
-        boolean missingCompany = companyCode == null || companyCode.trim().isEmpty();
-        boolean unconfirmed = !missingCompany && absIdentityMapper.queryUnconfirmedActiveOrPending(securityCode);
-        List<String> occupied = missingCompany || unconfirmed ? Collections.emptyList()
+        boolean unconfirmed = absIdentityMapper.queryUnconfirmedActiveOrPending(securityCode);
+        List<String> occupied = unconfirmed ? Collections.emptyList()
                 : absIdentityMapper.queryOccupiedIdentityCodes(securityCode);
         // 使用本次读取的状态生成原身份冲突原因
         return resolveIdentityFailure(securityCode, companyCode, unconfirmed, occupied);
@@ -433,32 +446,30 @@ public class AbsIdentityService {
      * 根据入口读取的主体状态生成身份冲突原因
      *
      * 执行顺序：
-     * 1. 缺少本次拟入库的主体代码时返回原因
-     * 2. 已有未确认主体的在库或在途记录时提示先处理规则提醒
-     * 3. 比对已占用的非空主体代码，有冲突时返回原因，否则返回 null
+     * 1. 联动待确认时提示先处理规则提醒
+     * 2. 只要存在已占用的主体，就必须沿用该主体
      *
      * @param securityCode 证券代码
      * @param companyCode 本次主体代码
-     * @param unconfirmed 本次读取到的在库或在途记录中是否有尚未确认的主体
+     * @param unconfirmed 是否存在自动联动待确认流程
      * @param occupied 该证券在有效在库及在途记录中已占用的主体代码
      * @return 主体冲突的具体原因，无冲突时返回 null
      */
     private String resolveIdentityFailure(String securityCode, String companyCode, boolean unconfirmed, List<String> occupied) {
-        // 1. 缺少本次拟入库的主体代码时返回原因
-        if (companyCode == null || companyCode.trim().isEmpty()) {
-            return "ABS[" + securityCode + "]缺少本次入库主体代码";
-        }
-        // 2. 已有未确认主体的在库或在途记录时提示先处理规则提醒
+        // 1. 人工空选也不能绕过正在处理的主体联动提醒
         if (unconfirmed) {
             return "ABS[" + securityCode + "]已有未确认主体的在库或在途记录，请先处理规则提醒中的主体确认";
         }
-        // 3. 比对已占用的非空主体代码，有冲突时返回原因，否则返回 null
+        // 2. 未绑定的在库记录不锁定，已绑定或在途已选的主体不能清空或改选
         if (occupied == null) {
             occupied = Collections.emptyList();
         }
         for (String code : occupied) {
             // 自动联动入池可以暂时没有确认主体，空值不作为身份冲突
-            if (code == null || code.trim().isEmpty()) continue;
+            if (!StringUtils.hasText(code)) continue;
+            if (!StringUtils.hasText(companyCode)) {
+                return "ABS[" + securityCode + "]已绑定或存在在途主体[" + code + "]，不能清空权益人";
+            }
             if (!companyCode.equals(code)) {
                 return "ABS[" + securityCode + "]已绑定或存在在途主体[" + code
                         + "]，不能以主体[" + companyCode + "]调整；ABS 在库或存在在途申请期间不能更换主体，全部出库且无在途流程后方可换选";
@@ -615,7 +626,7 @@ public class AbsIdentityService {
      *
      * 执行顺序：
      * 1. 筛选同批多次选择主体的 ABS，普通债保持原规则
-     * 2. 同代码不同角色不冲突，省略选择时按原候选首条确定主体
+     * 2. 只比较非空主体，同代码不同角色不冲突
      *
      * @param selections 各证券的最终主体代码集合
      * @return 存在冲突的证券及原因
@@ -629,11 +640,7 @@ public class AbsIdentityService {
         // 只核验重复选择的实际 ABS 主档
         for (SecurityInfoBo security : queryAbsMasters(duplicated).values()) {
             Set<String> codes = new LinkedHashSet<>(selections.get(security.getWindCode()));
-            if (codes.remove("")) {
-                queryRiskCompanyCodes(security);
-                List<RelatedRatingCompanyDto> related = findRelated(security.getWindCode());
-                if (related != null && !related.isEmpty()) codes.add(related.get(0).getCompanyCode());
-            }
+            codes.removeIf(code -> !StringUtils.hasText(code));
             if (codes.size() > 1) {
                 failures.put(security.getWindCode(), "同一 ABS[" + security.getWindCode()
                         + "]在同批申请中选择了不同主体，请统一后重新校验");
@@ -676,49 +683,16 @@ public class AbsIdentityService {
      */
     public void validateBatchSelection(String securityCode, String securityType, String rightsHolderCode,
                                        String selfSelectedCode, Map<String, String> selectedBySecurity) {
-        validateBatchSelection(securityCode, securityType, rightsHolderCode, selfSelectedCode, selectedBySecurity, null);
-    }
-
-    /**
-     * 使用本次集中读取的默认权益人，继续核对同券的主体选择
-     *
-     * 执行顺序：
-     * 1. 仅对 ABS 校验主体选择，优先取自选权益人，再取关联权益人
-     * 2. 两者均未填写时，从本批默认主体或已查询的关联候选补入默认值
-     * 3. 仍无主体时提示选择，发现同一 ABS 在本批选择了不同主体时终止校验
-     *
-     * @param securityCode 证券代码
-     * @param securityType 页面已知证券类型
-     * @param rightsHolderCode 普通权益人
-     * @param selfSelectedCode 自选权益人
-     * @param selectedBySecurity 本批已选主体
-     * @param defaultRightsHolders 按文本索引的文本
-     */
-    void validateBatchSelection(String securityCode, String securityType, String rightsHolderCode,
-                                String selfSelectedCode, Map<String, String> selectedBySecurity,
-                                Map<String, String> defaultRightsHolders) {
         // 1. 仅对 ABS 校验主体选择，优先取自选权益人，再取关联权益人
         if (!"abs".equals(securityType)) {
             return;
         }
         String code = selfSelectedCode != null && !selfSelectedCode.trim().isEmpty()
                 ? selfSelectedCode.trim() : rightsHolderCode;
-        // 2. 两者均未填写时，从本批默认主体或已查询的关联候选补入默认值
-        if (code == null || code.trim().isEmpty()) {
-            if (defaultRightsHolders == null) {
-                // 兼容沿用交互候选的入口
-                List<RelatedRatingCompanyDto> related = findRelated(securityCode);
-                code = related == null || related.isEmpty() ? null : related.get(0).getCompanyCode();
-            } else {
-                code = defaultRightsHolders.get(securityCode);
-            }
-        }
-        // 3. 仍无主体时提示选择，发现同一 ABS 在本批选择了不同主体时终止校验
-        if (code == null || code.trim().isEmpty()) {
-            throw new BizException("ABS[" + securityCode + "]请选择权益人或自选权益人");
-        }
-        String previous = selectedBySecurity.put(securityCode, code);
-        if (previous != null && !previous.equals(code)) {
+        // 2. 空选记为空串参与一致性比较，同批同券不能混用空选与非空主体
+        String normalized = StringUtils.hasText(code) ? code.trim() : "";
+        String previous = selectedBySecurity.put(securityCode, normalized);
+        if (previous != null && !previous.equals(normalized)) {
             throw new BizException("同一 ABS[" + securityCode + "]在同批申请中选择了不同主体，请统一后重新校验");
         }
     }
@@ -771,6 +745,86 @@ public class AbsIdentityService {
             }
         }
         return identity;
+    }
+
+    /**
+     * 查询单只 ABS 实际发行人的展示用内外评，供未选权益人时页面回显
+     *
+     * 仅用于前端展示，不写入主档五字段，也不参与信用债大库矩阵判定
+     *
+     * 执行顺序：
+     * 1. 非 ABS 或缺少实际发行人代码时返回 null
+     * 2. 复用批量补全方法按实际发行人代码补查最新内评与认可外评
+     *
+     * @param security ABS 证券信息
+     * @return 实际发行人展示用评级，不存在实际发行人时返回 null
+     */
+    public SelfSelectedRightsHolderDto queryAbsIssuerDisplayRating(SecurityInfoBo security) {
+        if (!CreditBondSpecialInboundRule.isAbs(security) || !StringUtils.hasText(security.getAbsIssuerCode())) {
+            return null;
+        }
+        SelfSelectedRightsHolderDto issuer = new SelfSelectedRightsHolderDto();
+        issuer.setCompanyCode(security.getAbsIssuerCode().trim());
+        issuer.setCompanyName(security.getAbsIssuer());
+        // 复用既有两段式查询补全最新内评和认可外评
+        List<SelfSelectedRightsHolderDto> enriched = enrichSelfSelectedRatings(
+                Collections.singletonList(issuer),
+                securityPoolAdjustMapper::querySelfSelectedInnerGradeList,
+                securityPoolAdjustMapper::querySelfSelectedOuterRatingList);
+        return enriched.isEmpty() ? issuer : enriched.get(0);
+    }
+
+    /**
+     * 批量查询 ABS 实际发行人的展示用内外评，供批量页面未选权益人时回显
+     *
+     * 执行顺序：
+     * 1. 批量读取 ABS 主档并提取非空实际发行人代码
+     * 2. 按去重后的发行人代码一次性补全内评和外评，再按证券代码组装映射
+     *
+     * @param securityCodes 候选证券代码列表
+     * @return 证券代码到实际发行人展示用评级的映射
+     */
+    public Map<String, SelfSelectedRightsHolderDto> queryAbsIssuerDisplayRatings(List<String> securityCodes) {
+        if (securityCodes == null || securityCodes.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<String, SecurityInfoBo> absMasters = queryAbsMasters(securityCodes);
+        if (absMasters.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<SelfSelectedRightsHolderDto> issuers = new ArrayList<>();
+        for (SecurityInfoBo security : absMasters.values()) {
+            if (!StringUtils.hasText(security.getAbsIssuerCode())) {
+                continue;
+            }
+            SelfSelectedRightsHolderDto issuer = new SelfSelectedRightsHolderDto();
+            issuer.setCompanyCode(security.getAbsIssuerCode().trim());
+            issuer.setCompanyName(security.getAbsIssuer());
+            issuers.add(issuer);
+        }
+        if (issuers.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        // 批量补全内评和认可外评，避免逐券查询
+        List<SelfSelectedRightsHolderDto> enriched = enrichSelfSelectedRatings(
+                issuers,
+                securityPoolAdjustMapper::querySelfSelectedInnerGradeList,
+                securityPoolAdjustMapper::querySelfSelectedOuterRatingList);
+        Map<String, SelfSelectedRightsHolderDto> byCompanyCode = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (SelfSelectedRightsHolderDto item : enriched) {
+            byCompanyCode.putIfAbsent(item.getCompanyCode(), item);
+        }
+        Map<String, SelfSelectedRightsHolderDto> result = new HashMap<>();
+        for (SecurityInfoBo security : absMasters.values()) {
+            if (!StringUtils.hasText(security.getAbsIssuerCode())) {
+                continue;
+            }
+            SelfSelectedRightsHolderDto rating = byCompanyCode.get(security.getAbsIssuerCode().trim());
+            if (rating != null) {
+                result.put(security.getWindCode(), rating);
+            }
+        }
+        return result;
     }
 
     /**
@@ -873,21 +927,42 @@ public class AbsIdentityService {
             SecurityInfoBo snapshot = crmw
                     ? absIdentityMapper.queryCrmwIdentitySnapshot(log.getId(), log.getSecurityCode())
                     : securityPoolAdjustMapper.querySecuritySnapshotDetailByAdjustLogId(log.getId(), log.getSecurityCode());
-            if (snapshot == null || snapshot.getIssuerCode() == null) {
+            if (snapshot == null) {
                 throw new BizException("ABS[" + log.getSecurityCode() + "]申请[" + log.getId() + "]缺少主体快照");
             }
             SecurityInfoBo identity = new SecurityInfoBo();
             BeanUtils.copyProperties(snapshot, identity);
             identity.setWindCode(log.getSecurityCode());
+            // 同批同券的快照主体必须一致，空选与非空主体不能混用
+            String currentCode = StringUtils.hasText(identity.getIssuerCode()) ? identity.getIssuerCode().trim() : "";
+            if (currentCode.isEmpty()) {
+                // 空选也要检查现有绑定，不能绕过在库或在途占用
+                validateIdentity(log.getSecurityCode(), null);
+            }
             SecurityInfoBo previous = selected.put(log.getSecurityCode(), identity);
-            if (previous != null && !previous.getIssuerCode().equals(identity.getIssuerCode())) {
-                throw new BizException("同一 ABS[" + log.getSecurityCode() + "]在同批申请中选择了不同主体");
+            if (previous != null) {
+                String previousCode = StringUtils.hasText(previous.getIssuerCode()) ? previous.getIssuerCode().trim() : "";
+                if (!previousCode.equals(currentCode)) {
+                    throw new BizException("同一 ABS[" + log.getSecurityCode() + "]在同批申请中选择了不同主体");
+                }
             }
         }
         for (SecurityInfoBo identity : selected.values()) {
-            // 在主档更新前复核全部身份占用
-            validateIdentity(identity.getWindCode(), identity.getIssuerCode());
-            if (save && absIdentityMapper.editApprovedIdentity(identity) != 1) {
+            // 在主档更新前复核非空主体
+            if (StringUtils.hasText(identity.getIssuerCode())) {
+                validateIdentity(identity.getWindCode(), identity.getIssuerCode());
+            }
+            if (!save) {
+                continue;
+            }
+            if (!StringUtils.hasText(identity.getIssuerCode())) {
+                SecurityInfoBo master = absMasters.get(identity.getWindCode());
+                // 首次空选不写主档，重新入库只清理已解锁的历史主体，避免旧代码重新生效
+                if (!StringUtils.hasText(master.getIssuerCode())) {
+                    continue;
+                }
+            }
+            if (absIdentityMapper.editApprovedIdentity(identity) != 1) {
                 throw new BizException("ABS[" + identity.getWindCode() + "]审核通过后保存主体身份失败");
             }
         }
@@ -942,7 +1017,7 @@ public class AbsIdentityService {
         SecurityInfoBo snapshot = crmw
                 ? absIdentityMapper.queryCrmwIdentitySnapshot(log.getId(), log.getSecurityCode())
                 : securityPoolAdjustMapper.querySecuritySnapshotDetailByAdjustLogId(log.getId(), log.getSecurityCode());
-        if (snapshot == null || snapshot.getIssuerCode() == null) {
+        if (snapshot == null) {
             throw new BizException("ABS[" + log.getSecurityCode() + "]申请[" + log.getId() + "]缺少主体快照");
         }
         security.setIssuer(snapshot.getIssuer());

@@ -17,6 +17,9 @@ public class SecurityInfoDetailDto extends SecurityInfoBo {
     /** 当前在库或在途申请占用的 ABS 主体，全部出清后为空 */
     private SecurityInfoBo absIdentity;
 
+    /** ABS 实际发行人展示用评级（未选权益人时仅前端展示，不参与信用债大库矩阵判定） */
+    private SelfSelectedRightsHolderDto absIssuerRating;
+
     /** 证券类型名称 */
     private String securityTypeName;
 

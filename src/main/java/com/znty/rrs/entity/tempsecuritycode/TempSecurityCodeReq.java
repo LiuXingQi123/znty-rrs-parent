@@ -49,8 +49,11 @@ public class TempSecurityCodeReq extends PageRequest {
     /** 临时缓释凭证代码 */
     private String tempMitigationCode;
 
-    /** 临时关联主体代码（wind_compintroduction.COMP_ID） */
+    /** 临时关联主体代码 / 发行人代码（wind_compintroduction.COMP_ID），非必填 */
     private String tempCompanyCode;
+
+    /** ABS 权益人主体代码（wind_compintroduction.COMP_ID），仅临时证券类型为 ABS 时使用，非必填 */
+    private String rightsHolderCode;
 
     /** 发行主体远程搜索关键字（名称、代码模糊，最多返回 50 条） */
     private String companyKeyword;

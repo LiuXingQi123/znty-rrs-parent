@@ -253,6 +253,28 @@ public class CrmwForbiddenAutoOutServiceTest {
         verify(mapper, never()).editCrmwPoolStatusOut(any());
     }
 
+    /** 标的为未选权益人的 ABS 时不报错，且标的债券/凭证/创设方禁投仍正常清退 */
+    @Test
+    public void emptyRightsHolderAbsTargetShouldNotFailAndStillEvictOnOtherMatches() {
+        SecurityInfoBo abs = security("B1", "abs", null);
+        abs.setAbsFlag(1);
+        when(mapper.querySecurityIssuerList(anyList())).thenReturn(Arrays.asList(abs, security("C1", "crmw", "B")));
+        when(mapper.queryForbiddenCodeList(anyList())).thenReturn(Collections.emptyList());
+
+        ScheduledTaskResult cleanResult = service.execute();
+        assertThat(cleanResult.isSuccess()).isTrue();
+        assertThat(cleanResult.getAffectedCount()).isEqualTo(0);
+        assertThat(cleanResult.getMessage()).contains("失败 0 条");
+        verify(mapper, never()).editCrmwPoolStatusOut(any());
+
+        when(mapper.queryForbiddenCodeList(anyList())).thenReturn(Collections.singletonList("B"));
+        ScheduledTaskResult evictResult = service.execute();
+        assertThat(evictResult.isSuccess()).isTrue();
+        assertThat(evictResult.getAffectedCount()).isEqualTo(1);
+        assertThat(evictResult.getMessage()).contains("失败 0 条");
+        verify(mapper).editCrmwPoolStatusOut(any());
+    }
+
     /** 构建单个在库组合的任务测试数据 */
     private CrmwForbiddenOutCandidateDto candidate(long id) {
         CrmwForbiddenOutCandidateDto row = new CrmwForbiddenOutCandidateDto();

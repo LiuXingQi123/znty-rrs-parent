@@ -314,9 +314,13 @@ public class CrmwPoolAdjustService {
         if (CRMW_SECURITY_TYPE.equals(dto.getSecurityType())) {
             throw new BizException("标的证券不能是 CRMW 凭证");
         }
-        // 3. 新发起的 ABS 调库补充当前身份
-        if (req.getAdjustLogId() == null && CreditBondSpecialInboundRule.isAbs(dto)) {
-            dto.setAbsIdentity(absIdentityService.queryCurrentIdentity(currentMaster));
+        // 3. 从快照重新调库也要按当前在库及在途身份锁定权益人，并补充实际发行人展示用评级
+        if (CreditBondSpecialInboundRule.isAbs(dto)) {
+            SecurityInfoBo master = currentMaster == null
+                    ? crmwPoolAdjustMapper.querySecurityBoByCode(req.getSecurityCode()) : currentMaster;
+            dto.setAbsIdentity(absIdentityService.queryCurrentIdentity(master));
+            // 补充 ABS 实际发行人展示用评级（未选权益人时仅前端展示，不参与信用债大库矩阵判定）
+            dto.setAbsIssuerRating(absIdentityService.queryAbsIssuerDisplayRating(master == null ? dto : master));
         }
         // 非主体标的补充实时市场代码，保留快照中的其他字段
         if (!"company".equals(dto.getSecurityType())) {
@@ -1136,7 +1140,7 @@ public class CrmwPoolAdjustService {
         SecurityPoolAdjustService.SelectedRatingCompanyData selectedRatingCompany =
                 // 直接使用页面已选主体，后台没有页面数据时沿用原入口
                 applySelectedRatingCompany(securityInfo, req.getGuarantorCode(),
-                        req.getRightsHolderCode(), req.getSelfSelectedRightsHolderCode(), true, req.getSelectedRatingCompany());
+                        req.getRightsHolderCode(), req.getSelfSelectedRightsHolderCode(), req.getSelectedRatingCompany());
         req.setAbsOriginatorName(selectedRatingCompany.getRightsHolderName());
         req.setCompanySelector(selectedRatingCompany.getSelfSelectedRightsHolderName());
 
@@ -2432,7 +2436,7 @@ public class CrmwPoolAdjustService {
         }
         // 校验口径与证券池调库页面一致
         applySelectedRatingCompany(securityInfo, req.getGuarantorCode(),
-                req.getRightsHolderCode(), req.getSelfSelectedRightsHolderCode(), true, req.getSelectedRatingCompany());
+                req.getRightsHolderCode(), req.getSelfSelectedRightsHolderCode(), req.getSelectedRatingCompany());
         // 2. 加载并校验目标池，读取组合当前所在池及池关系
         Map<Long, InvestmentPoolBo> poolMap = new HashMap<>();
         List<InvestmentPoolBo> allPools = investmentPoolMapper.queryPoolList();
@@ -2500,14 +2504,13 @@ public class CrmwPoolAdjustService {
      * @param guarantorCode 本次选中的担保人代码
      * @param rightsHolderCode 本次选中的权益人代码
      * @param selfSelectedRightsHolderCode 本次选择的自选权益人代码
-     * @param requireAbsSelection 是否要求选择 ABS 评级主体
      * @return 实际选中的评级主体信息
      */
     private SecurityPoolAdjustService.SelectedRatingCompanyData applySelectedRatingCompany(
             SecurityInfoBo securityInfo, String guarantorCode, String rightsHolderCode,
-            String selfSelectedRightsHolderCode, boolean requireAbsSelection) {
+            String selfSelectedRightsHolderCode) {
         return securityPoolAdjustService.applySelectedRatingCompany(securityInfo, guarantorCode,
-                rightsHolderCode, selfSelectedRightsHolderCode, requireAbsSelection);
+                rightsHolderCode, selfSelectedRightsHolderCode);
     }
 
     /**
@@ -2520,20 +2523,19 @@ public class CrmwPoolAdjustService {
      * @param guarantorCode 担保人代码
      * @param rightsHolderCode 权益人代码
      * @param selfSelectedRightsHolderCode 自选主体代码
-     * @param requireAbsSelection 是否必须选择主体
      * @param selected 页面已选主体
      * @return 本次快照主体名称
      */
     private SecurityPoolAdjustService.SelectedRatingCompanyData applySelectedRatingCompany(
             SecurityInfoBo securityInfo, String guarantorCode, String rightsHolderCode,
-            String selfSelectedRightsHolderCode, boolean requireAbsSelection, RatingCompanySelectionReq selected) {
+            String selfSelectedRightsHolderCode, RatingCompanySelectionReq selected) {
         if (selected == null) {
             // 后台及旧调用没有页面选择对象时沿用已有入口
             return applySelectedRatingCompany(securityInfo, guarantorCode, rightsHolderCode,
-                    selfSelectedRightsHolderCode, requireAbsSelection);
+                    selfSelectedRightsHolderCode);
         }
         return securityPoolAdjustService.applySelectedRatingCompany(securityInfo, guarantorCode,
-                rightsHolderCode, selfSelectedRightsHolderCode, requireAbsSelection, selected);
+                rightsHolderCode, selfSelectedRightsHolderCode, selected);
     }
 
     /**

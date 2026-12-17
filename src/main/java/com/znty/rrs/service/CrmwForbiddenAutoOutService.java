@@ -4,6 +4,7 @@ import com.znty.rrs.common.enums.AdjustMode;
 import com.znty.rrs.common.enums.AdjustType;
 import com.znty.rrs.common.enums.AuditStatus;
 import com.znty.rrs.common.enums.PoolType;
+import com.znty.rrs.common.util.CreditBondSpecialInboundRule;
 import com.znty.rrs.entity.bo.SecurityInfoBo;
 import com.znty.rrs.entity.schedule.CrmwForbiddenOutCandidateDto;
 import com.znty.rrs.exception.BizException;
@@ -193,7 +194,12 @@ public class CrmwForbiddenAutoOutService implements RrsScheduledTask {
                 if (bond == null || crmw == null || !"crmw".equals(crmw.getSecurityType())) {
                     throw new BizException("标的或CRMW凭证主档缺失，或凭证类型不是crmw");
                 }
-                if (!StringUtils.hasText(bond.getIssuerCode()) || bond.getIssuerCode().contains(",")
+                // ABS 标的允许未选权益人（issuer_code 为空），不因此报错，仍继续检查标的债券、CRMW 凭证和创设方/保护方
+                boolean absBond = CreditBondSpecialInboundRule.isAbs(bond);
+                boolean invalidBondIssuer = absBond
+                        ? (StringUtils.hasText(bond.getIssuerCode()) && bond.getIssuerCode().contains(","))
+                        : (!StringUtils.hasText(bond.getIssuerCode()) || bond.getIssuerCode().contains(","));
+                if (invalidBondIssuer
                         || !StringUtils.hasText(crmw.getIssuerCode()) || crmw.getIssuerCode().contains(",")) {
                     throw new BizException("标的发行主体或创设方／保护方的唯一主体代码缺失或不正确");
                 }
@@ -201,7 +207,7 @@ public class CrmwForbiddenAutoOutService implements RrsScheduledTask {
                 if (forbiddenCodes.contains(row.getSecurityCode())) {
                     reasons.add("标的债券[" + row.getSecurityCode() + "]已在禁止库");
                 }
-                if (forbiddenCodes.contains(bond.getIssuerCode())) {
+                if (StringUtils.hasText(bond.getIssuerCode()) && forbiddenCodes.contains(bond.getIssuerCode())) {
                     reasons.add("标的发行主体[" + bond.getIssuerCode() + "]已在禁止库");
                 }
                 if (forbiddenCodes.contains(row.getCrmwScode())) {

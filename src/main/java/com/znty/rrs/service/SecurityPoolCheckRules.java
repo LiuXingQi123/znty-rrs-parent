@@ -75,6 +75,9 @@ class SecurityPoolCheckRules {
     /** 证券存在未结束调库流程时使用的校验提示 */
     static final String PENDING_PROCESS_FAILURE = "证券存在进行中的调库流程";
 
+    /** 空选不限制普通出入库，仅在分级库需要内评时提示 */
+    static final String ABS_NO_SELECTION = "未选择权益人，无法获取主体内评分，不符合信用债大库调入条件";
+
     /** 证券已在目标池时使用的重复调入提示 */
     static final String ALREADY_IN_POOL_FAILURE = "证券已在目标投资池中";
 
@@ -553,7 +556,7 @@ class SecurityPoolCheckRules {
         BeanUtils.copyProperties(master, securityInfo);
         // 1. 批量上下文复用已读取的主体候选
         applySelectedRatingCompanyInternal(securityInfo, req.getGuarantorCode(), req.getRightsHolderCode(),
-                req.getSelfSelectedRightsHolderCode(), true, req.getSelectedRatingCompany(), data);
+                req.getSelfSelectedRightsHolderCode(), req.getSelectedRatingCompany(), data);
         // 2. 将批次状态转为单券规则原本使用的结构
         AdjustSharedData shared = buildBatchSecurityFacts(securityInfo, data, req.getGuarantorCode());
         shared.setRequestInPoolIds(req.getItems().stream()
@@ -716,15 +719,14 @@ class SecurityPoolCheckRules {
      * @param guarantorCode 担保人代码
      * @param rightsHolderCode 普通权益人代码
      * @param selfSelectedRightsHolderCode 自选权益人代码
-     * @param requireAbsSelection ABS 是否需要选择主体
      * @return 本次快照使用的主体名称
      */
     RatingSelection applySelectedRatingCompanyInternal(
             SecurityInfoBo securityInfo, String guarantorCode, String rightsHolderCode,
-            String selfSelectedRightsHolderCode, boolean requireAbsSelection) {
+            String selfSelectedRightsHolderCode) {
         // 原入口没有携带已选数据时按既有候选来源读取
         return applySelectedRatingCompanyInternal(securityInfo, guarantorCode, rightsHolderCode,
-                selfSelectedRightsHolderCode, requireAbsSelection, null);
+                selfSelectedRightsHolderCode, null);
     }
 
     /**
@@ -738,16 +740,15 @@ class SecurityPoolCheckRules {
      * @param guarantorCode 担保人代码
      * @param rightsHolderCode 普通权益人代码
      * @param selfSelectedRightsHolderCode 自选权益人代码
-     * @param requireAbsSelection ABS 是否需要选择主体
      * @param selected 页面已选主体
      * @return 本次快照使用的主体名称
      */
     RatingSelection applySelectedRatingCompanyInternal(
             SecurityInfoBo securityInfo, String guarantorCode, String rightsHolderCode,
-            String selfSelectedRightsHolderCode, boolean requireAbsSelection, RatingCompanySelectionReq selected) {
+            String selfSelectedRightsHolderCode, RatingCompanySelectionReq selected) {
         // 单券选择按原有候选来源读取
         return applySelectedRatingCompanyInternal(securityInfo, guarantorCode, rightsHolderCode,
-                selfSelectedRightsHolderCode, requireAbsSelection, selected, null);
+                selfSelectedRightsHolderCode, selected, null);
     }
 
     /**
@@ -755,22 +756,21 @@ class SecurityPoolCheckRules {
      *
      * 执行顺序：
      * 1. 需要默认担保人时从候选中补入担保人，对 ABS 显式选择的担保人单独校验并填写担保人字段
-     * 2. 已提供评级主体对象时，按 ABS 或普通担保债分别应用选择，ABS 预览可留空但必填入口校验缺失
-     * 3. ABS 未提供评级主体对象时，核对关联权益人和自选权益人，按默认候选及自选优先规则填写发行主体五字段
+     * 2. 已提供评级主体对象时，按 ABS 或普通担保债分别应用选择，ABS 未选时清空主体和评级
+     * 3. ABS 未提供评级主体对象或主体已锁定时，核对关联权益人和自选权益人，按自选优先规则填写发行主体五字段
      * 4. 其他证券按明确选择的担保人填写评级字段，无担保时清空担保人相关字段
      *
      * @param securityInfo 当前证券信息
      * @param guarantorCode 担保人代码
      * @param rightsHolderCode 普通权益人代码
      * @param selfSelectedRightsHolderCode 自选权益人代码
-     * @param requireAbsSelection ABS 是否需要选择主体
      * @param selected 页面已选主体
      * @param batchData 批次数据
      * @return 本次快照使用的主体名称
      */
     RatingSelection applySelectedRatingCompanyInternal(
             SecurityInfoBo securityInfo, String guarantorCode, String rightsHolderCode,
-            String selfSelectedRightsHolderCode, boolean requireAbsSelection, RatingCompanySelectionReq selected,
+            String selfSelectedRightsHolderCode, RatingCompanySelectionReq selected,
             BatchSecurityCheckData batchData) {
         // 1. 需要默认担保人时从候选中补入担保人，对 ABS 显式选择的担保人单独校验并填写担保人字段
         boolean abs = CreditBondSpecialInboundRule.isAbs(securityInfo);
@@ -792,22 +792,38 @@ class SecurityPoolCheckRules {
             fillSelectedRatingCompany(securityInfo, guarantor.getCompanyCode(),
                     guarantor.getCompanyName(), guarantor.getInnerRating());
         }
-        // 2. 已提供评级主体对象时，按 ABS 或普通担保债分别应用选择，ABS 预览可留空但必填入口校验缺失
-        if (selected != null) {
-            RatingSelection result = new RatingSelection();
-            // 预览允许空选择，下一步和正式提交才要求主体必填
-            if (abs && emptyToNull(selected.getCompanyCode()) == null) {
-                if (requireAbsSelection) {
-                    throw new BizException("请选择权益人或自选权益人");
-                }
-                // 预览允许暂时清空，只修改本次对象，不改动已生效主档身份
-                securityInfo.setIssuer(null);
-                securityInfo.setIssuerCode(null);
-                securityInfo.setRatingBondissuer(null);
-                securityInfo.setRatingBondissuerAgency(null);
-                securityInfo.setInnerIssuerRating(null);
-                return result;
+        // 2. 空选择只清空本次评级主体，不能沿用主档或候选中的评分
+        RatingSelection result = new RatingSelection();
+        if (abs && (selected == null
+                ? !StringUtils.hasText(rightsHolderCode) && !StringUtils.hasText(selfSelectedRightsHolderCode)
+                : !StringUtils.hasText(selected.getCompanyCode()))) {
+            securityInfo.setIssuer(null);
+            securityInfo.setIssuerCode(null);
+            securityInfo.setRatingBondissuer(null);
+            securityInfo.setRatingBondissuerAgency(null);
+            securityInfo.setInnerIssuerRating(null);
+            return result;
+        }
+        // 锁定的主体用服务端候选核实评分，不能通过页面传入其他评分
+        boolean locked = abs && selected != null && StringUtils.hasText(securityInfo.getWindCode())
+                && (batchData == null
+                ? absIdentityService.isOccupiedIdentity(securityInfo.getWindCode(), selected.getCompanyCode())
+                : batchData.absIdentities.getOrDefault(securityInfo.getWindCode(), Collections.emptyList())
+                        .stream().anyMatch(row -> selected.getCompanyCode().equals(row.getCompanyCode())));
+        if (locked) {
+            String code = StringUtils.hasText(selfSelectedRightsHolderCode) ? selfSelectedRightsHolderCode : rightsHolderCode;
+            if (StringUtils.hasText(code) && !selected.getCompanyCode().equals(code.trim())) {
+                throw new BizException("权益人代码与锁定主体不一致");
             }
+            if (!StringUtils.hasText(code)) {
+                if (StringUtils.hasText(selected.getSelfSelectedRightsHolderName())) {
+                    selfSelectedRightsHolderCode = selected.getCompanyCode();
+                } else {
+                    rightsHolderCode = selected.getCompanyCode();
+                }
+            }
+        }
+        if (selected != null && !locked) {
             result.rightsHolderName = selected.getRightsHolderName();
             result.selfSelectedRightsHolderName = selected.getSelfSelectedRightsHolderName();
             if (abs) {
@@ -821,8 +837,7 @@ class SecurityPoolCheckRules {
             }
             return result;
         }
-        RatingSelection result = new RatingSelection();
-        // 3. ABS 未提供评级主体对象时，核对关联权益人和自选权益人，按默认候选及自选优先规则填写发行主体五字段
+        // 3. ABS 未提供评级主体对象或主体已锁定时，核对关联权益人和自选权益人，按自选优先规则填写发行主体五字段
         if (abs) {
             RelatedRatingCompanyDto rightsHolder = null;
             SelfSelectedRightsHolderDto selfSelected = null;
@@ -851,16 +866,6 @@ class SecurityPoolCheckRules {
                     throw new BizException("所选自选权益人不存在或已失效");
                 }
                 result.selfSelectedRightsHolderName = selfSelected.getCompanyName();
-            }
-            if (rightsHolder == null && selfSelected == null) {
-                // 前端未传选择时，直接采用关联评级主体接口返回的首条，不按关系类型二次筛选
-                rightsHolder = queryFirstRelatedRatingCompany(securityInfo.getWindCode(), batchData);
-                if (rightsHolder != null) {
-                    result.rightsHolderName = rightsHolder.getCompanyName();
-                }
-            }
-            if (requireAbsSelection && rightsHolder == null && selfSelected == null) {
-                throw new BizException("请选择权益人或自选权益人");
             }
             if (selfSelected != null) {
                 absIdentityService.applySelection(securityInfo, selfSelected.getCompanyCode(), selfSelected.getCompanyName(),
@@ -927,22 +932,6 @@ class SecurityPoolCheckRules {
             }
         }
         throw new BizException(errorMessage);
-    }
-
-    /**
-     * 查询关联评级主体接口返回的首条记录，不按关系类型二次筛选
-     *
-     * 执行顺序：
-     * 1. 使用当前入口已准备的候选
-     *
-     * @param securityCode 证券代码
-     * @param batchData 批次数据
-     * @return 关联主体接口返回的第一条记录，无候选时为空
-     */
-    private RelatedRatingCompanyDto queryFirstRelatedRatingCompany(String securityCode, BatchSecurityCheckData batchData) {
-        // 使用当前入口已准备的候选
-        List<RelatedRatingCompanyDto> records = relatedRatingCompanies(securityCode, batchData);
-        return records.isEmpty() ? null : records.get(0);
     }
 
     /**
@@ -2451,13 +2440,13 @@ class SecurityPoolCheckRules {
      *
      * 调入信用债大库池时，按债券的「主体内评分档 × 期限档」查矩阵得到允许调入的池列表
      * 担保债取主体与担保人内评孰高后再查矩阵；
-     * ABS：所选权益人内评（自选权益人优先，复用 innerGuarantorRating）1 档只能调入一级库，缺少内评或非 1 档至少下调一级；
+     * ABS：未选权益人无准入档位，已选时按权益人内评判定，自选优先；
      * 私募发债主体内评 1 档只能调入一级库，其余至少下调一级；
      * 永续发债主体内评 1 档下调一级（矩阵最好档再降一档且只留那一档），其余至少下调一级；
      * 次级发债主体内评 1 档只能调入一级库，2+/2/2- 下调一级（只留那一档），其余至少下调一级
      * 担保债或已在观察池：不得高于矩阵最好档，从该档开到五级
      * 已在重点观察名单：未在分级库不得新增（开关开启时强担保豁免），已在 1～4 级只能去五级。开关开启时池间调入限制仅对强担保豁免 restricted 池，禁止池仍全局拦截。可转债/可交换债/CRMW 不适用信用债 1～5
-     * 正式证券无内评禁止入信用债 1～5 级；临时代码默认档 4
+     * 正式证券无内评和未选权益人的 ABS 不能调入信用债 1～5 级，其他临时代码缺评按 4 档
      * 期限为空默认最长档（期限&gt;5）继续走矩阵，不跳过
      * 境外债目标池不走本规则。仅调入校验
      *
@@ -2503,11 +2492,13 @@ class SecurityPoolCheckRules {
         if (restrictedFail != null) {
             return restrictedFail;
         }
-        // 临时代码默认档 4，担保债取孰高
+        // 未选权益人的 ABS 不套默认档，也不借用担保人评分
         String gradeCode = resolveMatrixGradeCode(sec, ctx.getBatchData());
         if (gradeCode == null) {
-            return CreditBondSpecialInboundRule.isAbs(sec)
-                    ? "所选权益人无内评分" : "主体无内评分";
+            if (CreditBondSpecialInboundRule.isAbs(sec)) {
+                return StringUtils.hasText(sec.getIssuerCode()) ? "所选权益人无内评分" : ABS_NO_SELECTION;
+            }
+            return "主体无内评分";
         }
         // 5. 含权口径取剩余期限年（date_exists_str 解析，含权/回购已是年）；算不出期限时按最长档继续走矩阵，不跳过
         String bucketCode = matchTermBucket(CreditBondRemainTermUtil.resolveRemainTermYears(sec), ctx.getBatchData());
@@ -2614,7 +2605,7 @@ class SecurityPoolCheckRules {
     /**
      * 查矩阵用内评档：先取主档发行人内评；临时代码默认 4，担保债再与担保人内评取孰高
      *
-     * ABS 的评级主体固定写在发行人字段，担保人三字段为空，因此走到这里只会用到发行人内评，无需单独分支
+     * ABS 使用权益人内评，未选权益人时不使用临时券默认档或担保人内评
      *
      * 执行顺序：
      * 1. 缺少本批分档索引时，按单券方式取得当前证券的矩阵内评档级
@@ -2631,7 +2622,7 @@ class SecurityPoolCheckRules {
      *
      * 执行顺序：
      * 1. 空串视为无内评
-     * 2. 临时代码占位常无内评，默认最低档 4
+     * 2. 临时代码缺内评时使用档 4，未选权益人的 ABS 除外
      *
      * @param sec 证券主数据
      * @param data 本批共享数据
@@ -2640,8 +2631,9 @@ class SecurityPoolCheckRules {
     String resolveMatrixGradeCode(SecurityInfoBo sec, BatchSecurityCheckData data) {
         // 1. 空串视为无内评
         String gradeCode = normalizeGradeCode(sec.getInnerIssuerRating());
-        // 2. 临时代码占位常无内评，默认最低档 4
-        if (gradeCode == null && isTemporarySecurity(sec)) {
+        // 2. 临时代码缺内评时使用档 4，未选权益人的 ABS 除外
+        if (gradeCode == null && isTemporarySecurity(sec)
+                && (!CreditBondSpecialInboundRule.isAbs(sec) || StringUtils.hasText(sec.getIssuerCode()))) {
             gradeCode = "4";
         }
         if (gradeCode != null && CreditBondSpecialInboundRule.isGuaranteed(sec)

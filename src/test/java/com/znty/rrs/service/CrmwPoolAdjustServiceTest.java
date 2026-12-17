@@ -101,7 +101,7 @@ public class CrmwPoolAdjustServiceTest {
         SecurityInfoBo securityInfo = new SecurityInfoBo();
         securityInfo.setWindCode("BOND001");
         when(securityPoolAdjustService.applySelectedRatingCompany(
-                securityInfo, "C10008", null, null, false)).thenAnswer(invocation -> {
+                securityInfo, "C10008", null, null)).thenAnswer(invocation -> {
                     securityInfo.setGuarantor("测试担保人");
                     securityInfo.setGuarantorId("C10008");
                     securityInfo.setInnerGuarantorRating("1");
@@ -109,7 +109,7 @@ public class CrmwPoolAdjustServiceTest {
                 });
 
         ReflectionTestUtils.invokeMethod(service, "applySelectedRatingCompany",
-                securityInfo, "C10008", null, null, false);
+                securityInfo, "C10008", null, null);
 
         assertThat(securityInfo.getGuarantor()).isEqualTo("测试担保人");
         assertThat(securityInfo.getGuarantorId()).isEqualTo("C10008");
@@ -125,11 +125,11 @@ public class CrmwPoolAdjustServiceTest {
         SecurityInfoBo securityInfo = new SecurityInfoBo();
         securityInfo.setWindCode("BOND001");
         when(securityPoolAdjustService.applySelectedRatingCompany(
-                securityInfo, "C10007", null, null, false))
+                securityInfo, "C10007", null, null))
                 .thenThrow(new BizException("所选担保人不属于当前证券"));
 
         assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(
-                service, "applySelectedRatingCompany", securityInfo, "C10007", null, null, false))
+                service, "applySelectedRatingCompany", securityInfo, "C10007", null, null))
                 .isInstanceOf(BizException.class)
                 .hasMessage("所选担保人不属于当前证券");
     }

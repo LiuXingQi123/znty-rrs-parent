@@ -457,8 +457,14 @@ public class HsPoolExcelExportServiceTest {
             HsPoolExportRowDto sz = row(); sz.setSecurityCode("220001.SZ");
             HsPoolExportRowDto ib = row(); ib.setSecurityCode("112001.IB");
             HsPoolExportRowDto bj = row(); bj.setSecurityCode("830001.BJ");
+            HsPoolExportRowDto hk = row(); hk.setSecurityCode("00700.HK");
+            HsPoolExportRowDto otc = row(); otc.setSecurityCode("OTC001.OTC");
+            HsPoolExportRowDto jwcw = row(); jwcw.setSecurityCode("JW0001.JW");
             HsPoolExportRowDto other = row(); other.setSecurityCode("US0001.N");
-            when(exportMapper.queryFullExportRowList(15L, false)).thenReturn(Arrays.asList(exportRow, sz, ib, bj, other));
+            HsPoolExportRowDto unknown = row(); unknown.setSecurityCode("UNK001.XX");
+            HsPoolExportRowDto missing = row(); missing.setSecurityCode("MISS01.XX");
+            when(exportMapper.queryFullExportRowList(15L, false))
+                    .thenReturn(Arrays.asList(exportRow, sz, ib, bj, hk, otc, jwcw, other, unknown, missing));
             Date endTime = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").parse("2026-08-31 10:30:00");
 
             CommonFileDto file = service.exportManual(Collections.singletonList(15L), null, endTime);
@@ -471,13 +477,18 @@ public class HsPoolExcelExportServiceTest {
             try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
                 assertThat(workbook.getSheet("恒生债池").getRow(0).getCell(0).getStringCellValue())
                         .isEqualTo("证券名称");
-                assertThat(workbook.getSheet("恒生债池").getLastRowNum()).isEqualTo(5);
+                assertThat(workbook.getSheet("恒生债池").getLastRowNum()).isEqualTo(10);
                 assertThat(workbook.getSheet("恒生债池").getRow(1).getCell(3).getStringCellValue()).isEqualTo("1");
                 assertThat(workbook.getSheet("恒生债池").getRow(2).getCell(3).getStringCellValue()).isEqualTo("2");
-                assertThat(workbook.getSheet("恒生债池").getRow(3).getCell(3).getStringCellValue()).isEqualTo("4");
-                assertThat(workbook.getSheet("恒生债池").getRow(4).getCell(3).getStringCellValue()).isEqualTo("6");
-                assertThat(workbook.getSheet("恒生债池").getRow(5).getCell(1).getStringCellValue()).isEqualTo("US0001");
-                assertThat(workbook.getSheet("恒生债池").getRow(5).getCell(3).getStringCellValue()).isEqualTo("99999");
+                assertThat(workbook.getSheet("恒生债池").getRow(3).getCell(3).getStringCellValue()).isEqualTo("5");
+                assertThat(workbook.getSheet("恒生债池").getRow(4).getCell(3).getStringCellValue()).isEqualTo("j");
+                assertThat(workbook.getSheet("恒生债池").getRow(5).getCell(3).getStringCellValue()).isEqualTo("H");
+                assertThat(workbook.getSheet("恒生债池").getRow(6).getCell(3).getStringCellValue()).isEqualTo("6");
+                assertThat(workbook.getSheet("恒生债池").getRow(7).getCell(3).getStringCellValue()).isEqualTo("400");
+                assertThat(workbook.getSheet("恒生债池").getRow(8).getCell(1).getStringCellValue()).isEqualTo("US0001");
+                assertThat(workbook.getSheet("恒生债池").getRow(8).getCell(3).getStringCellValue()).isEqualTo("99999");
+                assertThat(workbook.getSheet("恒生债池").getRow(9).getCell(3).getStringCellValue()).isEqualTo("0");
+                assertThat(workbook.getSheet("恒生债池").getRow(10).getCell(3).getStringCellValue()).isEqualTo("0");
             }
             try (Stream<Path> paths = Files.list(outputDir)) {
                 assertThat(paths.count()).isZero();
@@ -522,11 +533,20 @@ public class HsPoolExcelExportServiceTest {
     private void inject(AbstractHsPoolExcelExportService service, HsPoolExcelExportMapper exportMapper,
                         ScheduledTaskMapper taskMapper, Path outputDir) {
         SecurityMarketService markets = mock(SecurityMarketService.class);
-        when(markets.queryMarketCodeMap(org.mockito.ArgumentMatchers.anyList())).thenAnswer(invocation -> {
+        when(markets.queryRawMarketCodeMap(org.mockito.ArgumentMatchers.anyList())).thenAnswer(invocation -> {
             Map<String, String> values = new HashMap<>();
             for (String code : (List<String>) invocation.getArgument(0)) {
-                String market = "112001.IB".equals(code) ? "NIB" : "220001.SZ".equals(code) ? "SZSE"
-                        : "830001.BJ".equals(code) ? "BSE" : "US0001.N".equals(code) ? "OTHER" : "SSE";
+                if ("MISS01.XX".equals(code)) {
+                    continue;
+                }
+                String market = "112001.IB".equals(code) ? "NIB"
+                        : "220001.SZ".equals(code) ? "SZSE"
+                        : "830001.BJ".equals(code) ? "BSE"
+                        : "00700.HK".equals(code) ? "HKEX"
+                        : "OTC001.OTC".equals(code) ? "OTC"
+                        : "JW0001.JW".equals(code) ? "JWCW"
+                        : "US0001.N".equals(code) ? "OTHER"
+                        : "UNK001.XX".equals(code) ? "UNKNOWN" : "SSE";
                 values.put(code, market);
             }
             return values;

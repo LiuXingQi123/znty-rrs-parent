@@ -13,6 +13,7 @@ import com.znty.rrs.entity.forbiddenpooladjust.ForbiddenPoolAdjustCheckReq;
 import com.znty.rrs.entity.forbiddenpooladjust.ForbiddenPoolAdjustSubmitReq;
 import com.znty.rrs.entity.forbiddenpooladjust.CompanyAdjustCheckContext;
 import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportDto;
+import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportItemDto;
 import com.znty.rrs.entity.securitypoolexcelimport.PoolMemberDto;
 import com.znty.rrs.entity.securitypoolexcelimport.CompanyImportMatchDto;
 import com.znty.rrs.entity.securitypoolexcelimport.SecurityPoolExcelImportReq;
@@ -1462,6 +1463,7 @@ public class SecurityPoolExcelImportServiceTest {
         SecurityInfoBo master = new SecurityInfoBo();
         master.setWindCode("ABS1");
         master.setSecurityType("abs");
+        master.setAbsFlag(1);
         BatchSecurityCheckData data = new BatchSecurityCheckData();
         data.securities.put("ABS1", master);
         SelfSelectedRightsHolderDto candidate = new SelfSelectedRightsHolderDto();
@@ -1487,6 +1489,7 @@ public class SecurityPoolExcelImportServiceTest {
         SecurityInfoBo abs = new SecurityInfoBo();
         abs.setWindCode("ABS1");
         abs.setSecurityType("abs");
+        abs.setAbsFlag(1);
         RelatedRatingCompanyDto first = new RelatedRatingCompanyDto();
         first.setCompanyCode("A");
         RelatedRatingCompanyDto second = new RelatedRatingCompanyDto();
@@ -1889,6 +1892,21 @@ public class SecurityPoolExcelImportServiceTest {
         assertEquals(null, bondItem.getFld020());
     }
 
+    /** 导入明细空选行不取主档历史评分 */
+    @Test
+    public void importedRowsShouldKeepEmptyRatingWhenUnselected() {
+        BatchSecurityCheckData data = new BatchSecurityCheckData();
+        SecurityPoolExcelImportItemDto empty = new SecurityPoolExcelImportItemDto();
+        empty.setSecurityCode("ABS2");
+        SecurityInfoBo bond = new SecurityInfoBo();
+        bond.setWindCode("ABS2");
+        bond.setAbsFlag(1);
+        bond.setInnerIssuerRating("2");
+        data.securities.put("ABS2", bond);
+        ReflectionTestUtils.invokeMethod(service, "fillLoadedRatingCompanies", Collections.singletonList(empty), data);
+        assertEquals(null, empty.getRatingCompanyInnerRating());
+    }
+
     /** ABS 导入按行分别传递担保人编码和普通权益人编码 */
     @Test
     public void applyImportedRatingCompanyShouldKeepAbsGuarantorSeparate() {
@@ -1914,6 +1932,18 @@ public class SecurityPoolExcelImportServiceTest {
         assertEquals("GUARANTOR", check.getGuarantorCode());
         assertEquals("RIGHTS", submit.getRightsHolderCode());
         assertEquals("GUARANTOR", submit.getGuarantorCode());
+
+        // 清空权益人后仍保留单独选择的担保人，校验和提交都不再补首项
+        item.setFld011(null);
+        ReflectionTestUtils.invokeMethod(service, "applyImportedRatingCompany", check, item, data);
+        ReflectionTestUtils.invokeMethod(service, "applyImportedRatingCompany", submit, item, data);
+        assertEquals(null, check.getRightsHolderCode());
+        assertEquals(null, submit.getSelectedRatingCompany().getCompanyCode());
+        assertEquals(null, submit.getSelectedRatingCompany().getInnerRating());
+        assertEquals("GUARANTOR", submit.getGuarantorCode());
+        item.setFld020(null);
+        assertThrows(BizException.class, () -> ReflectionTestUtils.invokeMethod(
+                service, "applyImportedRatingCompany", submit, item, data));
     }
 
     /** 构造已按关联主体接口顺序返回的测试数据。 */

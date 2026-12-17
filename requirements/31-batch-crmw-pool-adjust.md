@@ -62,7 +62,7 @@
 
 - `checkAdjust` 逐组合组装与单笔相同的 `AdjustCheckReq`，调用 `CrmwPoolAdjustService.checkBatchAdjust`，完整复用单笔校验并追加批量候选；结果项身份、流程候选与 `warnings` 透传单笔返回，不在批量侧重写规则。调入「已在池」按凭证+标的组合判断。
 - 校验结果把可调整项放在前面，不可调整项放在末尾，两类各自保留校验顺序，同组明细使用同一底色。支持逐行勾选和表头全选，默认勾选全部可调整项。提交只包含已勾选项。选中一组中的任意一行时，该组的其他可调整项须一并勾选，审批流程只确认已勾选的手工主项。
-- CRMW 单笔 `AdjustCheckReq` 和 `CrmwPoolAdjustSubmitReq` 均接收 `guarantorCode`、`rightsHolderCode`、`selfSelectedRightsHolderCode`；批量编排层按标的类型透传实际选中的评级主体。ABS 自选权益人优先，两者均未选时阻断。目标池仍不是信用债大库，不走主体债矩阵；`releaseRules=yes` 仅在提交时把说明追加到调整意见/调整说明，**不改变**单笔校验结果。
+- CRMW 单笔 `AdjustCheckReq` 和 `CrmwPoolAdjustSubmitReq` 均接收 `guarantorCode`、`rightsHolderCode`、`selfSelectedRightsHolderCode`；批量编排层按标的类型透传实际选中的评级主体。ABS 在普通池或 CRMW 池有效在库且已绑定权益人，或在途申请（00/11）已选权益人时，调入和调出都必须沿用该主体及其评分。页面锁定权益人和自选权益人，后端拒绝清空或换选。仅在库但未绑定、也没有在途已选主体时，两项可选可清空。自选优先，两项都为空时主体内评分为空。目标池仍不是信用债大库，不走主体债矩阵；`releaseRules=yes` 仅在提交时把说明追加到调整意见/调整说明，**不改变**单笔校验结果。
 - `addAdjustLog` 按组合分组后委托 `submitAdjustLog`，整批共享附件与 `BatchNoContext`。
 - 手工项 `adjustType=手动批量调整`；批次号前缀仍为 `CRMW`。
 - 整批一个事务；约 30 秒防重复键含 `crmwScode`。

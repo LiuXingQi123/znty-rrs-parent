@@ -319,7 +319,7 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
         for (HsPoolExportRowDto row : rows) {
             codes.add(row.getSecurityCode());
         }
-        Map<String, String> markets = securityMarketService.queryMarketCodeMap(codes);
+        Map<String, String> markets = securityMarketService.queryRawMarketCodeMap(codes);
         for (HsPoolExportRowDto row : rows) {
             row.setMarketCode(markets.get(row.getSecurityCode()));
         }
@@ -555,7 +555,7 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
                             + sheetOwners.get(sheetKey) + "，当前池=" + pool.getPoolId() + "-" + pool.getPoolName());
                 }
                 // 4. 写入记录并累计行数，全量去重，增量保留同一证券的多次调库事件
-                rowCount += writePoolRows(sheet, poolRows, !isIncrement());
+                rowCount += writePoolRows(sheet, poolRows, !isIncrement(), detail);
             }
         }
         // 5. 没有生成任何工作表时创建带表头的空池工作表
@@ -630,9 +630,10 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
      * @param sheet 当前工作表
      * @param rows 当前投资池原始数据
      * @param deduplicate 是否按市场和证券代码去重
+     * @param detail 任务过程日志
      * @return 实际写入行数
      */
-    private int writePoolRows(Sheet sheet, List<HsPoolExportRowDto> rows, boolean deduplicate) {
+    private int writePoolRows(Sheet sheet, List<HsPoolExportRowDto> rows, boolean deduplicate, TaskDetailLog detail) {
         if (rows == null) {
             return 0;
         }
@@ -641,7 +642,7 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
         Set<String> seen = new HashSet<>();
         for (HsPoolExportRowDto row : rows) {
             // 1. 按当前记录所属市场生成恒生行
-            List<String[]> marketRows = markets(row);
+            List<String[]> marketRows = markets(row, detail);
             for (String[] market : marketRows) {
                 if (deduplicate && !seen.add(market[0] + "|" + market[1])) {
                     continue;
@@ -660,50 +661,88 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
     }
 
     /**
-     * 将当前证券代码转换为恒生市场编码与无后缀代码组合
+     * 将当前证券代码转换为恒生导出市场编码与无后缀代码组合
      *
      * 执行顺序：
-     * 1. 按当前记录唯一市场写出代码
-     * 2. 将当前证券代码转换为恒生市场编码与无后缀代码组合
+     * 1. 先将平台市场编码映射到恒生基础市场枚举，缺失或未知时兜底为 UNKNOWN 并记告警日志
+     * 2. 再按老系统恒生导出规则转为 Excel 实际写入的市场值并去掉代码后缀
      *
      * @param row 证券原始行
+     * @param detail 任务过程日志
      * @return 市场拆分行
      */
-    private List<String[]> markets(HsPoolExportRowDto row) {
+    private List<String[]> markets(HsPoolExportRowDto row, TaskDetailLog detail) {
         List<String[]> result = new ArrayList<>();
+        String rawMarket = row.getMarketCode();
         HsMarketCode hsMarket;
-        switch (row.getMarketCode()) {
-            case "SSE":
-                hsMarket = HsMarketCode.SHANGHAI_STOCK_EXCHANGE;
-                break;
-            case "SZSE":
-                hsMarket = HsMarketCode.SHENZHEN_STOCK_EXCHANGE;
-                break;
-            case "NIB":
-                hsMarket = HsMarketCode.INTERBANK_MARKET;
-                break;
-            case "BSE":
-                hsMarket = HsMarketCode.BEIJING_STOCK_EXCHANGE;
-                break;
-            case "HKEX":
-                hsMarket = HsMarketCode.HONG_KONG_STOCK_EXCHANGE;
-                break;
-            case "OTC":
-                hsMarket = HsMarketCode.OTC_MARKET;
-                break;
-            case "JWCW":
-                hsMarket = HsMarketCode.JWCW_MARKET;
-                break;
-            case "QDII":
-            case "OTHER":
-                hsMarket = HsMarketCode.OTHER_QDII_MARKET;
-                break;
-            default:
-                throw new BizException("恒生导出不支持市场：" + row.getSecurityCode() + "，" + row.getMarketCode());
+        if (!StringUtils.hasText(rawMarket)) {
+            hsMarket = HsMarketCode.UNKNOWN;
+            if (detail != null) {
+                detail.line("WARN", "证券市场缺失，已按 0 导出：代码=" + row.getSecurityCode());
+            }
+        } else {
+            switch (rawMarket.trim()) {
+                case "SSE":
+                    hsMarket = HsMarketCode.SHANGHAI_STOCK_EXCHANGE;
+                    break;
+                case "SZSE":
+                    hsMarket = HsMarketCode.SHENZHEN_STOCK_EXCHANGE;
+                    break;
+                case "NIB":
+                    hsMarket = HsMarketCode.INTERBANK_MARKET;
+                    break;
+                case "BSE":
+                    hsMarket = HsMarketCode.BEIJING_STOCK_EXCHANGE;
+                    break;
+                case "HKEX":
+                    hsMarket = HsMarketCode.HONG_KONG_STOCK_EXCHANGE;
+                    break;
+                case "OTC":
+                    hsMarket = HsMarketCode.OTC_MARKET;
+                    break;
+                case "JWCW":
+                    hsMarket = HsMarketCode.JWCW_MARKET;
+                    break;
+                case "QDII":
+                case "OTHER":
+                    hsMarket = HsMarketCode.OTHER_QDII_MARKET;
+                    break;
+                default:
+                    hsMarket = HsMarketCode.UNKNOWN;
+                    if (detail != null) {
+                        detail.line("WARN", "证券市场未知，已按 0 导出：代码=" + row.getSecurityCode() + "，原始市场=" + rawMarket);
+                    }
+                    break;
+            }
         }
-        // 1. 按当前记录唯一市场写出代码
-        addMarket(result, hsMarket, row.getSecurityCode());
+        // 1. 按老系统恒生导出规则转为 Excel 实际写入的市场值
+        String exportMarketCode = toHsExportMarketCode(hsMarket);
+        // 2. 按当前记录唯一市场写出代码
+        addMarket(result, exportMarketCode, row.getSecurityCode());
         return result;
+    }
+
+    /**
+     * 将恒生基础市场枚举转为恒生 Excel 实际写入的市场编码
+     *
+     * 沿用老系统恒生导出的二次转换口径：港交所写 H、银行间由 4 转为 5、场外由 5 转为 6、北交所写 j，其余原样输出
+     *
+     * @param marketCode 恒生基础市场枚举
+     * @return 写入 Excel 市场名称列的最终值
+     */
+    private String toHsExportMarketCode(HsMarketCode marketCode) {
+        switch (marketCode) {
+            case HONG_KONG_STOCK_EXCHANGE:
+                return "H";
+            case INTERBANK_MARKET:
+                return "5";
+            case OTC_MARKET:
+                return "6";
+            case BEIJING_STOCK_EXCHANGE:
+                return "j";
+            default:
+                return marketCode.getCode();
+        }
     }
 
     /**
@@ -713,15 +752,15 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
      * 1. 证券代码已填写时去掉市场后缀，去掉后仍有代码才追加市场与证券代码
      *
      * @param markets 市场拆分行集合
-     * @param marketCode 恒生市场编码
+     * @param exportMarketCode 写入 Excel 的恒生市场编码
      * @param code 证券代码
      */
-    private void addMarket(List<String[]> markets, HsMarketCode marketCode, String code) {
+    private void addMarket(List<String[]> markets, String exportMarketCode, String code) {
         if (StringUtils.hasText(code)) {
             // 1. 去掉 Wind 证券代码中的市场后缀
             String securityCode = removeSecurityCodeSuffix(code);
             if (StringUtils.hasText(securityCode)) {
-                markets.add(new String[]{marketCode.getCode(), securityCode});
+                markets.add(new String[]{exportMarketCode, securityCode});
             }
         }
     }

@@ -54,12 +54,13 @@
                 #{code}
             </foreach>
         )
-        <!-- 合并当前在库已确认主体、在池未确认记录和普通及 CRMW 在途快照；全部出库且无在途时解锁 -->
+        <!-- 人工空选不占用身份，只有联动待确认日志才表示需要处理提醒 -->
         SELECT si.wind_code AS security_code
                , si.issuer_code AS company_code
                , 0 AS unconfirmed_identity
         FROM requested_security si
         WHERE si.issuer_code IS NOT NULL
+          AND TRIM(si.issuer_code) != ''
           AND (
               EXISTS (
                   SELECT 1
@@ -74,30 +75,21 @@
                   WHERE ps.security_code = si.wind_code
                     AND ps.audit_status = '20'
                     AND ps.is_deleted = 0
-              )
-          )
-        UNION ALL
-        SELECT si.wind_code
-               , NULL
-               , 1
-        FROM requested_security si
-        WHERE si.issuer_code IS NULL
-          AND (
-              EXISTS (
-                  SELECT 1
-                  FROM ip_pool_status ps
-                  WHERE ps.security_code = si.wind_code AND ps.audit_status = '20' AND ps.is_deleted = 0
-              )
-              OR EXISTS (
-                  SELECT 1
-                  FROM ip_pool_status_crmw ps
-                  WHERE ps.security_code = si.wind_code AND ps.audit_status = '20' AND ps.is_deleted = 0
               )
           )
         UNION ALL
         SELECT log.security_code
+               , NULL
+               , 1
+        FROM ip_adjust_log log
+        INNER JOIN requested_security si ON si.wind_code = log.security_code
+        WHERE log.flow_type = 'absIdentityPending'
+          AND log.audit_status IN ('00', '11')
+          AND log.is_deleted = 0
+        UNION ALL
+        SELECT log.security_code
                , snap.issuer_code
-               , NULLIF(TRIM(snap.issuer_code), '') IS NULL
+               , 0
         FROM ip_adjust_log log
         LEFT JOIN ip_adjust_security_snapshot snap ON snap.adjust_log_id = log.id
                                                    AND snap.wind_code = log.security_code
@@ -108,11 +100,12 @@
         </foreach>
           AND log.audit_status IN ('00', '11')
           AND log.is_deleted = 0
+          AND NULLIF(TRIM(snap.issuer_code), '') IS NOT NULL
           AND (log.pool_type IS NULL OR log.pool_type != 'crmw' OR log.crmw_scode IS NULL)
         UNION ALL
         SELECT log.security_code
                , snap.issuer_code
-               , NULLIF(TRIM(snap.issuer_code), '') IS NULL
+               , 0
         FROM ip_adjust_log log
         LEFT JOIN ip_adjust_security_snapshot_crmw snap ON snap.adjust_log_id = log.id
                                                         AND snap.wind_code = log.security_code
@@ -123,6 +116,7 @@
         </foreach>
           AND log.audit_status IN ('00', '11')
           AND log.is_deleted = 0
+          AND NULLIF(TRIM(snap.issuer_code), '') IS NOT NULL
           AND log.pool_type = 'crmw'
           AND log.crmw_scode IS NOT NULL
     </select>

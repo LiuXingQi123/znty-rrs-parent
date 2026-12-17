@@ -3,6 +3,7 @@ package com.znty.rrs.entity.stocksecuritybatchadjust;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 import com.znty.rrs.entity.bo.SecurityInfoBo;
+import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderDto;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -16,6 +17,9 @@ public class StockSecurityBatchCandidateDto {
 
     /** 在库或在途占用的 ABS 主体，全部出清后为空 */
     private SecurityInfoBo absIdentity;
+
+    /** ABS 实际发行人展示用评级（未选权益人时仅前端展示，不参与信用债大库矩阵判定） */
+    private SelfSelectedRightsHolderDto absIssuerRating;
 
     /** 证券代码 */
     private String securityCode;

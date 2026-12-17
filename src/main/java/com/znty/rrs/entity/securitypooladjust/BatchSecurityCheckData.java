@@ -165,7 +165,7 @@ public class BatchSecurityCheckData {
         /** 主档确认或在途申请使用的 ABS 主体 */
         private String companyCode;
 
-        /** 是否已有在库或在途记录但尚未确认主体 */
+        /** 是否有自动联动待确认流程 */
         private boolean unconfirmedIdentity;
 
         /** 池 ID */

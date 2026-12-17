@@ -515,12 +515,12 @@ public class SecurityPoolExcelImportService {
                 continue;
             }
             item.setFld020(guarantor == null ? null : guarantor.getCompanyCode());
-            if (!candidates.isEmpty()) {
+            // 已占用时只展示实际主体，未占用才预选第一条
+            SecurityInfoBo identity = identities.get(code);
+            if (identity == null && !candidates.isEmpty()) {
                 item.setFld011(candidates.get(0).getCompanyCode());
                 item.setFld012(candidates.get(0).getCompanyName());
             }
-            // ABS 权益人继续优先使用已确认或占用的身份
-            SecurityInfoBo identity = identities.get(code);
             if (identity != null) {
                 if (candidates.stream().anyMatch(candidate -> candidate.getCompanyCode().equals(identity.getIssuerCode()))) {
                     item.setFld011(identity.getIssuerCode());
@@ -671,13 +671,14 @@ public class SecurityPoolExcelImportService {
                 Collections.singletonList(securityCode), selfSelected);
         String masterCode = ratingData.resolveExcelSecurityCode(securityCode);
         // 按传入的证券与候选校验本行选择，回填名称及评级
-        if (resolveImportedRatingCompany(selection, false, ratingData.securities.get(masterCode),
+        RatingCompany company = resolveImportedRatingCompany(selection, false, ratingData.securities.get(masterCode),
                 ratingData.ratingCompanies.getOrDefault(masterCode, Collections.emptyList()),
                 // null 安全 trim，空白返回空串
-                () -> ratingData.selfSelectedCompanies.get(trimToEmpty(selection.getFld013()))) == null) {
+                () -> ratingData.selfSelectedCompanies.get(trimToEmpty(selection.getFld013())));
+        if (company == null) {
             throw new BizException("证券不存在或已失效，不能选择评级主体");
         }
-        // 5. 保存本行选择并清空需要重新生成的校验结果
+        // 5. 保存本行选择并清空需要重新生成的校验结果（在库/在途主体冲突由后续校验与提交阶段统一提示）
         Date now = new Date();
         selection.setUpdtTime(now);
         if (securityPoolExcelImportMapper.editRatingCompany(selection) == 0) {
@@ -2992,7 +2993,7 @@ public class SecurityPoolExcelImportService {
      * 4. 回填已核实的选择，自选权益人优先作为评级主体
      *
      * @param item 当前调整项
-     * @param requireSelection 是否执行主体必填检查
+     * @param requireSelection 是否执行担保人必填检查
      * @param securityInfo 标的证券资料
      * @param companies 主体列表
      * @param lookupSelfSelected 按需提供所需数据的函数
@@ -3051,8 +3052,8 @@ public class SecurityPoolExcelImportService {
             throw new BizException("请选择担保人");
         }
         item.setFld020(absGuarantorCode);
-        if (requireSelection && selected == null && selfSelected == null && (abs || (guaranteed && hasRelated))) {
-            throw new BizException(abs ? "请选择权益人或自选权益人" : "请选择担保人");
+        if (requireSelection && !abs && guaranteed && hasRelated && selected == null) {
+            throw new BizException("请选择担保人");
         }
         // 4. 回填已核实的选择，自选权益人优先作为评级主体
         item.setFld011(selected == null ? null : selected.getCompanyCode());

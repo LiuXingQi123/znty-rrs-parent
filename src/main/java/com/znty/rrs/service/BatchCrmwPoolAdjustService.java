@@ -19,6 +19,7 @@ import com.znty.rrs.entity.bo.InvestmentPoolBo;
 import com.znty.rrs.entity.bo.IpAdjustLogBo;
 import com.znty.rrs.entity.bo.PoolPermissionBo;
 import com.znty.rrs.entity.bo.SecurityInfoBo;
+import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderDto;
 import com.znty.rrs.entity.crmwpooladjust.AdjustCheckDto;
 import com.znty.rrs.entity.crmwpooladjust.AdjustCheckReq;
 import com.znty.rrs.entity.crmwpooladjust.AdjustSubmitDto;
@@ -1086,7 +1087,11 @@ public class BatchCrmwPoolAdjustService {
                 .map(BatchCrmwCandidateDto::getSecurityCode).distinct().collect(Collectors.toList());
         if (!absCodes.isEmpty()) {
             Map<String, SecurityInfoBo> identities = absIdentityService.queryCurrentIdentities(absCodes);
-            for (BatchCrmwCandidateDto row : list) row.setAbsIdentity(identities.get(row.getSecurityCode()));
+            Map<String, SelfSelectedRightsHolderDto> absIssuerRatings = absIdentityService.queryAbsIssuerDisplayRatings(absCodes);
+            for (BatchCrmwCandidateDto row : list) {
+                row.setAbsIdentity(identities.get(row.getSecurityCode()));
+                row.setAbsIssuerRating(absIssuerRatings.get(row.getSecurityCode()));
+            }
         }
         List<String> codes = new ArrayList<>();
         for (BatchCrmwCandidateDto dto : list) {

@@ -42,6 +42,18 @@ public class TempSecurityCodeDto {
     /** 临时关联主体名称快照 */
     private String tempCompanyNameSnapshot;
 
+    /** 临时 ABS 实际发行人代码（来自临时占位主档 abs_issuer_code） */
+    private String tempAbsIssuerCode;
+
+    /** 临时 ABS 实际发行人名称（来自临时占位主档 abs_issuer） */
+    private String tempAbsIssuer;
+
+    /** 临时 ABS 权益人代码（来自临时占位主档 issuer_code） */
+    private String tempRightsHolderCode;
+
+    /** 临时 ABS 权益人名称（来自临时占位主档 issuer） */
+    private String tempRightsHolder;
+
     /** 临时发行日期 */
     @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
     private Date tempIssueDate;

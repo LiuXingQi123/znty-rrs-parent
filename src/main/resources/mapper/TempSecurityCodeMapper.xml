@@ -20,6 +20,10 @@
                , t.temp_mitigation_code
                , t.temp_company_code
                , t.temp_company_name_snapshot
+               , si.abs_issuer_code AS tempAbsIssuerCode
+               , si.abs_issuer AS tempAbsIssuer
+               , si.issuer_code AS tempRightsHolderCode
+               , si.issuer AS tempRightsHolder
                , t.temp_issue_date
                , t.temp_maturity_date
                , t.security_name
@@ -34,6 +38,7 @@
                , t.crte_time
                , t.updt_time
         FROM rrs_temp_security_code t
+        LEFT JOIN rrs_securityinfo si ON si.wind_code = t.temp_security_code
         LEFT JOIN dict_security_type dst_temp ON dst_temp.security_type = t.temp_security_type
                                              AND dst_temp.is_deleted = 0
         LEFT JOIN dict_security_type dst ON dst.security_type = t.security_type
@@ -117,6 +122,10 @@
                , t.temp_mitigation_code
                , t.temp_company_code
                , t.temp_company_name_snapshot
+               , si.abs_issuer_code AS tempAbsIssuerCode
+               , si.abs_issuer AS tempAbsIssuer
+               , si.issuer_code AS tempRightsHolderCode
+               , si.issuer AS tempRightsHolder
                , t.temp_issue_date
                , t.temp_maturity_date
                , t.security_name
@@ -131,6 +140,7 @@
                , t.crte_time
                , t.updt_time
         FROM rrs_temp_security_code t
+        LEFT JOIN rrs_securityinfo si ON si.wind_code = t.temp_security_code
         LEFT JOIN dict_security_type dst_temp ON dst_temp.security_type = t.temp_security_type
                                              AND dst_temp.is_deleted = 0
         LEFT JOIN dict_security_type dst ON dst.security_type = t.security_type
@@ -351,18 +361,18 @@
     <insert id="addSecurityInfo">
         INSERT INTO rrs_securityinfo (
             wind_code, full_name, short_name, security_type, issuer, issuer_code
-            , firstissue_date, maturity_date, delist_date, date_exists_str, create_time, ts
-            , security_status, security_source, inner_issuer_rating, abs_flag, sec_id, market
-            , guarant_flag, yx_flag, cj_flag, private_flag, issue_type, inright_flag
-            , redemption_flag, repurchase_flag, std_credit_flag, guarantor, guarantor_id, inner_guarantor_rating
+            , abs_issuer, abs_issuer_code, firstissue_date, maturity_date, delist_date, date_exists_str
+            , create_time, ts, security_status, security_source, inner_issuer_rating, abs_flag
+            , sec_id, market, guarant_flag, yx_flag, cj_flag, private_flag
+            , issue_type, inright_flag, redemption_flag, repurchase_flag, std_credit_flag, guarantor
+            , guarantor_id, inner_guarantor_rating
         ) VALUES (
-            #{bo.securityCode}, #{bo.tempSecurityFullName}, #{bo.tempSecurityShortName}, #{bo.securityType}, #{bo.tempCompanyNameSnapshot}, #{bo.tempCompanyCode}
-            , DATE_FORMAT(#{bo.tempIssueDate}, '%Y%m%d'), DATE_FORMAT(#{bo.tempMaturityDate}, '%Y%m%d')
-            , DATE_FORMAT(#{bo.tempMaturityDate}, '%Y%m%d'), #{bo.dateExistsStr}, #{bo.updateTime}, #{bo.updateTime}
-            , 'L', #{bo.securitySource}, #{bo.innerIssuerRating}, CASE WHEN #{bo.securityType} = 'abs' THEN 1 ELSE NULL END, #{bo.secId}, #{bo.securityMarket}
-            , COALESCE(#{req.guarantFlag}, 0), COALESCE(#{req.yxFlag}, 0), COALESCE(#{req.cjFlag}, 0), COALESCE(#{req.privateFlag}, 0)
-            , CASE WHEN #{req.privateFlag} = 1 THEN '私募' ELSE NULL END, COALESCE(#{req.inrightFlag}, 0)
-            , COALESCE(#{req.redemptionFlag}, 0), COALESCE(#{req.repurchaseFlag}, 0), COALESCE(#{req.stdCreditFlag}, 0), #{bo.guarantor}, #{bo.guarantorId}, #{bo.innerGuarantorRating}
+            #{bo.securityCode}, #{bo.tempSecurityFullName}, #{bo.tempSecurityShortName}, #{bo.securityType}, #{bo.issuer}, #{bo.issuerCode}
+            , #{bo.absIssuer}, #{bo.absIssuerCode}, DATE_FORMAT(#{bo.tempIssueDate}, '%Y%m%d'), DATE_FORMAT(#{bo.tempMaturityDate}, '%Y%m%d'), DATE_FORMAT(#{bo.tempMaturityDate}, '%Y%m%d'), #{bo.dateExistsStr}
+            , #{bo.updateTime}, #{bo.updateTime}, 'L', #{bo.securitySource}, #{bo.innerIssuerRating}, CASE WHEN #{bo.securityType} = 'abs' THEN 1 ELSE NULL END
+            , #{bo.secId}, #{bo.securityMarket}, COALESCE(#{req.guarantFlag}, 0), COALESCE(#{req.yxFlag}, 0), COALESCE(#{req.cjFlag}, 0), COALESCE(#{req.privateFlag}, 0)
+            , CASE WHEN #{req.privateFlag} = 1 THEN '私募' ELSE NULL END, COALESCE(#{req.inrightFlag}, 0), COALESCE(#{req.redemptionFlag}, 0), COALESCE(#{req.repurchaseFlag}, 0), COALESCE(#{req.stdCreditFlag}, 0), #{bo.guarantor}
+            , #{bo.guarantorId}, #{bo.innerGuarantorRating}
         )
     </insert>
 

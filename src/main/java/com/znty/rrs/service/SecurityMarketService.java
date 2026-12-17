@@ -84,6 +84,42 @@ public class SecurityMarketService {
     }
 
     /**
+     * 批量查询当前代码原始市场编码，缺失或未知时不抛异常
+     *
+     * 供恒生池 Excel 导出等允许按 0 兜底输出的场景使用，不影响调库链路的严格市场校验
+     * 1. 过滤空代码并去重，按批查询证券主档与临时代码登记的原始市场
+     * 2. 每条代码保留首个非空市场并去掉首尾空白，缺失或空白时不写入结果
+     *
+     * @param windCodes Wind 代码列表
+     * @return 代码到原始市场编码的映射
+     */
+    public Map<String, String> queryRawMarketCodeMap(List<String> windCodes) {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (windCodes == null || windCodes.isEmpty()) {
+            return result;
+        }
+        // 1. 过滤空代码并去重，避免无效代码影响整批查询
+        List<String> unique = new ArrayList<>();
+        for (String code : new LinkedHashSet<>(windCodes)) {
+            if (code != null && !code.trim().isEmpty()) {
+                unique.add(code);
+            }
+        }
+        // 2. 分批查询原始市场，保留首个非空值
+        for (int offset = 0; offset < unique.size(); offset += QUERY_BATCH_SIZE) {
+            List<String> batch = unique.subList(offset, Math.min(offset + QUERY_BATCH_SIZE, unique.size()));
+            for (SecurityMarketMappingDto mapping : securityMarketMapper.queryMarketMappingList(batch)) {
+                String code = mapping.getWindCode();
+                String raw = mapping.getRawMarketCode();
+                if (code != null && !result.containsKey(code) && raw != null && !raw.trim().isEmpty()) {
+                    result.put(code, raw.trim());
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
      * 验证指定证券只有一条受支持的市场映射
      *
      * 执行顺序：

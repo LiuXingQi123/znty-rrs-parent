@@ -34,7 +34,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -75,7 +74,7 @@ public class CrmwRelatedMarketAdjustTest {
         ReflectionTestUtils.setField(service, "sysAttachmentService", mock(SysAttachmentService.class));
         ReflectionTestUtils.setField(service, "reportService", mock(ReportService.class));
         SecurityPoolAdjustService securities = mock(SecurityPoolAdjustService.class);
-        when(securities.applySelectedRatingCompany(any(), any(), any(), any(), anyBoolean()))
+        when(securities.applySelectedRatingCompany(any(), any(), any(), any()))
                 .thenReturn(new SecurityPoolAdjustService.SelectedRatingCompanyData());
         ReflectionTestUtils.setField(service, "securityPoolAdjustService", securities);
         pool = new InvestmentPoolBo();

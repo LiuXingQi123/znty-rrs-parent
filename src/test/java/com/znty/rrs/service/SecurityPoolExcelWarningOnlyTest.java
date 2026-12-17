@@ -208,6 +208,37 @@ public class SecurityPoolExcelWarningOnlyTest {
             });
         }
         assertThatThrownBy(() -> identity.validateIdentity("BOND.IB", "B")).isInstanceOf(BizException.class);
+        req.setRightsHolderCode(null);
+        for (AdjustCheckDto result : Arrays.asList(f.service.checkAdjust(req), f.service.checkBatchAdjust(req),
+                f.service.checkExcelAdjust(req))) {
+            assertThat(result.getItems()).isNotEmpty().allSatisfy(item -> {
+                assertThat(item.isCanAdjust()).isFalse();
+                assertThat(item.getFailReasons()).anyMatch(reason -> reason.contains("不能清空权益人"));
+            });
+        }
+    }
+
+    /** 未选权益人的 ABS 普通调库受矩阵限制，证券 Excel 保留提示放行 */
+    @Test
+    public void missingAbsRatingShouldRemainExcelWarning() {
+        Fixture f = new Fixture();
+        f.security.setAbsFlag(1);
+        f.security.setSecurityType("abs");
+        f.pool.setPoolType("credit_bond");
+        f.pool.setInnerSort(1);
+        when(f.mapper.queryCategoryTypeBySecurityType("abs")).thenReturn("bond");
+        AdjustCheckReq req = new AdjustCheckReq();
+        req.setSecurityCode("BOND.IB");
+        AdjustCheckReq.CheckItem item = new AdjustCheckReq.CheckItem();
+        item.setTargetPoolId(100L);
+        item.setAdjustMode("调入");
+        req.setItems(Collections.singletonList(item));
+        AdjustCheckDto normal = f.service.checkAdjust(req);
+        AdjustCheckDto excel = f.service.checkExcelAdjust(req);
+        assertThat(normal.getItems().get(0).isCanAdjust()).isFalse();
+        assertThat(normal.getItems().get(0).getFailReasons()).contains(SecurityPoolCheckRules.ABS_NO_SELECTION);
+        assertThat(excel.getItems().get(0).isCanAdjust()).isTrue();
+        assertThat(excel.getItems().get(0).getFailReasons()).contains(SecurityPoolCheckRules.ABS_NO_SELECTION);
     }
 
     @Test

@@ -64,12 +64,12 @@ public class CrmwForbiddenAutoOutMapperTest {
         createTable("rrs_crmw_pool_status_schema.sql", "ip_pool_status_crmw");
         jdbc.execute("CREATE TABLE ip_investment_pool(id BIGINT PRIMARY KEY, pool_name VARCHAR(100), pool_type VARCHAR(30), is_deleted INT)");
         jdbc.execute("CREATE TABLE ip_pool_status(id BIGINT AUTO_INCREMENT PRIMARY KEY, security_code VARCHAR(64), target_pool_id BIGINT, audit_status VARCHAR(2), is_deleted INT)");
-        jdbc.execute("CREATE TABLE rrs_securityinfo(wind_code VARCHAR(64), security_type VARCHAR(30), issuer_code VARCHAR(64), issuer VARCHAR(100))");
+        jdbc.execute("CREATE TABLE rrs_securityinfo(wind_code VARCHAR(64), security_type VARCHAR(30), issuer_code VARCHAR(64), issuer VARCHAR(100), abs_flag INT DEFAULT 0)");
         jdbc.execute("INSERT INTO ip_investment_pool VALUES (18,'CRMW库','crmw',0),(19,'CRMW库2','crmw',0),"
                 + "(15,'禁止库','forbidden',0),(2,'信用债库','credit_bond',0),(16,'观察池','observe',0),"
                 + "(17,'黑名单质押库','blacklist',0),(23,'重点观察','restricted',0),(40,'已删除禁止库','forbidden',1),"
                 + "(41,'已删除CRMW库','crmw',1)");
-        jdbc.execute("INSERT INTO rrs_securityinfo VALUES ('C1','crmw','B','B机构'),('C2','crmw','OTHER_B','其他机构'),"
+        jdbc.execute("INSERT INTO rrs_securityinfo(wind_code, security_type, issuer_code, issuer) VALUES ('C1','crmw','B','B机构'),('C2','crmw','OTHER_B','其他机构'),"
                 + "('D1','bond','A','A公司'),('D2','bond','OTHER_A','其他公司')");
         // 2. 任务扫描和日志写入共同使用Spring管理的数据库连接
         Configuration config = new Configuration(new Environment("test", new SpringManagedTransactionFactory(), database));
@@ -200,7 +200,7 @@ public class CrmwForbiddenAutoOutMapperTest {
         // 1. 通过数据库约束让D2失败，D1和D3无论返回顺序如何都必须成功
         addCombination(1, "C1", "D1", 18);
         addCombination(2, "C1", "D2", 18);
-        jdbc.execute("INSERT INTO rrs_securityinfo VALUES ('D3','bond','A','A公司')");
+        jdbc.execute("INSERT INTO rrs_securityinfo(wind_code, security_type, issuer_code, issuer) VALUES ('D3','bond','A','A公司')");
         addCombination(3, "C1", "D3", 18);
         jdbc.execute("ALTER TABLE ip_adjust_log ADD CONSTRAINT test_reject_d2 CHECK (security_code <> 'D2')");
         jdbc.execute("INSERT INTO ip_pool_status(security_code,target_pool_id,audit_status,is_deleted) VALUES ('B',15,'20',0)");
@@ -242,7 +242,7 @@ public class CrmwForbiddenAutoOutMapperTest {
     public void moreThanFormerBatchSizeShouldExitInOneRun() {
         for (int i = 1; i <= 501; i++) {
             String code = "RUN_D" + i;
-            jdbc.update("INSERT INTO rrs_securityinfo VALUES (?,'bond','A','A公司')", code);
+            jdbc.update("INSERT INTO rrs_securityinfo(wind_code, security_type, issuer_code, issuer) VALUES (?,'bond','A','A公司')", code);
             // 每只债券与同一张凭证形成独立组合
             addCombination(i, "C1", code, 18);
         }

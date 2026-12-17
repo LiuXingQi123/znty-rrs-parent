@@ -14,6 +14,7 @@
         FROM rrs_securityinfo si
         WHERE si.wind_code = #{securityCode}
           AND si.issuer_code IS NOT NULL
+          AND TRIM(si.issuer_code) != ''
           AND (
               EXISTS (
                   SELECT 1
@@ -63,6 +64,7 @@
         FROM rrs_securityinfo si
         WHERE si.wind_code = #{securityCode}
           AND si.issuer_code IS NOT NULL
+          AND TRIM(si.issuer_code) != ''
           AND (
               EXISTS (
                   SELECT 1
@@ -82,52 +84,15 @@
         LIMIT 1
     </select>
 
-    <!-- 查询已在库或在途但尚未确认主体的 ABS -->
+    <!-- 仅主体联动待确认流程需要处理提醒，人工空选不占用身份 -->
     <select id="queryUnconfirmedActiveOrPending" resultType="boolean">
-        SELECT (
-            EXISTS (
-                SELECT 1
-                FROM rrs_securityinfo si
-                INNER JOIN ip_pool_status ps ON ps.security_code = si.wind_code
-                                            AND ps.audit_status = '20'
-                                            AND ps.is_deleted = 0
-                WHERE si.wind_code = #{securityCode}
-                  AND si.issuer_code IS NULL
-            )
-            OR EXISTS (
-                SELECT 1
-                FROM rrs_securityinfo si
-                INNER JOIN ip_pool_status_crmw ps ON ps.security_code = si.wind_code
-                                                 AND ps.audit_status = '20'
-                                                 AND ps.is_deleted = 0
-                WHERE si.wind_code = #{securityCode}
-                  AND si.issuer_code IS NULL
-            )
-            OR EXISTS (
-                SELECT 1
-                FROM ip_adjust_log log
-                LEFT JOIN ip_adjust_security_snapshot snap ON snap.adjust_log_id = log.id
-                                                          AND snap.wind_code = log.security_code
-                                                          AND snap.is_deleted = 0
-                WHERE log.security_code = #{securityCode}
-                  AND log.audit_status IN ('00', '11')
-                  AND log.is_deleted = 0
-                  AND (log.pool_type IS NULL OR log.pool_type != 'crmw' OR log.crmw_scode IS NULL)
-                  AND (snap.issuer_code IS NULL OR TRIM(snap.issuer_code) = '')
-            )
-            OR EXISTS (
-                SELECT 1
-                FROM ip_adjust_log log
-                LEFT JOIN ip_adjust_security_snapshot_crmw snap ON snap.adjust_log_id = log.id
-                                                               AND snap.wind_code = log.security_code
-                                                               AND snap.is_deleted = 0
-                WHERE log.security_code = #{securityCode}
-                  AND log.audit_status IN ('00', '11')
-                  AND log.is_deleted = 0
-                  AND log.pool_type = 'crmw'
-                  AND log.crmw_scode IS NOT NULL
-                  AND (snap.issuer_code IS NULL OR TRIM(snap.issuer_code) = '')
-            )
+        SELECT EXISTS (
+            SELECT 1
+            FROM ip_adjust_log
+            WHERE security_code = #{securityCode}
+              AND flow_type = 'absIdentityPending'
+              AND audit_status IN ('00', '11')
+              AND is_deleted = 0
         )
     </select>
 
@@ -169,8 +134,12 @@
             , snap.inner_issuer_rating
         FROM ip_adjust_log log
         INNER JOIN ip_adjust_security_snapshot snap ON snap.adjust_log_id = log.id
-                                                   AND snap.wind_code = log.security_code AND snap.is_deleted = 0
-        WHERE log.security_code = #{securityCode} AND log.audit_status IN ('00', '11') AND log.is_deleted = 0
+                                                   AND snap.wind_code = log.security_code
+                                                   AND snap.is_deleted = 0
+        WHERE log.security_code = #{securityCode}
+          AND log.audit_status IN ('00', '11')
+          AND log.is_deleted = 0
+          AND NULLIF(TRIM(snap.issuer_code), '') IS NOT NULL
           AND (log.pool_type IS NULL OR log.pool_type != 'crmw' OR log.crmw_scode IS NULL)
         UNION ALL
         SELECT snap.wind_code
@@ -181,8 +150,12 @@
             , snap.inner_issuer_rating
         FROM ip_adjust_log log
         INNER JOIN ip_adjust_security_snapshot_crmw snap ON snap.adjust_log_id = log.id
-                                                        AND snap.wind_code = log.security_code AND snap.is_deleted = 0
-        WHERE log.security_code = #{securityCode} AND log.audit_status IN ('00', '11') AND log.is_deleted = 0
+                                                        AND snap.wind_code = log.security_code
+                                                        AND snap.is_deleted = 0
+        WHERE log.security_code = #{securityCode}
+          AND log.audit_status IN ('00', '11')
+          AND log.is_deleted = 0
+          AND NULLIF(TRIM(snap.issuer_code), '') IS NOT NULL
           AND log.pool_type = 'crmw'
           AND log.crmw_scode IS NOT NULL
         LIMIT 1

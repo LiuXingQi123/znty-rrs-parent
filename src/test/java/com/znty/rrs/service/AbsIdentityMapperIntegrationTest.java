@@ -145,6 +145,31 @@ public class AbsIdentityMapperIntegrationTest {
         }
     }
 
+    /** 人工空选的在库及在途记录不产生待办，只有主体联动待确认才阻断 */
+    @Test
+    public void emptyManualSelectionShouldNotCreatePendingIdentity() {
+        jdbc.update("INSERT INTO ip_pool_status(security_code,target_pool_id,audit_status,is_deleted) "
+                + "VALUES('ABS1',101,'20',0)");
+        jdbc.update("INSERT INTO ip_adjust_log(id,security_code,flow_type,audit_status,is_deleted) "
+                + "VALUES(1,'ABS1','normalInbound','00',0),(2,'ABS1','normalInbound','11',0)");
+        jdbc.update("INSERT INTO ip_adjust_security_snapshot(adjust_log_id,wind_code,issuer_code,is_deleted) "
+                + "VALUES(1,'ABS1',NULL,0),(2,'ABS1','B',0)");
+        try (SqlSession session = factory.openSession()) {
+            AbsIdentityMapper single = session.getMapper(AbsIdentityMapper.class);
+            assertThat(single.queryUnconfirmedActiveOrPending("ABS1")).isFalse();
+            assertThat(single.queryPendingIdentityDetail("ABS1").getIssuerCode()).isEqualTo("B");
+            assertThat(session.getMapper(BatchSecurityCheckMapper.class).queryAbsIdentities(Collections.singletonList("ABS1")))
+                    .extracting(Row::getCompanyCode).containsExactly("B");
+        }
+        jdbc.update("INSERT INTO ip_adjust_log(id,security_code,flow_type,audit_status,is_deleted) "
+                + "VALUES(3,'ABS1','absIdentityPending','00',0)");
+        try (SqlSession session = factory.openSession()) {
+            assertThat(session.getMapper(AbsIdentityMapper.class).queryUnconfirmedActiveOrPending("ABS1")).isTrue();
+            assertThat(session.getMapper(BatchSecurityCheckMapper.class).queryAbsIdentities(Collections.singletonList("ABS1")))
+                    .anyMatch(Row::isUnconfirmedIdentity);
+        }
+    }
+
     /** 批量精确取数、单条防伪与列表查询均直接查 Wind 公司简介表 COMP_ID 与 COMP_NAME，支持编码前缀、全称包含和 100 条截断 */
     @Test
     public void batchRightsHolderLookupsShouldReturnMatchingCompanyCodes() {

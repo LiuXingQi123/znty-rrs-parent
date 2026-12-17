@@ -296,12 +296,12 @@ public class SecurityPoolAdjustRedirectTest {
                 .hasMessageContaining("缺少入库证券快照");
     }
 
-    /** 快照缺少主体或残留多个主体时必须明确拒绝 */
+    /** 未选主体时没有改判候选，多个主体仍拒绝改判 */
     @Test
-    public void shouldRejectMissingOrMultipleSnapshotCompanies() {
+    public void shouldAllowEmptyButRejectMultipleSnapshotCompanies() {
         snapshot.setIssuerCode(" ");
-        assertThatThrownBy(() -> service.queryRedirectPoolOptions("ABS.SH", 101L))
-                .isInstanceOf(BizException.class).hasMessageContaining("缺少实际评级主体代码");
+        assertThat(service.queryRedirectPoolOptions("ABS.SH", 101L)).isEmpty();
+        verify(mapper, never()).queryLatestRatingCompanyByCode(anyString());
         snapshot.setIssuerCode("A,B");
         assertThatThrownBy(() -> service.queryRedirectPoolOptions("ABS.SH", 101L))
                 .isInstanceOf(BizException.class).hasMessageContaining("不是单一代码");

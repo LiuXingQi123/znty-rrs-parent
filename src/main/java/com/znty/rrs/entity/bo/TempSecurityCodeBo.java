@@ -39,6 +39,18 @@ public class TempSecurityCodeBo {
     /** 临时关联主体名称快照 */
     private String tempCompanyNameSnapshot;
 
+    /** 发行人 / ABS 权益人名称（用于写入临时证券占位主档 issuer） */
+    private String issuer;
+
+    /** 发行人 / ABS 权益人代码（用于写入临时证券占位主档 issuer_code） */
+    private String issuerCode;
+
+    /** ABS 实际发行人名称（用于写入临时证券占位主档 abs_issuer，非 ABS 为空） */
+    private String absIssuer;
+
+    /** ABS 实际发行人代码（用于写入临时证券占位主档 abs_issuer_code，非 ABS 为空） */
+    private String absIssuerCode;
+
     /** 主体内评分（用于写入临时证券占位主档） */
     private String innerIssuerRating;
 

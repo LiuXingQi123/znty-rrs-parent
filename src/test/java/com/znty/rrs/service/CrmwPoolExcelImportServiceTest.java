@@ -12,6 +12,7 @@ import com.znty.rrs.entity.crmwpooladjust.CrmwPoolAdjustSubmitReq;
 import com.znty.rrs.entity.crmwpooladjust.SecurityInfoDetailDto;
 import com.znty.rrs.entity.crmwpoolexcelimport.CrmwPoolExcelImportCheckItemDto;
 import com.znty.rrs.entity.crmwpoolexcelimport.CrmwPoolExcelImportDto;
+import com.znty.rrs.entity.crmwpoolexcelimport.CrmwPoolExcelImportItemDto;
 import com.znty.rrs.entity.crmwpoolexcelimport.CrmwPoolExcelImportReq;
 import com.znty.rrs.entity.securitypooladjust.BatchSecurityCheckData;
 import com.znty.rrs.entity.securitypooladjust.RatingCompanySelectionReq;
@@ -95,6 +96,7 @@ public class CrmwPoolExcelImportServiceTest {
         absIdentityService = mock(AbsIdentityService.class);
         when(absIdentityService.findRelated(anyString())).thenReturn(null);
         ReflectionTestUtils.setField(service, "absIdentityService", absIdentityService);
+        ReflectionTestUtils.setField(service, "batchSecurityCheckService", mock(BatchSecurityCheckService.class));
         when(importMapper.queryBatchIdForUpdate(anyString())).thenReturn(1L);
     }
 
@@ -129,6 +131,29 @@ public class CrmwPoolExcelImportServiceTest {
 
         assertEquals("G1", item.getFld020());
         assertEquals("R2", item.getFld012());
+    }
+
+    /** CRMW 标的未选权益人时保留空选择对象，提交复核不回填旧评级 */
+    @Test
+    public void emptyAbsSelectionShouldRemainEmptyOnSubmit() {
+        SecurityInfoBo bond = new SecurityInfoBo();
+        bond.setWindCode("ABS.IB");
+        bond.setAbsFlag(1);
+        bond.setIssuerCode("OLD");
+        bond.setInnerIssuerRating("1");
+        when(securityPoolAdjustMapper.querySecurityBoByCode("ABS.IB")).thenReturn(bond);
+        RelatedRatingCompanyDto first = new RelatedRatingCompanyDto();
+        first.setCompanyCode("FIRST");
+        when(securityPoolAdjustMapper.queryRelatedRatingCompanyList("ABS.IB")).thenReturn(Collections.singletonList(first));
+        SysImpTmpDetlBo item = new SysImpTmpDetlBo();
+        item.setFld004("ABS.IB");
+        Object company = ReflectionTestUtils.invokeMethod(service, "resolveImportedRatingCompany", item, true);
+        RatingCompanySelectionReq selection = (RatingCompanySelectionReq) ReflectionTestUtils.getField(company, "selection");
+        assertNotNull(selection);
+        assertNull(selection.getCompanyCode());
+        assertNull(selection.getInnerRating());
+        assertNull(item.getFld012());
+        assertNull(item.getFld014());
     }
 
     @Test
@@ -228,6 +253,7 @@ public class CrmwPoolExcelImportServiceTest {
         List<SysImpTmpDetlBo> items = new ArrayList<>();
         items.add(item);
         when(importMapper.queryAllByImpId("IMP3")).thenReturn(items);
+        when(importMapper.queryItemsByIds(eq("IMP3"), any())).thenReturn(items);
 
         InvestmentPoolBo pool = new InvestmentPoolBo();
         pool.setId(18L);
@@ -246,6 +272,7 @@ public class CrmwPoolExcelImportServiceTest {
         security.setFullName("测试债");
         security.setShortName("测试债");
         security.setSecurityType("abs");
+        security.setAbsFlag(1);
         security.setSecurityTypeName("债券");
         when(importMapper.querySecurityImportInfoByCode("110001.SH")).thenReturn(security);
         when(securityPoolAdjustMapper.querySecurityBoByCode("110001.SH")).thenReturn(security);
@@ -430,6 +457,7 @@ public class CrmwPoolExcelImportServiceTest {
         SecurityInfoDetailDto abs = new SecurityInfoDetailDto();
         abs.setWindCode("ABS.IB");
         abs.setSecurityType("abs");
+        abs.setAbsFlag(1);
         when(importMapper.querySecurityImportInfoByCode("ABS.IB")).thenReturn(abs);
         when(securityPoolAdjustMapper.querySecurityBoByCode("ABS.IB")).thenReturn(abs);
 
@@ -637,6 +665,7 @@ public class CrmwPoolExcelImportServiceTest {
         SecurityInfoDetailDto security = new SecurityInfoDetailDto();
         security.setWindCode("ABS.IB");
         security.setSecurityType("abs");
+        security.setAbsFlag(1);
         when(securityPoolAdjustMapper.querySecurityBoByCode("ABS.IB")).thenReturn(security);
         SelfSelectedRightsHolderDto self = new SelfSelectedRightsHolderDto();
         self.setCompanyCode("SELF");
@@ -650,10 +679,12 @@ public class CrmwPoolExcelImportServiceTest {
         req.setSelfSelectedRightsHolderCode("SELF");
         service.editRatingCompany(req);
 
+        verify(absIdentityService, never()).validateIdentity(any(), any());
         assertEquals("SELF", item.getFld014());
         assertEquals("自选主体", item.getFld015());
         verify(importMapper).editRatingCompany(item);
-        verify(importMapper).resetItemCheckResults(eq("IMP4"), any());
+        verify(importMapper).editBatchCheckResult(batch);
+        verify(importMapper, never()).resetItemCheckResults(eq("IMP4"), any());
         assertEquals("0", batch.getChkRslt());
         assertNull(batch.getResultJson());
 

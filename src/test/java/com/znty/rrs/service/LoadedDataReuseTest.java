@@ -5,6 +5,7 @@ import com.znty.rrs.entity.crmwpooladjust.AdjustCheckReq;
 import com.znty.rrs.entity.securitypooladjust.IssuerFinancialDto;
 import com.znty.rrs.entity.securitypooladjust.IssuerFinancialSaveReq;
 import com.znty.rrs.entity.securitypooladjust.RatingCompanySelectionReq;
+import com.znty.rrs.entity.securitypooladjust.RelatedRatingCompanyDto;
 import com.znty.rrs.entity.securitypooladjust.SecurityPoolAdjustReq;
 import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderDto;
 import com.znty.rrs.mapper.AbsIdentityMapper;
@@ -24,6 +25,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -36,9 +38,9 @@ import static org.mockito.Mockito.when;
 /** 验证客户端及本次已加载数据直接复用，减少主档、候选和保存后回查 */
 public class LoadedDataReuseTest {
 
-    /** 空权益人查询不读取财报或旧主档，保存也不能借用旧主体 */
+    /** 空权益人且无实际发行人时财报留空，有实际发行人时按实际发行人查存且不借用旧权益人 */
     @Test
-    public void emptySelectionShouldKeepFinancialDataEmptyWithoutQueries() {
+    public void emptySelectionShouldFallbackToAbsIssuerOnlyWhenConfigured() {
         SecurityPoolAdjustService service = new SecurityPoolAdjustService();
         SecurityPoolAdjustMapper mapper = mock(SecurityPoolAdjustMapper.class);
         ReflectionTestUtils.setField(service, "securityPoolAdjustMapper", mapper);
@@ -59,27 +61,45 @@ public class LoadedDataReuseTest {
         save.setRecords(Collections.singletonList(report));
         assertThatThrownBy(() -> service.saveIssuerFinancialList(save))
                 .isInstanceOf(BizException.class).hasMessageContaining("请选择权益人或自选权益人");
-        verifyNoInteractions(mapper);
+        verify(mapper, never()).queryFinancialListByIssuer(any(), any());
+        verify(mapper, never()).saveIssuerFinancial(any(), any());
+
+        // 配置了实际发行人代码时，空权益人按实际发行人查存财报，不借用历史主档权益人 OLD
+        SecurityInfoBo abs = new SecurityInfoBo();
+        abs.setWindCode("ABS1");
+        abs.setAbsFlag(1);
+        abs.setIssuerCode("OLD");
+        abs.setAbsIssuerCode("SPV01");
+        when(mapper.querySecurityBoByCode("ABS1")).thenReturn(abs);
+        when(mapper.queryLatestFinancialDateByIssuer("SPV01")).thenReturn(null);
+        when(mapper.queryFinancialListByIssuer(eq("SPV01"), any())).thenReturn(Collections.emptyList());
+        assertThat(service.queryIssuerFinancialList(req)).hasSize(4);
+        verify(mapper).queryFinancialListByIssuer(eq("SPV01"), any());
+        IssuerFinancialDto edit = new IssuerFinancialDto();
+        edit.setReportDate(20251231L);
+        edit.setTotAssets(new BigDecimal("100"));
+        save.setRecords(Collections.singletonList(edit));
+        service.saveIssuerFinancialList(save);
+        verify(mapper).saveIssuerFinancial(eq("SPV01"), eq(edit));
     }
 
-    /** 清空仅影响本次预览对象，下一步才提示必选主体，不额外查候选或名称 */
+    /** 清空选择时不额外查候选或名称，不带回历史评级 */
     @Test
-    public void emptySelectionShouldBeAllowedInPreviewAndRequiredForNextStep() {
+    public void emptySelectionShouldClearIssuerWithoutLoadingCandidates() {
         SecurityPoolAdjustService service = new SecurityPoolAdjustService();
         SecurityPoolAdjustMapper mapper = mock(SecurityPoolAdjustMapper.class);
         ReflectionTestUtils.setField(service, "securityPoolAdjustMapper", mapper);
         SecurityInfoBo security = new SecurityInfoBo();
         security.setSecurityType("abs");
+        security.setAbsFlag(1);
         security.setIssuerCode("A");
         security.setIssuer("主体A");
         security.setInnerIssuerRating("1");
         RatingCompanySelectionReq empty = new RatingCompanySelectionReq();
-        service.applySelectedRatingCompany(security, null, null, null, false, empty);
+        service.applySelectedRatingCompany(security, null, null, null, empty);
         assertThat(security.getIssuerCode()).isNull();
         assertThat(security.getIssuer()).isNull();
         assertThat(security.getInnerIssuerRating()).isNull();
-        assertThatThrownBy(() -> service.applySelectedRatingCompany(security, null, null, null, true, empty))
-                .isInstanceOf(BizException.class).hasMessage("请选择权益人或自选权益人");
         verifyNoInteractions(mapper);
     }
 
@@ -132,6 +152,7 @@ public class LoadedDataReuseTest {
         ReflectionTestUtils.setField(identity, "absIdentityMapper", identities);
         SecurityInfoBo security = new SecurityInfoBo();
         security.setSecurityType("abs");
+        security.setAbsFlag(1);
         RatingCompanySelectionReq selected = new RatingCompanySelectionReq();
         selected.setCompanyCode("B");
         selected.setCompanyName("主体B");
@@ -141,7 +162,7 @@ public class LoadedDataReuseTest {
         selected.setSelfSelectedRightsHolderName("主体B");
 
         SecurityPoolAdjustService.SelectedRatingCompanyData result = service.applySelectedRatingCompany(
-                security, null, "A", "B", true, selected);
+                security, null, "A", "B", selected);
 
         assertThat(security.getIssuerCode()).isEqualTo("B");
         assertThat(security.getIssuer()).isEqualTo("主体B");
@@ -151,6 +172,31 @@ public class LoadedDataReuseTest {
         assertThat(result.getRightsHolderName()).isEqualTo("主体A");
         assertThat(result.getSelfSelectedRightsHolderName()).isEqualTo("主体B");
         verifyNoInteractions(mapper, identities);
+    }
+
+    /** 已占用主体的评分由服务端核实，不能改写页面评分绕过矩阵 */
+    @Test
+    public void occupiedAbsShouldUseServerRating() {
+        SecurityPoolAdjustService service = new SecurityPoolAdjustService();
+        AbsIdentityService identity = new AbsIdentityService();
+        AbsIdentityMapper identities = mock(AbsIdentityMapper.class);
+        ReflectionTestUtils.setField(service, "absIdentityService", identity);
+        ReflectionTestUtils.setField(identity, "absIdentityMapper", identities);
+        when(identities.queryOccupiedIdentityCodes("ABS1")).thenReturn(Collections.singletonList("A"));
+        RelatedRatingCompanyDto candidate = new RelatedRatingCompanyDto();
+        candidate.setCompanyCode("A");
+        candidate.setCompanyName("主体A");
+        candidate.setInnerRating("3");
+        identity.rememberRelated("ABS1", Collections.singletonList(candidate));
+        SecurityInfoBo security = new SecurityInfoBo();
+        security.setAbsFlag(1);
+        security.setWindCode("ABS1");
+        RatingCompanySelectionReq selected = new RatingCompanySelectionReq();
+        selected.setCompanyCode("A");
+        selected.setCompanyName("主体A");
+        selected.setInnerRating("1");
+        service.applySelectedRatingCompany(security, null, "A", null, selected);
+        assertThat(security.getInnerIssuerRating()).isEqualTo("3");
     }
 
     /** 已选主体的四期查询只读取财报，不查证券、关系或评级 */
@@ -213,6 +259,7 @@ public class LoadedDataReuseTest {
         SecurityInfoBo security = new SecurityInfoBo();
         security.setWindCode("ABS1");
         security.setSecurityType("abs");
+        security.setAbsFlag(1);
         security.setIssuerCode("A");
         security.setIssuer("主体A");
         when(mapper.queryOccupiedIdentityCodes("ABS1")).thenReturn(Arrays.asList("A", "A"));
@@ -235,6 +282,7 @@ public class LoadedDataReuseTest {
         SecurityInfoBo security = new SecurityInfoBo();
         security.setWindCode("TMP1");
         security.setSecurityType("abs");
+        security.setAbsFlag(1);
         security.setSecuritySource("temporary");
         security.setIssuerCode("C10002");
         security.setIssuer("登记主体");

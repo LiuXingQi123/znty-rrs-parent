@@ -19,6 +19,7 @@ import com.znty.rrs.entity.bo.InvestmentPoolBo;
 import com.znty.rrs.entity.bo.IpAdjustLogBo;
 import com.znty.rrs.entity.bo.PoolPermissionBo;
 import com.znty.rrs.entity.bo.SecurityInfoBo;
+import com.znty.rrs.entity.securitypooladjust.SelfSelectedRightsHolderDto;
 import com.znty.rrs.entity.securitypooladjust.AdjustCheckDto;
 import com.znty.rrs.entity.securitypooladjust.AdjustCheckReq;
 import com.znty.rrs.entity.securitypooladjust.AdjustSubmitDto;
@@ -39,7 +40,6 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -153,7 +153,11 @@ public class BatchSecurityPoolAdjustService {
                 .filter(row -> Integer.valueOf(1).equals(row.getAbsFlag()))
                 .map(BatchSecurityCandidateDto::getSecurityCode).distinct().collect(Collectors.toList());
         Map<String, SecurityInfoBo> identities = absIdentityService.queryCurrentIdentities(absCodes);
-        for (BatchSecurityCandidateDto row : list) row.setAbsIdentity(identities.get(row.getSecurityCode()));
+        Map<String, SelfSelectedRightsHolderDto> absIssuerRatings = absIdentityService.queryAbsIssuerDisplayRatings(absCodes);
+        for (BatchSecurityCandidateDto row : list) {
+            row.setAbsIdentity(identities.get(row.getSecurityCode()));
+            row.setAbsIssuerRating(absIssuerRatings.get(row.getSecurityCode()));
+        }
 
         // 将 SQL 返回的市场文本转换为市场编码列表
         fillMarketCodes(list);
@@ -308,7 +312,7 @@ public class BatchSecurityPoolAdjustService {
      * 1. 校验批量调库提交参数
      * 2. 校验批量调库目标池权限
      * 3. 存在直通落池项时，提交前统一复核整批状态
-     * 4. 汇总需要默认权益人的 ABS，集中读取本次提交所用的候选
+     * 4. 校验同一 ABS 的非空主体是否一致
      * 5. 创建批量提交附件上下文（整批共用，避免重复落盘）
      * 6. 整批共用单券批次号上下文，保证多证券批次号序号连续
      * 7. 整批共用提交数据，按原分组保存日志和流程
@@ -331,25 +335,14 @@ public class BatchSecurityPoolAdjustService {
                 // 将批量请求转换为最终落池复核所需的日志快照
                 ? buildDirectRecheckLogList(req) : Collections.emptyList();
 
-        // 4. 汇总需要默认权益人的 ABS，集中读取本次提交所用的候选
-        Set<String> defaultAbsCodes = new LinkedHashSet<>();
-        for (BatchSecurityInboundAdjustReq.AdjustItem item : req.getItems()) {
-            if (BatchSecurityCheckService.needsDefaultRightsHolder(
-                    item.getSecurityType(), item.getRightsHolderCode(), item.getSelfSelectedRightsHolderCode())) {
-                String sourceCode = item.getSourceSecurityCode() == null || item.getSourceSecurityCode().isEmpty()
-                        ? item.getSecurityCode() : item.getSourceSecurityCode();
-                defaultAbsCodes.add(sourceCode);
-            }
-        }
-        Map<String, String> defaultRightsHolders = defaultAbsCodes.isEmpty() ? Collections.emptyMap()
-                : batchSecurityCheckService.loadDefaultRightsHolders(defaultAbsCodes);
+        // 4. 只比较同券明确选中的主体，空选择不参与冲突判断
         // 按触发主券分组，确保 related 与主券同次提交、共享批次与流程步骤
         Map<String, String> absSelections = new HashMap<>();
         for (BatchSecurityInboundAdjustReq.AdjustItem item : req.getItems()) {
             String sourceCode = item.getSourceSecurityCode() == null || item.getSourceSecurityCode().isEmpty()
                     ? item.getSecurityCode() : item.getSourceSecurityCode();
             absIdentityService.validateBatchSelection(sourceCode, item.getSecurityType(), item.getRightsHolderCode(),
-                    item.getSelfSelectedRightsHolderCode(), absSelections, defaultRightsHolders);
+                    item.getSelfSelectedRightsHolderCode(), absSelections);
         }
         Map<String, List<BatchSecurityInboundAdjustReq.AdjustItem>> itemMap = new LinkedHashMap<>();
         for (BatchSecurityInboundAdjustReq.AdjustItem item : req.getItems()) {

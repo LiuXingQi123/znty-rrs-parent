@@ -59,7 +59,7 @@
 
 - 接口为 `POST /api/v1/tempSecurityCode/queryIssuerOptionList`，从 `ais_inv_ods.wind_compintroduction` 直接查询最多 100 条匹配记录，无分页及总数统计。
 - 请求参数为 `companyCode`（前缀）、`companyFullName`（包含）、`registerNumber`（前缀）。打开时按空条件查询，重置清空条件并重新查询。
-- 返回 `companyCode`、`companyFullName`、`companyShortName`、`registerNumber` 的列表。表格内滚动查看，序号从 1 开始。新增弹窗的发行主体和担保人共用此选择弹窗，确认后分别以 `tempCompanyCode` 和 `guarantorId` 提交。框内显示主体名称与代码，取消保留原值，点击清除可重新选择。
+- 返回 `companyCode`、`companyFullName`、`companyShortName`、`registerNumber` 的列表。表格内滚动查看，序号从 1 开始。新增弹窗的发行人、ABS 权益人和担保人共用此选择弹窗，确认后分别以 `tempCompanyCode`、`rightsHolderCode` 和 `guarantorId` 提交。框内显示主体名称与代码，取消保留原值，点击清除可重新选择。新增与更新弹窗的字段顺序一致：临时证券代码、临时证券类型、临时证券市场、发行人；当临时证券类型为 `abs` 时在发行人后单独展示「权益人」，发行人与权益人均非必填。
 
 ---
 
@@ -69,7 +69,7 @@
 
 ### 3.1 新增 `addTempSecurityCode`（`@Transactional`）
 
-`validateAddReq` → 查 `queryCompanyByCode(tempCompanyCode)` 校验主体存在（`wind_compintroduction`）→ `resolveCompanyName`（fullName 优先，其次 shortName，否则抛「发行主体缺少名称」）→ 构造 `TempSecurityCodeBo`，`secId = "TEMP_" + tempSecurityCode`，`status = TempStatus.TEMPORARY.getCode()`（`temporary`）、`oprtSource = manual`、`isDeleted=0`、`crteTime`/`updtTime=now` → `addTempSecurityCode` INSERT（回填 id）→ 同步写入 `rrs_securityinfo`（`wind_code=tempSecurityCode`，`sec_id=secId`，名称、类型、发行主体全称+`issuer_code`、`firstissue_date`/`maturity_date` 将表单日期格式化为 `yyyyMMdd`，起息/止息/`date_exists` 未知不写，`security_status='L'` 上市中，`security_source='temporary'`；市场同时写入临时代码表 `temp_security_market` 和证券表 `market`，两处均取表单选择的市场编码）→ `queryTempSecurityCodeDetail` 返回详情。正式证券字段仍为 NULL。**必须写明确的 `security_status`**：临时代码占位写 `'L'`（上市中）；外部/特殊来源若无状态写 `'U'`（未知，`SecurityStatus.UNKNOWN`）。证券到期状态筛选只排除主档状态 `D`，空值归为未到期。
+`validateAddReq` → 发行人（`tempCompanyCode`）与 ABS 权益人（`rightsHolderCode`）均非必填，填写时分别查 `queryCompanyByCode` 校验主体存在（`wind_compintroduction`）并解析名称（fullName 优先，其次 shortName，否则抛「发行主体缺少名称」）→ 构造 `TempSecurityCodeBo`，`secId = "TEMP_" + tempSecurityCode`，`status = TempStatus.TEMPORARY.getCode()`（`temporary`）、`oprtSource = manual`、`isDeleted=0`、`crteTime`/`updtTime=now` → `addTempSecurityCode` INSERT（回填 id）→ 同步写入 `rrs_securityinfo`（`wind_code=tempSecurityCode`，`sec_id=secId`，名称、类型；**ABS 将发行人写入 `abs_issuer` / `abs_issuer_code`、权益人写入 `issuer` / `issuer_code` 及内评 `inner_issuer_rating`；非 ABS 将发行人写入 `issuer` / `issuer_code` 及内评 `inner_issuer_rating`**；`firstissue_date`/`maturity_date` 将表单日期格式化为 `yyyyMMdd`，起息/止息/`date_exists` 未知不写，`security_status='L'` 上市中，`security_source='temporary'`；市场同时写入临时代码表 `temp_security_market` 和证券表 `market`，两处均取表单选择的市场编码）→ `queryTempSecurityCodeDetail` 返回详情（关联主档回显 `tempAbsIssuer*` 与 `tempRightsHolder*`）。正式证券字段仍为 NULL。**必须写明确的 `security_status`**：临时代码占位写 `'L'`（上市中）；外部/特殊来源若无状态写 `'U'`（未知，`SecurityStatus.UNKNOWN`）。证券到期状态筛选只排除主档状态 `D`，空值归为未到期。
 
 新增临时代码时，「资产支持证券」（`abs`）的占位主档写入 `abs_flag=1`，可在「禁投池调整 → ABS」中查询。其他类型（含「资产证券化」`abs_all`）的占位标识为空。
 

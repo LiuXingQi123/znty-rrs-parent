@@ -81,6 +81,58 @@ public class TempSecurityCodeServiceTest {
                 .isEqualTo(CreditBondRemainTermUtil.calculateRemainTermFromToday(captor.getValue().getTempMaturityDate()));
     }
 
+    /** 验证 ABS 新增时发行人写 abs_issuer/abs_issuer_code、权益人写 issuer/issuer_code，且两者均非必填 */
+    @Test
+    public void addAbsTempSecurityCodeShouldMapAbsIssuerAndRightsHolderAndAllowEmpty() throws Exception {
+        TempSecurityCodeMapper mapper = mock(TempSecurityCodeMapper.class);
+        SecurityPoolAdjustMapper adjustMapper = mock(SecurityPoolAdjustMapper.class);
+        TempSecurityCodeService service = buildService(mapper, adjustMapper);
+        when(mapper.querySecurityTypeCount("abs")).thenReturn(1);
+        when(mapper.queryTempSecurityCodeCount("TMP_ABS_1", null)).thenReturn(0);
+        when(mapper.queryTempSecurityCodeCount("TMP_ABS_2", null)).thenReturn(0);
+        when(mapper.querySecurityInfoCount("TMP_ABS_1")).thenReturn(0);
+        when(mapper.querySecurityInfoCount("TMP_ABS_2")).thenReturn(0);
+
+        TempSecurityCodeDto.CompanyOption spv = new TempSecurityCodeDto.CompanyOption();
+        spv.setCompanyCode("SPV10001");
+        spv.setFullName("某信托计划管理人有限公司");
+        TempSecurityCodeDto.CompanyOption holder = new TempSecurityCodeDto.CompanyOption();
+        holder.setCompanyCode("C10008");
+        holder.setFullName("某资产管理股份有限公司");
+        when(mapper.queryCompanyByCode("SPV10001")).thenReturn(spv);
+        when(mapper.queryCompanyByCode("C10008")).thenReturn(holder);
+        when(mapper.queryCompanyInnerRating("C10008")).thenReturn("1");
+
+        TempSecurityCodeReq req = buildAddReq();
+        req.setTempSecurityCode("TMP_ABS_1");
+        req.setTempSecurityType("abs");
+        req.setTempCompanyCode("SPV10001");
+        req.setRightsHolderCode("C10008");
+        service.addTempSecurityCode(req);
+
+        ArgumentCaptor<TempSecurityCodeBo> secCaptor = ArgumentCaptor.forClass(TempSecurityCodeBo.class);
+        verify(mapper).addSecurityInfo(secCaptor.capture(), eq(req));
+        assertThat(secCaptor.getValue().getAbsIssuerCode()).isEqualTo("SPV10001");
+        assertThat(secCaptor.getValue().getAbsIssuer()).isEqualTo("某信托计划管理人有限公司");
+        assertThat(secCaptor.getValue().getIssuerCode()).isEqualTo("C10008");
+        assertThat(secCaptor.getValue().getIssuer()).isEqualTo("某资产管理股份有限公司");
+        assertThat(secCaptor.getValue().getInnerIssuerRating()).isEqualTo("1");
+
+        // 发行人与权益人均留空时仍可新增成功
+        TempSecurityCodeReq emptyReq = buildAddReq();
+        emptyReq.setTempSecurityCode("TMP_ABS_2");
+        emptyReq.setTempSecurityType("abs");
+        emptyReq.setTempCompanyCode("");
+        emptyReq.setRightsHolderCode("");
+        service.addTempSecurityCode(emptyReq);
+
+        ArgumentCaptor<TempSecurityCodeBo> emptyCaptor = ArgumentCaptor.forClass(TempSecurityCodeBo.class);
+        verify(mapper).addSecurityInfo(emptyCaptor.capture(), eq(emptyReq));
+        assertThat(emptyCaptor.getValue().getAbsIssuerCode()).isNull();
+        assertThat(emptyCaptor.getValue().getIssuerCode()).isNull();
+        assertThat(emptyCaptor.getValue().getInnerIssuerRating()).isNull();
+    }
+
     /** 验证临时证券全称、简称和发行日期均为空时仍可正常新增 */
     @Test
     public void addTempSecurityCodeShouldAllowEmptyNamesAndIssueDate() throws Exception {

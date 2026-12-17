@@ -264,9 +264,9 @@ public class CrmwPoolExcelWarningOnlyTest {
             ReflectionTestUtils.setField(service, "sysAttachmentService", mock(SysAttachmentService.class));
             ReflectionTestUtils.setField(service, "reportService", mock(ReportService.class));
             SecurityPoolAdjustService bonds = mock(SecurityPoolAdjustService.class);
-            when(bonds.applySelectedRatingCompany(any(), any(), any(), any(), anyBoolean()))
+            when(bonds.applySelectedRatingCompany(any(), any(), any(), any()))
                     .thenReturn(new SecurityPoolAdjustService.SelectedRatingCompanyData());
-            when(bonds.applySelectedRatingCompany(any(), any(), any(), any(), anyBoolean(), any()))
+            when(bonds.applySelectedRatingCompany(any(), any(), any(), any(), any()))
                     .thenReturn(new SecurityPoolAdjustService.SelectedRatingCompanyData());
             ReflectionTestUtils.setField(service, "securityPoolAdjustService", bonds);
             pool.setId(10L);

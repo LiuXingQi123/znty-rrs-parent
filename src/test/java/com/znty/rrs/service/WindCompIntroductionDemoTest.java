@@ -43,8 +43,8 @@ public class WindCompIntroductionDemoTest {
             try (ResultSet counts = statement.executeQuery("SELECT COUNT(*), COUNT(DISTINCT COMP_ID), "
                     + "SUM(CASE WHEN REGISTERNUMBER IS NULL THEN 1 ELSE 0 END) FROM wind_compintroduction")) {
                 assertTrue(counts.next());
-                assertEquals(12, counts.getInt(1));
-                assertEquals(12, counts.getInt(2));
+                assertEquals(20, counts.getInt(1));
+                assertEquals(20, counts.getInt(2));
                 assertEquals(2, counts.getInt(3));
             }
             Set<String> companies = new HashSet<>();
@@ -66,10 +66,12 @@ public class WindCompIntroductionDemoTest {
                 String code = issuerCodes.group().replace("'", "");
                 issuers.add(code);
             }
-            assertEquals(10, issuers.size());
+            assertEquals(11, issuers.size());
             assertTrue(companies.containsAll(issuers));
             assertTrue(companies.contains("C10011"));
             assertTrue(companies.contains("C10012"));
+            assertTrue(companies.contains("SPV10001"));
+            assertTrue(companies.contains("SPV10005"));
             assertFalse(issuers.contains("C10011"));
             assertFalse(issuers.contains("C10012"));
         }

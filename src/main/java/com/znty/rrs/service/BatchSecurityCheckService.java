@@ -480,11 +480,11 @@ public class BatchSecurityCheckService {
     }
 
     /**
-     * 同一 ABS 的各次选择统一按最终主体比较，缺省时使用首个候选
+     * 同一 ABS 的各次选择统一按最终主体比较，含空选与非空选混用
      *
      * 执行顺序：
-     * 1. 逐条识别 ABS，并根据自选权益人、关联权益人、已选评级主体和默认候选确定主体代码
-     * 2. 返回同一 ABS 选择了多个不同主体的证券代码集合
+     * 1. 逐条识别 ABS，并根据自选权益人、关联权益人和已选评级主体确定主体代码（空选记为空串）
+     * 2. 返回同一 ABS 选择了多个不同主体或混用空选与非空选的证券代码集合
      *
      * @param requests 本批调库请求
      * @param data 本批当前状态
@@ -492,7 +492,7 @@ public class BatchSecurityCheckService {
      */
     Set<String> findConflictingAbsCodes(List<AdjustCheckReq> requests, BatchSecurityCheckData data) {
         Map<String, Set<String>> selections = new HashMap<>();
-        // 1. 逐条识别 ABS，并根据自选权益人、关联权益人、已选评级主体和默认候选确定主体代码
+        // 1. 逐条识别 ABS，并根据自选权益人、关联权益人和已选评级主体确定主体代码（空选记为空串）
         for (AdjustCheckReq request : requests) {
             String code = data.resolveExcelSecurityCode(request.getSecurityCode());
             if (!CreditBondSpecialInboundRule.isAbs(data.securities.get(code))) {
@@ -505,13 +505,8 @@ public class BatchSecurityCheckService {
             if (!StringUtils.hasText(selected) && request.getSelectedRatingCompany() != null) {
                 selected = request.getSelectedRatingCompany().getCompanyCode();
             }
-            if (!StringUtils.hasText(selected)) {
-                selected = data.ratingCompanies.getOrDefault(code, Collections.emptyList()).stream()
-                        .findFirst().map(row -> row.getCompanyCode()).orElse(null);
-            }
-            if (StringUtils.hasText(selected)) {
-                selections.computeIfAbsent(code, key -> new HashSet<>()).add(selected.trim());
-            }
+            selections.computeIfAbsent(code, key -> new HashSet<>())
+                    .add(StringUtils.hasText(selected) ? selected.trim() : "");
         }
         // 2. 返回同一 ABS 选择了多个不同主体的证券代码集合
         return selections.entrySet().stream().filter(entry -> entry.getValue().size() > 1)
@@ -865,7 +860,7 @@ public class BatchSecurityCheckService {
         }
         selectionCodes.addAll(absAndRelated);
         Set<String> selfSelected = requests.stream().filter(req -> absCodes.contains(req.getSecurityCode())
-                        && req.getSelectedRatingCompany() == null)
+                        && (req.getSelectedRatingCompany() == null || data.absIdentities.containsKey(req.getSecurityCode())))
                 .map(AdjustCheckReq::getSelfSelectedRightsHolderCode).filter(StringUtils::hasText)
                 .map(String::trim).collect(Collectors.toCollection(LinkedHashSet::new));
         if (clearTarget) {
@@ -1021,42 +1016,6 @@ public class BatchSecurityCheckService {
     }
 
     /**
-     * 批量读取未指定主体的 ABS 默认权益人
-     *
-     * 执行顺序：
-     * 1. 按原候选顺序保留首项
-     *
-     * @param codes 本次提交未显式选择主体的证券代码
-     * @return 各证券的首个关联主体编码
-     */
-    Map<String, String> loadDefaultRightsHolders(Set<String> codes) {
-        Map<String, String> defaults = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-        // 按原候选顺序保留首项
-        forEachCheckChunk(new ArrayList<>(codes), chunk -> batchSecurityCheckMapper.queryRatingCompanies(chunk)
-                .forEach(row -> {
-                    if (!defaults.containsKey(row.getSecurityCode())) {
-                        defaults.put(row.getSecurityCode(), row.getCompanyCode());
-                    }
-                }));
-        return defaults;
-    }
-
-    /**
-     * 判断 ABS 提交项是否需要读取默认权益人
-     *
-     * 执行顺序：
-     * 1. 仅当证券是 ABS 且权益人和自选权益人都未填写时，才需要读取默认值
-     *
-     * @param securityType 页面已知证券类型
-     * @param rightsHolder 权益人
-     * @param selfSelected 页面为当前 ABS 选填的自选权益人代码
-     * @return true=该 ABS 尚未选择权益人，需要查询默认权益人，false=无需查询默认权益人
-     */
-    static boolean needsDefaultRightsHolder(String securityType, String rightsHolder, String selfSelected) {
-        return "abs".equals(securityType) && !StringUtils.hasText(rightsHolder) && !StringUtils.hasText(selfSelected);
-    }
-
-    /**
      * 按代码分批加载关联评级主体和精确匹配的自选权益人
      *
      * 执行顺序：
@@ -1086,6 +1045,24 @@ public class BatchSecurityCheckService {
             enriched.forEach(row -> data.selfSelectedCompanies.put(row.getCompanyCode(), row));
             data.lookedUpSelfSelectedCompanies.addAll(chunk);
         });
+    }
+
+    /**
+     * 查询 Excel 当前页不能改选权益人的 ABS
+     *
+     * 执行顺序：
+     * 1. 分批查询在库和在途身份，仅保留已选主体的证券代码
+     *
+     * @param codes 已去重的 ABS 代码
+     * @return 已锁定权益人的证券代码
+     */
+    public Set<String> queryLockedAbsCodes(List<String> codes) {
+        Set<String> locked = new HashSet<>();
+        // 沿用批量校验的查询，避免每行单独读取在库及在途记录
+        forEachCheckChunk(codes, chunk -> batchSecurityCheckMapper.queryAbsIdentities(chunk).stream()
+                .filter(row -> StringUtils.hasText(row.getCompanyCode()))
+                .forEach(row -> locked.add(row.getSecurityCode())));
+        return locked;
     }
 
     /**

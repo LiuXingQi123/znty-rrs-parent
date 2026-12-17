@@ -123,7 +123,7 @@ public class SecurityPoolAdjustServiceStepTest {
                 .thenReturn(Collections.singletonList(guarantor));
 
         ReflectionTestUtils.invokeMethod(service, "applySelectedRatingCompany",
-                securityInfo, "C10008", null, null, false);
+                securityInfo, "C10008", null, null);
 
         assertThat(securityInfo.getGuarantor()).isEqualTo("测试担保人");
         assertThat(securityInfo.getGuarantorId()).isEqualTo("C10008");
@@ -141,7 +141,7 @@ public class SecurityPoolAdjustServiceStepTest {
         when(mapper.queryRelatedRatingCompanyList("DBB002.IB")).thenReturn(Collections.emptyList());
 
         assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(
-                service, "applySelectedRatingCompany", securityInfo, "C10007", null, null, false))
+                service, "applySelectedRatingCompany", securityInfo, "C10007", null, null))
                 .isInstanceOf(BizException.class)
                 .hasMessage("所选担保人不属于当前证券");
     }
@@ -169,7 +169,7 @@ public class SecurityPoolAdjustServiceStepTest {
         when(mapper.querySelfSelectedRightsHolderByCode("C20001")).thenReturn(selfSelected);
 
         ReflectionTestUtils.invokeMethod(service, "applySelectedRatingCompany",
-                securityInfo, null, "C10001", "C20001", true);
+                securityInfo, null, "C10001", "C20001");
 
         // ABS 的权益人写入发行人字段，不再占用担保人字段
         assertThat(securityInfo.getIssuer()).isEqualTo("自选权益人");
@@ -182,9 +182,9 @@ public class SecurityPoolAdjustServiceStepTest {
                 .isEqualTo("2");
     }
 
-    /** ABS 未选择普通权益人和自选权益人时默认使用关联主体接口返回的首条。 */
+    /** 未选权益人时不取关联主体首条，独立保留担保人 */
     @Test
-    public void absShouldDefaultToFirstRelatedCompanyWhenNoSelection() {
+    public void absShouldKeepGuarantorWithoutSelectingIssuer() {
         SecurityPoolAdjustMapper mapper = mock(SecurityPoolAdjustMapper.class);
         SecurityPoolAdjustService service = AbsIdentityTestSupport.withIdentity(new SecurityPoolAdjustService());
         ReflectionTestUtils.setField(service, "securityPoolAdjustMapper", mapper);
@@ -207,11 +207,11 @@ public class SecurityPoolAdjustServiceStepTest {
                 .thenReturn(Arrays.asList(firstCompany, savedGuarantor));
 
         ReflectionTestUtils.invokeMethod(service, "applySelectedRatingCompany",
-                securityInfo, null, null, null, true);
+                securityInfo, null, null, null);
 
-        assertThat(securityInfo.getIssuerCode()).isEqualTo("C10001");
-        assertThat(securityInfo.getIssuer()).isEqualTo("接口首条主体");
-        assertThat(securityInfo.getInnerIssuerRating()).isEqualTo("3");
+        assertThat(securityInfo.getIssuerCode()).isNull();
+        assertThat(securityInfo.getIssuer()).isNull();
+        assertThat(securityInfo.getInnerIssuerRating()).isNull();
         assertThat(securityInfo.getGuarantorId()).isEqualTo("G10001");
         assertThat(securityInfo.getGuarantor()).isEqualTo("担保主体");
         assertThat(securityInfo.getInnerGuarantorRating()).isEqualTo("1");
@@ -241,22 +241,22 @@ public class SecurityPoolAdjustServiceStepTest {
         rightsHolder.setCompanyName("当前权益人");
         rightsHolder.setInnerRating("3");
 
-        service.applySelectedRatingCompany(security, "G1", "R1", null, true, rightsHolder);
+        service.applySelectedRatingCompany(security, "G1", "R1", null, rightsHolder);
         assertThat(security.getInnerGuarantorRating()).isEqualTo("1");
-        service.applySelectedRatingCompany(security, "G2", "R1", null, true, rightsHolder);
+        service.applySelectedRatingCompany(security, "G2", "R1", null, rightsHolder);
 
         assertThat(security.getGuarantorId()).isEqualTo("G2");
         assertThat(security.getGuarantor()).isEqualTo("担保人二");
         assertThat(security.getInnerGuarantorRating()).isEqualTo("2");
         assertThat(security.getIssuerCode()).isEqualTo("R1");
         assertThat(security.getInnerIssuerRating()).isEqualTo("3");
-        assertThatThrownBy(() -> service.applySelectedRatingCompany(security, "OTHER", "R1", null, true, rightsHolder))
+        assertThatThrownBy(() -> service.applySelectedRatingCompany(security, "OTHER", "R1", null, rightsHolder))
                 .isInstanceOf(BizException.class).hasMessage("所选担保人不属于当前证券");
     }
 
-    /** ABS 无关联评级主体时，后端仍返回明确的主体选择失败原因。 */
+    /** 没有关联主体也可以提交空选择 */
     @Test
-    public void absShouldRequireRightsHolderWhenNoRelatedCompanyExists() {
+    public void absShouldAllowNoRelatedCompany() {
         SecurityPoolAdjustMapper mapper = mock(SecurityPoolAdjustMapper.class);
         SecurityPoolAdjustService service = AbsIdentityTestSupport.withIdentity(new SecurityPoolAdjustService());
         ReflectionTestUtils.setField(service, "securityPoolAdjustMapper", mapper);
@@ -265,10 +265,15 @@ public class SecurityPoolAdjustServiceStepTest {
         securityInfo.setAbsFlag(1);
         when(mapper.queryRelatedRatingCompanyList("ABS001.IB")).thenReturn(Collections.emptyList());
 
-        assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(service, "applySelectedRatingCompany",
-                securityInfo, null, null, null, true))
-                .isInstanceOf(BizException.class)
-                .hasMessage("请选择权益人或自选权益人");
+        securityInfo.setIssuerCode("OLD");
+        securityInfo.setInnerIssuerRating("1");
+        securityInfo.setRatingBondissuer("AAA");
+        securityInfo.setRatingBondissuerAgency("历史机构");
+        service.applySelectedRatingCompany(securityInfo, null, null, null);
+        assertThat(securityInfo.getIssuerCode()).isNull();
+        assertThat(securityInfo.getInnerIssuerRating()).isNull();
+        assertThat(securityInfo.getRatingBondissuer()).isNull();
+        assertThat(securityInfo.getRatingBondissuerAgency()).isNull();
     }
 
     /** 仅担保债初始化担保人，优先回显有效的已保存值 */
@@ -290,17 +295,17 @@ public class SecurityPoolAdjustServiceStepTest {
         security.setWindCode("BOND001.IB");
         security.setGuarantFlag(0);
 
-        ReflectionTestUtils.invokeMethod(service, "applySelectedRatingCompany", security, null, null, null, false);
+        ReflectionTestUtils.invokeMethod(service, "applySelectedRatingCompany", security, null, null, null);
         assertThat(security.getGuarantorId()).isNull();
         verify(mapper, never()).queryRelatedRatingCompanyList("BOND001.IB");
 
         security.setGuarantFlag(1);
-        ReflectionTestUtils.invokeMethod(service, "applySelectedRatingCompany", security, null, null, null, false);
+        ReflectionTestUtils.invokeMethod(service, "applySelectedRatingCompany", security, null, null, null);
         assertThat(security.getGuarantorId()).isEqualTo("G1");
         assertThat(security.getInnerGuarantorRating()).isEqualTo("1");
 
         security.setGuarantorId("G2");
-        ReflectionTestUtils.invokeMethod(service, "applySelectedRatingCompany", security, null, null, null, false);
+        ReflectionTestUtils.invokeMethod(service, "applySelectedRatingCompany", security, null, null, null);
         assertThat(security.getGuarantorId()).isEqualTo("G2");
         assertThat(security.getInnerGuarantorRating()).isEqualTo("2");
     }
@@ -391,7 +396,7 @@ public class SecurityPoolAdjustServiceStepTest {
                 .thenReturn(Collections.singletonList(related));
         when(mapper.querySelfSelectedRightsHolderByCode("C20001")).thenReturn(selfSelected);
         Object selected = ReflectionTestUtils.invokeMethod(service, "applySelectedRatingCompany",
-                absSecurity, null, "C10001", "C20001", true);
+                absSecurity, null, "C10001", "C20001");
         ReflectionTestUtils.setField(shared, "selectedRatingCompany", selected);
         putSubmittedLog(shared, 100L, "110010123");
 
@@ -1180,6 +1185,33 @@ public class SecurityPoolAdjustServiceStepTest {
         List<String> failures = service.checkInConditions(ctx);
         assertThat(failures).contains("目标投资池已锁定", "债券已到期");
         assertThat(failures.size()).isGreaterThanOrEqualTo(2);
+    }
+
+    /** 未选权益人的正式和临时 ABS 仅在分级库受限，放开规则时继续允许调入 */
+    @Test
+    public void emptyAbsSelectionShouldNotUseTemporaryGradeOrGuarantor() {
+        SecurityPoolAdjustService service = AbsIdentityTestSupport.withIdentity(new SecurityPoolAdjustService());
+        InvestmentPoolBo pool = new InvestmentPoolBo();
+        pool.setId(2L);
+        SecurityInfoBo sec = new SecurityInfoBo();
+        sec.setAbsFlag(1);
+        sec.setGuarantFlag(1);
+        sec.setInnerGuarantorRating("1");
+        AdjustCheckContext ctx = new AdjustCheckContext();
+        ctx.setTargetPool(pool);
+        ctx.setSecurityInfo(sec);
+        for (String source : Arrays.asList("formal", "temporary")) {
+            sec.setSecuritySource(source);
+            pool.setPoolType("credit_bond");
+            ctx.setReleaseRules(false);
+            String reason = ReflectionTestUtils.invokeMethod(service, "inCheckMainGradeRule", ctx);
+            assertThat(reason).contains("未选择权益人");
+            ctx.setReleaseRules(true);
+            assertThat((String) ReflectionTestUtils.invokeMethod(service, "inCheckMainGradeRule", ctx)).isNull();
+            ctx.setReleaseRules(false);
+            pool.setPoolType("observe");
+            assertThat((String) ReflectionTestUtils.invokeMethod(service, "inCheckMainGradeRule", ctx)).isNull();
+        }
     }
 
     /** 主体债入库规则：主体无内评分时应返回失败原因。 */

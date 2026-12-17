@@ -142,12 +142,27 @@ public class TempSecurityCodeService {
         // 1. 校验新增请求参数
         validateAddReq(req);
         Date now = new Date();
-        // 2. 按代码查找发行主体，查不到时拒绝新增
-        TempSecurityCodeDto.CompanyOption company = tempSecurityCodeMapper.queryCompanyByCode(req.getTempCompanyCode());
-        if (company == null) {
-            throw new BizException("发行主体不存在，tempCompanyCode=" + req.getTempCompanyCode());
+        boolean abs = "abs".equals(req.getTempSecurityType());
+        // 2. 发行人与 ABS 权益人均非必填，填写时核验主体存在
+        String issuerInputCode = trimToNull(req.getTempCompanyCode());
+        TempSecurityCodeDto.CompanyOption issuerCompany = null;
+        if (issuerInputCode != null) {
+            issuerCompany = tempSecurityCodeMapper.queryCompanyByCode(issuerInputCode);
+            if (issuerCompany == null) {
+                throw new BizException("发行主体不存在，tempCompanyCode=" + issuerInputCode);
+            }
         }
-        // 3. 准备并保存人工新增的临时代码登记
+        // 规范化 ABS 权益人代码，非 ABS 忽略权益人
+        String rightsHolderCode = abs ? trimToNull(req.getRightsHolderCode()) : null;
+        TempSecurityCodeDto.CompanyOption rightsHolderCompany = null;
+        if (rightsHolderCode != null) {
+            rightsHolderCompany = tempSecurityCodeMapper.queryCompanyByCode(rightsHolderCode);
+            if (rightsHolderCompany == null) {
+                throw new BizException("权益人不存在，rightsHolderCode=" + rightsHolderCode);
+            }
+        }
+        // 3. 准备并保存人工新增的临时代码登记（ABS 登记表优先保留权益人，未选权益人时保留发行人）
+        TempSecurityCodeDto.CompanyOption linkedCompany = abs && rightsHolderCompany != null ? rightsHolderCompany : issuerCompany;
         TempSecurityCodeBo bo = new TempSecurityCodeBo();
         bo.setTempSecurityFullName(req.getTempSecurityFullName());
         bo.setTempSecurityShortName(req.getTempSecurityShortName());
@@ -156,9 +171,9 @@ public class TempSecurityCodeService {
         bo.setTempSecurityMarket(req.getTempSecurityMarket());
         bo.setTempSecurityType(req.getTempSecurityType());
         bo.setTempMitigationCode(req.getTempMitigationCode());
-        bo.setTempCompanyCode(req.getTempCompanyCode());
+        bo.setTempCompanyCode(linkedCompany == null ? null : linkedCompany.getCompanyCode());
         // 优先用全称记录主体名称，没有全称时用简称
-        bo.setTempCompanyNameSnapshot(resolveCompanyName(company, "发行主体"));
+        bo.setTempCompanyNameSnapshot(linkedCompany == null ? null : resolveCompanyName(linkedCompany, "发行主体"));
         bo.setTempIssueDate(req.getTempIssueDate());
         bo.setTempMaturityDate(req.getTempMaturityDate());
         bo.setStatus(TempStatus.TEMPORARY.getCode());
@@ -168,7 +183,7 @@ public class TempSecurityCodeService {
         bo.setUpdtTime(now);
         tempSecurityCodeMapper.addTempSecurityCode(bo);
         // 4. 同步临时证券占位主档和主体内评分
-        addTempSecurityInfo(bo, req);
+        addTempSecurityInfo(bo, req, issuerCompany, rightsHolderCompany);
         // 5. 查询并返回新增后的临时代码详情
         return queryTempSecurityCodeDetail(bo.getId());
     }
@@ -723,9 +738,6 @@ public class TempSecurityCodeService {
         validateRequired(req.getTempSecurityMarket(), "临时证券市场不能为空");
         // 校验临时证券类型必填
         validateRequired(req.getTempSecurityType(), "临时证券类型不能为空");
-        if (req.getTempCompanyCode() == null || req.getTempCompanyCode().trim().isEmpty()) {
-            throw new BizException("发行主体不能为空");
-        }
         if (req.getTempMaturityDate() == null) {
             throw new BizException("到期日期不能为空");
         }
@@ -893,14 +905,18 @@ public class TempSecurityCodeService {
      *
      * 执行顺序：
      * 1. 临时代码已被证券主档占用时拒绝新增
-     * 2. 按发行主体代码查询最新内评分，并按临时到期日与当天计算证券期限
+     * 2. ABS 将发行人写入 abs_issuer 字段、权益人写入 issuer 字段并查内评；非 ABS 将发行人写入 issuer 字段并查内评，同时计算证券期限
      * 3. 担保债按所选担保人代码读取名称和最新内评分
      * 4. 保存临时证券占位主档
      *
      * @param sourceBo 已保存的临时代码登记
      * @param req 新增请求，提供债券标记
+     * @param issuerCompany 已核验的发行主体，未填写时为 null
+     * @param rightsHolderCompany 已核验的 ABS 权益人，非 ABS 或未填写时为 null
      */
-    private void addTempSecurityInfo(TempSecurityCodeBo sourceBo, TempSecurityCodeReq req) {
+    private void addTempSecurityInfo(TempSecurityCodeBo sourceBo, TempSecurityCodeReq req,
+                                     TempSecurityCodeDto.CompanyOption issuerCompany,
+                                     TempSecurityCodeDto.CompanyOption rightsHolderCompany) {
         // 1. 临时代码已被证券主档占用时拒绝新增
         int count = tempSecurityCodeMapper.querySecurityInfoCount(sourceBo.getTempSecurityCode());
         if (count > 0) {
@@ -915,8 +931,26 @@ public class TempSecurityCodeService {
         bo.setSecurityType(sourceBo.getTempSecurityType());
         bo.setTempCompanyCode(sourceBo.getTempCompanyCode());
         bo.setTempCompanyNameSnapshot(sourceBo.getTempCompanyNameSnapshot());
-        // 2. 按发行主体代码查询最新内评分
-        bo.setInnerIssuerRating(tempSecurityCodeMapper.queryCompanyInnerRating(sourceBo.getTempCompanyCode()));
+        // 2. ABS 将发行人写入 abs_issuer/abs_issuer_code、权益人写入 issuer/issuer_code；非 ABS 将发行人写入 issuer/issuer_code
+        boolean abs = "abs".equals(sourceBo.getTempSecurityType());
+        if (abs) {
+            if (issuerCompany != null) {
+                bo.setAbsIssuerCode(issuerCompany.getCompanyCode());
+                // 解析 ABS 实际发行人名称（全称优先、其次简称）
+                bo.setAbsIssuer(resolveCompanyName(issuerCompany, "发行主体"));
+            }
+            if (rightsHolderCompany != null) {
+                bo.setIssuerCode(rightsHolderCompany.getCompanyCode());
+                // 解析 ABS 权益人名称（全称优先、其次简称）
+                bo.setIssuer(resolveCompanyName(rightsHolderCompany, "权益人"));
+                bo.setInnerIssuerRating(tempSecurityCodeMapper.queryCompanyInnerRating(rightsHolderCompany.getCompanyCode()));
+            }
+        } else if (issuerCompany != null) {
+            bo.setIssuerCode(issuerCompany.getCompanyCode());
+            // 解析非 ABS 发行主体名称（全称优先、其次简称）
+            bo.setIssuer(resolveCompanyName(issuerCompany, "发行主体"));
+            bo.setInnerIssuerRating(tempSecurityCodeMapper.queryCompanyInnerRating(issuerCompany.getCompanyCode()));
+        }
         bo.setTempIssueDate(sourceBo.getTempIssueDate());
         bo.setTempMaturityDate(sourceBo.getTempMaturityDate());
         bo.setDateExistsStr(CreditBondRemainTermUtil.calculateRemainTermFromToday(sourceBo.getTempMaturityDate()));
@@ -1104,5 +1138,22 @@ public class TempSecurityCodeService {
             return company.getShortName();
         }
         throw new BizException(role + "缺少名称，companyCode=" + company.getCompanyCode());
+    }
+
+    /**
+     * 去除首尾空白并将空串归一化为 null
+     *
+     * 执行顺序：
+     * 1. 入参为空或去空白后为空串时返回 null，否则返回去空白后的文本
+     *
+     * @param value 原始文本
+     * @return 去空白后的文本，空白时返回 null
+     */
+    private String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }

@@ -30,7 +30,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.Map;
-import java.util.LinkedHashSet;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -45,6 +44,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /** 验证批次数据库取数和页面、任务共同遵循的准入约束 */
@@ -297,6 +297,7 @@ public class SecurityPoolBatchCheckTest {
         SecurityInfoBo abs = new SecurityInfoBo();
         abs.setWindCode("ABS.IB");
         abs.setSecurityType("abs");
+        abs.setAbsFlag(1);
         SecurityInfoBo skipped = new SecurityInfoBo();
         skipped.setWindCode("SKIPPED.IB");
         skipped.setSecurityType("mtn");
@@ -347,6 +348,7 @@ public class SecurityPoolBatchCheckTest {
         SecurityInfoBo abs = new SecurityInfoBo();
         abs.setWindCode("ABS1");
         abs.setSecurityType("abs");
+        abs.setAbsFlag(1);
         when(fixture.batch.querySecurities(anyList())).thenReturn(Collections.singletonList(abs));
         Row category = new Row();
         category.setSecurityType("abs");
@@ -370,6 +372,7 @@ public class SecurityPoolBatchCheckTest {
                 .thenReturn(Collections.singletonList(occupied));
 
         AdjustCheckReq ordinary = request("ABS1");
+        ordinary.setRightsHolderCode("A");
         AdjustCheckReq different = request("ABS1");
         different.setSelfSelectedRightsHolderCode("B");
         List<AdjustCheckDto> results = fixture.service.checkSecurityBatch(Arrays.asList(ordinary, different));
@@ -382,7 +385,35 @@ public class SecurityPoolBatchCheckTest {
                 .anyMatch(reason -> reason.contains("已绑定或存在在途主体[A]"));
         verify(fixture.batch).queryAbsIdentities(Collections.singletonList("ABS1"));
         verify(fixture.batch).querySelfSelectedCompanies(Collections.singletonList("B"));
-        verifyNoInteractions(fixture.adjust);
+        verify(fixture.adjust).querySelfSelectedInnerGradeList(Collections.singletonList("B"));
+        verify(fixture.adjust).querySelfSelectedOuterRatingList(Collections.singletonList("B"));
+        verifyNoMoreInteractions(fixture.adjust);
+    }
+
+    /** 在库未绑定允许空选，有在途主体时即使批量调库也不能清空 */
+    @Test
+    public void onlyNonEmptyIdentitiesShouldLockAbsSelection() {
+        Fixture fixture = new Fixture();
+        SecurityInfoBo abs = new SecurityInfoBo();
+        abs.setWindCode("ABS1");
+        abs.setAbsFlag(1);
+        abs.setSecurityType("abs");
+        when(fixture.batch.querySecurities(anyList())).thenReturn(Collections.singletonList(abs));
+        Row category = new Row();
+        category.setSecurityType("abs");
+        category.setCategoryType("bond");
+        when(fixture.batch.queryCategories()).thenReturn(Collections.singletonList(category));
+        Row occupied = new Row();
+        occupied.setSecurityCode("ABS1");
+        occupied.setCompanyCode("A");
+        Row empty = new Row();
+        empty.setSecurityCode("ABS2");
+        when(fixture.batch.queryAbsIdentities(anyList())).thenReturn(Arrays.asList(occupied, empty));
+        assertThat(fixture.service.queryLockedAbsCodes(Arrays.asList("ABS1", "ABS2"))).containsExactly("ABS1");
+        List<AdjustCheckDto> results = fixture.service.checkSecurityBatch(Collections.singletonList(request("ABS1")));
+        assertThat(results.get(0).getItems().get(0).isCanAdjust()).isFalse();
+        assertThat(results.get(0).getItems().get(0).getFailReasons())
+                .anyMatch(reason -> reason.contains("不能清空权益人"));
     }
 
     /** 同一禁止库原因在页面和任务都拦截，任务组间累计实际计划容量 */
@@ -416,27 +447,23 @@ public class SecurityPoolBatchCheckTest {
         verify(fixture.batch).queryScheduledSecurities(anyList());
     }
 
-    /** 默认权益人按每 500 个代码重新查库，保留每只证券的首个候选 */
+    /** 同券全部空选不冲突且不补入第一条候选，空选与非空主体混用则判冲突 */
     @Test
-    public void defaultRightsHoldersShouldUseCurrentDatabaseCandidatesInChunks() {
+    public void emptySelectionShouldConflictWithSelectedButAllowAllEmpty() {
         Fixture fixture = new Fixture();
-        List<String> codes = IntStream.range(0, 1000).mapToObj(i -> "ABS" + i + ".IB").collect(Collectors.toList());
-        when(fixture.batch.queryRatingCompanies(anyList())).thenAnswer(call -> {
-            List<String> chunk = call.getArgument(0);
-            return chunk.stream().flatMap(code -> Arrays.asList("FIRST", "SECOND").stream().map(company -> {
-                RelatedRatingCompanyDto row = new RelatedRatingCompanyDto();
-                row.setSecurityCode(code);
-                row.setCompanyCode(company);
-                return row;
-            })).collect(Collectors.toList());
-        });
-
-        Map<String, String> defaults = fixture.service.loadDefaultRightsHolders(new LinkedHashSet<>(codes));
-
-        assertThat(defaults).hasSize(1000);
-        assertThat(defaults.get("abs999.ib")).isEqualTo("FIRST");
-        verify(fixture.batch).queryRatingCompanies(codes.subList(0, 500));
-        verify(fixture.batch).queryRatingCompanies(codes.subList(500, 1000));
+        BatchSecurityCheckData data = new BatchSecurityCheckData();
+        SecurityInfoBo security = new SecurityInfoBo();
+        security.setSecurityType("abs");
+        security.setAbsFlag(1);
+        data.securities.put("ABS1", security);
+        RelatedRatingCompanyDto first = new RelatedRatingCompanyDto();
+        first.setCompanyCode("A");
+        data.ratingCompanies.put("ABS1", Collections.singletonList(first));
+        assertThat(fixture.service.findConflictingAbsCodes(Arrays.asList(request("ABS1"), request("ABS1")), data)).isEmpty();
+        AdjustCheckReq selected = request("ABS1");
+        selected.setSelfSelectedRightsHolderCode("B");
+        assertThat(fixture.service.findConflictingAbsCodes(Arrays.asList(request("ABS1"), selected), data))
+                .containsExactly("ABS1");
     }
 
     /** 有主档但是到期或转正资格不通过的债券仍由任务按原原因跳过 */

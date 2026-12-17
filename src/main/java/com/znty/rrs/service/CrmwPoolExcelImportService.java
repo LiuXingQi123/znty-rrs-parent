@@ -517,12 +517,12 @@ public class CrmwPoolExcelImportService {
                 continue;
             }
             item.setFld020(guarantor == null ? null : guarantor.getCompanyCode());
-            if (!candidates.isEmpty()) {
+            // 已占用时只展示实际主体，未占用才预选第一条
+            SecurityInfoBo identity = identities.get(code);
+            if (identity == null && !candidates.isEmpty()) {
                 item.setFld012(candidates.get(0).getCompanyCode());
                 item.setFld013(candidates.get(0).getCompanyName());
             }
-            // ABS 权益人继续优先使用已确认或占用的身份
-            SecurityInfoBo identity = identities.get(code);
             if (identity != null) {
                 if (candidates.stream().anyMatch(candidate -> candidate.getCompanyCode().equals(identity.getIssuerCode()))) {
                     item.setFld012(identity.getIssuerCode());
@@ -629,7 +629,7 @@ public class CrmwPoolExcelImportService {
         }
         // 清理文本并将空白统一为 null
         selection.setFld014(trimToNull(req.getSelfSelectedRightsHolderCode()));
-        // 复核候选资格并从服务端回填名称，允许编辑时暂不选择主体
+        // 复核候选资格并从服务端回填名称，允许编辑时改选或清空（在库/在途主体冲突由校验与提交阶段统一提示）
         resolveImportedRatingCompany(selection, false);
         // 5. 保存本行选择
         Date now = new Date();
@@ -1977,7 +1977,7 @@ public class CrmwPoolExcelImportService {
      * 3. 按操作要求检查必填项并组装本次评级主体
      *
      * @param item 导入明细
-     * @param requireSelection 是否执行主体必填检查
+     * @param requireSelection 是否执行担保人必填检查
      * @return 已核实的评级主体及标的证券
      */
     private RatingCompany resolveImportedRatingCompany(SysImpTmpDetlBo item, boolean requireSelection) {
@@ -2044,8 +2044,8 @@ public class CrmwPoolExcelImportService {
             throw new BizException("请选择担保人");
         }
         item.setFld020(absGuarantorCode);
-        if (requireSelection && selected == null && selfSelected == null && (abs || (guaranteed && hasRelated))) {
-            throw new BizException(abs ? "请选择权益人或自选权益人" : "请选择担保人");
+        if (requireSelection && !abs && guaranteed && hasRelated && selected == null) {
+            throw new BizException("请选择担保人");
         }
         // 4. 回填校验后的选择，自选权益人优先作为评级主体
         item.setFld012(selected == null ? null : selected.getCompanyCode());
