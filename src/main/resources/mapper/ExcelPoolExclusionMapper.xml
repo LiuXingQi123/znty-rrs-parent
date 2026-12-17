@@ -19,10 +19,10 @@
               #{poolId}
           </foreach>
         </if>
-          AND (EXISTS (
-              SELECT 1
+          AND (ps.adjust_batch_no IN (
+              SELECT src.adjust_batch_no
               FROM ip_adjust_log src
-              WHERE src.adjust_batch_no = ps.adjust_batch_no
+              WHERE src.adjust_batch_no IS NOT NULL
                 AND src.adjust_type = 'Excel导入'
                 AND src.adjust_mode = '调入'
                 AND src.audit_status = '20'
@@ -68,10 +68,10 @@
           AND (al.adjust_type = 'Excel导入'
                OR al.adjust_reason LIKE '【任务名称：%】【主体跟随】（%【Excel主体跟随】%'
                OR al.adjust_reason LIKE '%依据：主体Excel调出（%'
-               OR EXISTS (
-                   SELECT 1
+               OR al.adjust_batch_no IN (
+                   SELECT src.adjust_batch_no
                    FROM ip_adjust_log src
-                   WHERE src.adjust_batch_no = al.adjust_batch_no
+                   WHERE src.adjust_batch_no IS NOT NULL
                      AND src.adjust_type = 'Excel导入'
                      AND src.audit_status = '20'
                      AND src.is_deleted = 0
@@ -103,10 +103,10 @@
               #{code}
           </foreach>
         </if>
-          AND (al.adjust_type = 'Excel导入' OR EXISTS (
-              SELECT 1
+          AND (al.adjust_type = 'Excel导入' OR al.adjust_batch_no IN (
+              SELECT src.adjust_batch_no
               FROM ip_adjust_log src
-              WHERE src.adjust_batch_no = al.adjust_batch_no
+              WHERE src.adjust_batch_no IS NOT NULL
                 AND src.security_type = 'company'
                 AND src.adjust_type = 'Excel导入'
                 AND src.audit_status = '20'

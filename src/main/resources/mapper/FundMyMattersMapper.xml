@@ -316,10 +316,10 @@
         <where>
             al.is_deleted = 0
             <if test="!adminUser">
-                AND (al.adjuster_id = #{currentUserId} OR EXISTS (
-                    SELECT 1
+                AND (al.adjuster_id = #{currentUserId} OR al.id IN (
+                    SELECT us.adjust_log_id
                     FROM ip_adjust_step_fund us
-                    WHERE us.adjust_log_id = al.id
+                    WHERE us.adjust_log_id IS NOT NULL
                       AND us.handler_id = #{currentUserId}
                 ))
             </if>

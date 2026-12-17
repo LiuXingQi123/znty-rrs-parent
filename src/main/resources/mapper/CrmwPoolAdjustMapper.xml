@@ -202,9 +202,10 @@
         FROM ip_adjust_log al
         LEFT JOIN wf_flow_definition fd ON fd.id = al.flow_id
         WHERE (al.security_code = #{securityCode}
-               OR EXISTS (
-                   SELECT 1 FROM ip_adjust_log member_log
-                   WHERE member_log.adjust_batch_no = al.adjust_batch_no
+               OR al.adjust_batch_no IN (
+                   SELECT member_log.adjust_batch_no
+                   FROM ip_adjust_log member_log
+                   WHERE member_log.adjust_batch_no IS NOT NULL
                      AND member_log.security_code = #{securityCode}
                      AND member_log.crmw_scode = #{crmwScode}
                      AND member_log.crmw_stype = #{crmwStype}

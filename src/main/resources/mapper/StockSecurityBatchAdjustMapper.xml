@@ -148,10 +148,10 @@
             <if test="direction == 'in'">
                 <!-- 调入：普通来源与 CRMW 组合来源任一命中即可 -->
                 AND (
-                    EXISTS (
-                        SELECT 1
+                    si.wind_code IN (
+                        SELECT src.security_code
                         FROM ip_pool_status src
-                        WHERE src.security_code = si.wind_code
+                        WHERE src.security_code IS NOT NULL
                           AND src.audit_status = '20'
                           AND src.is_deleted = 0
                           AND src.target_pool_id IN
@@ -166,7 +166,8 @@
                         OR si.wind_code IN (
                             SELECT src.security_code
                             FROM ip_pool_status_crmw src
-                            WHERE src.target_pool_id = #{crmwSourcePoolId}
+                            WHERE src.security_code IS NOT NULL
+                              AND src.target_pool_id = #{crmwSourcePoolId}
                               AND src.audit_status = '20'
                               AND src.is_deleted = 0
                         )

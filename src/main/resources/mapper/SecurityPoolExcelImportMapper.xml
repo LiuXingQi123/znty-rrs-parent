@@ -432,9 +432,12 @@
                , ips.security_type
         FROM ip_pool_status ips
         LEFT JOIN rrs_securityinfo si ON si.wind_code = ips.security_code AND ips.security_type != 'company'
-        WHERE (ips.security_type = 'company' OR EXISTS (
-            SELECT 1 FROM dict_security_type dst
-            WHERE dst.security_type = ips.security_type AND dst.category_type = 'bond' AND dst.is_deleted = 0
+        WHERE (ips.security_type = 'company' OR ips.security_type IN (
+            SELECT dst.security_type
+            FROM dict_security_type dst
+            WHERE dst.security_type IS NOT NULL
+              AND dst.category_type = 'bond'
+              AND dst.is_deleted = 0
         ))
           AND ips.target_pool_id IN
         <foreach collection="poolIds" item="poolId" open="(" separator="," close=")">

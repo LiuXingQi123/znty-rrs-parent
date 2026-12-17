@@ -1052,10 +1052,10 @@
         WHERE ps.security_code = #{securityCode}
           AND ps.audit_status = '20'
           AND ps.is_deleted = 0
-          AND (COALESCE(ps.adjust_reason, '') LIKE '【任务名称：%】【主体跟随】（%【Excel主体跟随】%' OR EXISTS (
-              SELECT 1
+          AND (COALESCE(ps.adjust_reason, '') LIKE '【任务名称：%】【主体跟随】（%【Excel主体跟随】%' OR ps.adjust_batch_no IN (
+              SELECT src.adjust_batch_no
               FROM ip_adjust_log src
-              WHERE src.adjust_batch_no = ps.adjust_batch_no
+              WHERE src.adjust_batch_no IS NOT NULL
                 AND src.adjust_type = 'Excel导入'
                 AND src.adjust_mode = '调入'
                 AND src.audit_status = '20'

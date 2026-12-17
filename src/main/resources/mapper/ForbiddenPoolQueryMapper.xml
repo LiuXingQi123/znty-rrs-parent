@@ -95,9 +95,12 @@
             <!-- 统一社会信用代码：主体行匹配自身，债券行匹配发行主体，与主体代码条件口径一致 -->
             <if test="registerNumber != null and registerNumber != ''">
                 AND (wci.REGISTERNUMBER LIKE CONCAT(#{registerNumber}, '%')
-                     OR EXISTS (SELECT 1 FROM ais_inv_ods.wind_compintroduction rc
-                                WHERE rc.COMP_ID = bi.issuer_code
-                                  AND rc.REGISTERNUMBER LIKE CONCAT(#{registerNumber}, '%')))
+                     OR bi.issuer_code IN (
+                         SELECT rc.COMP_ID
+                         FROM ais_inv_ods.wind_compintroduction rc
+                         WHERE rc.COMP_ID IS NOT NULL
+                           AND rc.REGISTERNUMBER LIKE CONCAT(#{registerNumber}, '%')
+                     ))
             </if>
         </where>
         ORDER BY ips.entry_time DESC

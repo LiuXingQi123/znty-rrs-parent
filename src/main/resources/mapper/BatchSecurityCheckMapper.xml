@@ -62,17 +62,17 @@
         WHERE si.issuer_code IS NOT NULL
           AND TRIM(si.issuer_code) != ''
           AND (
-              EXISTS (
-                  SELECT 1
+              si.wind_code IN (
+                  SELECT ps.security_code
                   FROM ip_pool_status ps
-                  WHERE ps.security_code = si.wind_code
+                  WHERE ps.security_code IS NOT NULL
                     AND ps.audit_status = '20'
                     AND ps.is_deleted = 0
               )
-              OR EXISTS (
-                  SELECT 1
+              OR si.wind_code IN (
+                  SELECT ps.security_code
                   FROM ip_pool_status_crmw ps
-                  WHERE ps.security_code = si.wind_code
+                  WHERE ps.security_code IS NOT NULL
                     AND ps.audit_status = '20'
                     AND ps.is_deleted = 0
               )

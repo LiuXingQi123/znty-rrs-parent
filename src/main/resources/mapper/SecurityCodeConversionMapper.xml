@@ -91,20 +91,20 @@
           AND (
               (
                   batch_row.template_code = 'security_pool_import'
-                  AND EXISTS (
-                      SELECT 1
+                  AND batch_row.imp_id IN (
+                      SELECT detail_row.imp_id
                       FROM sys_imp_tmp_detl detail_row
-                      WHERE detail_row.imp_id = batch_row.imp_id
+                      WHERE detail_row.imp_id IS NOT NULL
                         AND detail_row.is_deleted = 0
                         AND detail_row.fld001 = #{tempSecurityCode}
                   )
               )
               OR (
                   batch_row.template_code = 'crmw_pool_import'
-                  AND EXISTS (
-                      SELECT 1
+                  AND batch_row.imp_id IN (
+                      SELECT detail_row.imp_id
                       FROM sys_imp_tmp_detl detail_row
-                      WHERE detail_row.imp_id = batch_row.imp_id
+                      WHERE detail_row.imp_id IS NOT NULL
                         AND detail_row.is_deleted = 0
                         AND (
                             detail_row.fld001 = #{tempSecurityCode}

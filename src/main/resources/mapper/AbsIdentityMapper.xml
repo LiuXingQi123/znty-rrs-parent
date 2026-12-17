@@ -195,10 +195,11 @@
         WHERE ps.security_type = 'company' AND ps.target_pool_id = #{poolId}
           AND ps.audit_status = '20' AND ps.is_deleted = 0
           AND (#{companyCode} IS NULL OR ps.security_code != #{companyCode})
-          AND (EXISTS (
-              SELECT 1 FROM ais_inv_ods.wind_cbondissuer issuer
+          AND (ps.security_code IN (
+              SELECT issuer.s_info_compcode
+              FROM ais_inv_ods.wind_cbondissuer issuer
               WHERE issuer.s_info_windcode = #{securityCode}
-                AND issuer.s_info_compcode = ps.security_code
+                AND issuer.s_info_compcode IS NOT NULL
                 AND issuer.s_info_typecode IN (115004000, 115203000, 115200000, 115201000)
           ) OR ps.security_code = (SELECT issuer_code FROM rrs_securityinfo WHERE wind_code = #{securityCode}))
         ORDER BY ps.security_code

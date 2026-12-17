@@ -46,6 +46,45 @@ SET NAMES utf8mb4;
 
 AIS 库将库名换成 `ais_inv_analysis` / `ais_inv_ods` 即可。
 
+### 测试环境数据量参考（用于 SQL 性能评估）
+
+> 以下为公司测试环境实测快照（大致量级），编写或审查 Mapper XML（驱动表选择、`IN` / `EXISTS`、子查询物化、分页查询）时须结合量级评估；特别注意主库表无二级索引，禁止在 `OR` 中对大表使用相关 `EXISTS`。
+
+#### 1. `ais_inv_ods`（Wind 外部源，千万 / 百万级）
+
+| 表名 | 数据条数（约） | 量级说明 |
+|------|---------------|----------|
+| `wind_compintroduction` | ~983.6 万（9,835,579） | 超大表，严禁在 `OR EXISTS` 或无高选择性过滤条件下被反复扫描 |
+| `wind_windcustomcode` | ~109.3 万（1,093,383） | 百万级 |
+| `wind_cbondissuer` | ~86.0 万（859,817） | 近百万级，单只债券过滤后仅 1~数条 |
+| `wind_cbondchangewindcode` | ~19.1 万（191,446） | 十万级 |
+| `wind_cbondissuerrating` | ~17.7 万（176,876） | 十万级 |
+| `wind_companyfinancial` | ~30 | 极小表 |
+
+#### 2. `znty_rrs`（主业务库，共 83 张表）
+
+| 表名 | 数据条数（约） | 量级说明 |
+|------|---------------|----------|
+| `rrs_securityinfo_new` | ~64.2 万（641,979） | 大表 |
+| `rrs_securityinfo` | ~55.3 万（552,889） | 大表，证券主档 |
+| `sys_imp_tmp_detl` | ~16.7 万（167,149） | 十万级，导入明细 |
+| `sys_imp_tmp_chk_detl` | ~14.1 万（141,262） | 十万级，导入校验快照 |
+| `ip_adjust_step` | ~11.8 万（117,749） | 十万级，调库审批步骤 |
+| `ip_adjust_log` | ~8.1 万（81,481） | 万级，调库日志 |
+| `ip_adjust_security_snapshot` | ~7.4 万（74,485） | 万级，调库证券快照 |
+| `ip_pool_status` | ~4.1 万（41,277） | 万级，在池状态 |
+| `tmp_cbondput` / `sys_scheduled_task_run_log` / `tmp_cbondcall` | ~7.9 千 / ~5.6 千 / ~1.9 千 | 千级 |
+| 配置与辅助表（`ip_grade_rule_alert`、`ip_pool_permission*`、`ip_pool_relation*`、`wf_flow_*`、`ip_investment_pool`、`sys_attachment`、`sys_imp_tmp`、`ip_pool_auto_rule` 等） | 70 ~ 600 行 | 百行级小表（如 `ip_investment_pool` 100、`sys_attachment` 98、`wf_flow_node` 100） |
+| 其余表（含 `ip_pool_status_crmw`、`rrs_temp_security_code`、`dict_*`、规则/测试等） | < 72 行 | 极小表 |
+
+#### 3. `ais_inv_analysis`（AIS 投资分析，共 7 张表）
+
+| 表名 | 数据条数（约） | 量级说明 |
+|------|---------------|----------|
+| `t_inv_grade_result` | ~1.5 万（14,651） | 万级 |
+| `t_inv_company` | ~6.8 千（6,787） | 千级 |
+| `t_sys_permission` / `t_sys_resource` / `t_sys_user_role` / `t_sys_user` / `t_sys_role` | 435 / 399 / 341 / 145 / 59 | 百行级小表 |
+
 ---
 
 ## 二、基础规范
