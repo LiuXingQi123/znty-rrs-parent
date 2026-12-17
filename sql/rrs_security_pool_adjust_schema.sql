@@ -46,6 +46,7 @@ CREATE TABLE `ip_adjust_log`
     `adjust_reason`    VARCHAR(1000) DEFAULT NULL COMMENT '调整原因',
     `adjust_advice`    VARCHAR(1000) DEFAULT NULL COMMENT '调整意见',
     `release_rules_flag` INT          DEFAULT NULL COMMENT '是否放开规则：1=是 / 0=否',
+    `export_flag`      INT          DEFAULT NULL COMMENT '是否已导出（备用字段）：1=已导出 / 0=未导出',
     `submit_time`      DATETIME     DEFAULT NULL COMMENT '提交时间',
     `audit_time`       DATETIME     DEFAULT NULL COMMENT '审核时间',
     `entry_time`       DATETIME     DEFAULT NULL COMMENT '入池时间',

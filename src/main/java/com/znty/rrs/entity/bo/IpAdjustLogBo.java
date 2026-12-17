@@ -94,6 +94,13 @@ public class IpAdjustLogBo {
      */
     private Integer releaseRulesFlag;
 
+    /**
+     * 是否已导出（备用字段）
+     *
+     * 1=已导出、0=未导出
+     */
+    private Integer exportFlag;
+
     /** 提交时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date submitTime;
