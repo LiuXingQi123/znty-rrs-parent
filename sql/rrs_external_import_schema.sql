@@ -145,6 +145,7 @@ CREATE TABLE `rrs_securityinfo`
     `market`                     varchar(10)     DEFAULT NULL COMMENT '交易市场代码',
     `value_analysis`             varchar(1000)   DEFAULT NULL COMMENT '价值投资分析',
     `convert_price`              decimal(10, 4)  DEFAULT NULL COMMENT '转股价(元)',
+    `convert_value`              decimal(10, 4)  DEFAULT NULL COMMENT '转换价值(元)，手工填写',
     `convert_premium_rate`       decimal(10, 4)  DEFAULT NULL COMMENT '转股溢价率(%)',
     `abs_issuer`                 varchar(256)    DEFAULT NULL COMMENT 'ABS实际发行人名称（计划管理人/信托/SPV，上游提供且仅展示，非 ABS 为空；ABS 风控权益人存 issuer/issuer_code）',
     `abs_issuer_code`            varchar(20)     DEFAULT NULL COMMENT 'ABS实际发行人代码（计划管理人/信托/SPV，上游提供且仅展示，非 ABS 为空；ABS 风控权益人存 issuer/issuer_code）',

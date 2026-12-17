@@ -437,7 +437,15 @@ public class ForbiddenPoolAdjustService {
         ForbiddenPoolAdjustDto company = context == null
                 ? queryCompanyDetail(detailReq) : context.getCompanyMap().get(req.getCompanyCode());
         if (company == null) {
-            throw new BizException(404, "公司主体不存在，companyCode=" + req.getCompanyCode());
+            if (context != null && !excelWarningsOnly) {
+                // 清空出库去掉主体不存在校验，用池内记录信息兜底（如需恢复取消注释即可）
+                // throw new BizException(404, "公司主体不存在，companyCode=" + req.getCompanyCode());
+                company = new ForbiddenPoolAdjustDto();
+                company.setCompanyCode(req.getCompanyCode());
+                company.setCompanyFullName(req.getCompanyShortName());
+            } else {
+                throw new BizException(404, "公司主体不存在，companyCode=" + req.getCompanyCode());
+            }
         }
         // 3. 校验手工调整池 ID 合法性
         validateManualCheckPoolIds(req.getItems());
@@ -551,7 +559,15 @@ public class ForbiddenPoolAdjustService {
         validateCompanyCode(request.getCompanyCode());
         ForbiddenPoolAdjustDto company = batch.companies.get(request.getCompanyCode());
         if (company == null) {
-            throw new BizException(404, "公司主体不存在，companyCode=" + request.getCompanyCode());
+            if (AdjustType.CLEAR_POOL.getCode().equals(request.getAdjustType())) {
+                // 清空出库去掉主体不存在校验，用池内记录信息兜底（如需恢复取消注释即可）
+                // throw new BizException(404, "公司主体不存在，companyCode=" + request.getCompanyCode());
+                company = new ForbiddenPoolAdjustDto();
+                company.setCompanyCode(request.getCompanyCode());
+                company.setCompanyFullName(request.getCompanyShortName());
+            } else {
+                throw new BizException(404, "公司主体不存在，companyCode=" + request.getCompanyCode());
+            }
         }
         // 2. 校验主体提交数据并转换成内部调库请求
         validateSubmitCompany(request, company);
@@ -2163,8 +2179,10 @@ public class ForbiddenPoolAdjustService {
     /**
      * 将调库详情页可编辑字段逐项覆盖到当前证券实体
      *
+     * 转换价值、转股溢价率、回购剩余期限、担保信息和 ABS 标志取自表单，转股价和下一个行权日沿用主档值
+     *
      * 执行顺序：
-     * 1. 把表单修改的证券简称、主体、期限和评级等字段写回当前证券信息
+     * 1. 把表单中的证券资料、评级信息和分析内容等写入证券副本
      *
      * @param current 待写入编辑字段的证券副本
      * @param changedField 前端传入的变更字段
@@ -2195,6 +2213,7 @@ public class ForbiddenPoolAdjustService {
         current.setIssuerAnalysis(changedField.getIssuerAnalysis());
         current.setSecurityAnalysis(changedField.getSecurityAnalysis());
         current.setValueAnalysis(changedField.getValueAnalysis());
+        current.setConvertValue(changedField.getConvertValue());
         current.setConvertPremiumRate(changedField.getConvertPremiumRate());
         current.setDateRepurchaseExists(changedField.getDateRepurchaseExists());
         current.setGuarantFlag(changedField.getGuarantFlag());

@@ -721,6 +721,7 @@
            , security_analysis = #{securityInfo.securityAnalysis}
            , value_analysis = #{securityInfo.valueAnalysis}
            , convert_price = #{securityInfo.convertPrice}
+           , convert_value = #{securityInfo.convertValue}
            , convert_premium_rate = #{securityInfo.convertPremiumRate}
            , date_repurchase_exists = #{securityInfo.dateRepurchaseExists}
            , guarant_flag = #{securityInfo.guarantFlag}

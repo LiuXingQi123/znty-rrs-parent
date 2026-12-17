@@ -134,7 +134,7 @@ public class CrmwPoolAdjustServiceTest {
                 .hasMessage("所选担保人不属于当前证券");
     }
 
-    /** CRMW 提交快照必须使用后端校验后的所选担保人。 */
+    /** CRMW 提交快照必须使用后端校验后的所选担保人 */
     @Test
     public void postSubmitProcessShouldUseSelectedGuarantorFromSharedData() throws Exception {
         CrmwPoolAdjustMapper mapper = mock(CrmwPoolAdjustMapper.class);
@@ -146,6 +146,7 @@ public class CrmwPoolAdjustServiceTest {
 
         SecurityInfoBo frontendInfo = new SecurityInfoBo();
         frontendInfo.setInnerGuarantorRating("前端旧评分");
+        frontendInfo.setConvertValue(new BigDecimal("112.8123"));
         CrmwPoolAdjustSubmitReq req = new CrmwPoolAdjustSubmitReq();
         req.setSecurityCode("BOND001");
         req.setCrmwScode("CRMW001");
@@ -156,6 +157,7 @@ public class CrmwPoolAdjustServiceTest {
         SecurityInfoBo serverInfo = new SecurityInfoBo();
         serverInfo.setSecuritySource("temporary");
         serverInfo.setDelistDate("20991231");
+        serverInfo.setDateExistsStr("2年");
         serverInfo.setGuarantor("当次选择担保人");
         serverInfo.setGuarantorId("C10008");
         serverInfo.setInnerGuarantorRating("1");
@@ -170,7 +172,8 @@ public class CrmwPoolAdjustServiceTest {
         assertThat(snapshotCaptor.getValue().getGuarantor()).isEqualTo("当次选择担保人");
         assertThat(snapshotCaptor.getValue().getGuarantorId()).isEqualTo("C10008");
         assertThat(snapshotCaptor.getValue().getInnerGuarantorRating()).isEqualTo("1");
-        assertThat(snapshotCaptor.getValue().getDateExistsStr()).isNotBlank();
+        assertThat(snapshotCaptor.getValue().getDateExistsStr()).isEqualTo("2年");
+        assertThat(snapshotCaptor.getValue().getConvertValue()).isEqualByComparingTo("112.8123");
     }
 
     /** 构建 CRMW 调库提交共享数据测试对象。 */
@@ -329,9 +332,9 @@ public class CrmwPoolAdjustServiceTest {
                 .hasMessageContaining("入池状态写入异常");
     }
 
-    /** CRMW 单笔手工调库审批通过时应回写分析文本与转股溢价率五字段到主档，批量与 Excel 不回写 */
+    /** CRMW 单笔手工调库审批通过时应回写分析文本、转换价值与转股溢价率到主档，批量与 Excel 不回写 */
     @Test
-    public void applyPoolStatusChangesShouldSyncFourAnalysisFieldsForManualAdjustOnly() {
+    public void applyPoolStatusChangesShouldSyncManualSnapshotToMaster() {
         CrmwPoolAdjustMapper mapper = mock(CrmwPoolAdjustMapper.class);
         CrmwPoolAdjustService service = AbsIdentityTestSupport.withIdentity(new CrmwPoolAdjustService());
         ReflectionTestUtils.setField(service, "crmwPoolAdjustMapper", mapper);
@@ -347,6 +350,7 @@ public class CrmwPoolAdjustServiceTest {
         SecurityInfoDetailDto snapshot = new SecurityInfoDetailDto();
         snapshot.setWindCode("CB001.SH");
         snapshot.setValueAnalysis("价值分析");
+        snapshot.setConvertValue(new BigDecimal("106.2500"));
         snapshot.setConvertPremiumRate(new BigDecimal("12.3500"));
         snapshot.setFundUse("募投项目");
         snapshot.setPromptReason("关注回售条款");
@@ -357,7 +361,7 @@ public class CrmwPoolAdjustServiceTest {
         service.applyPoolStatusChanges(Collections.singletonList(manualLog));
         verify(mapper).editSecurityInfoAnalysisFromSnapshot(snapshot);
 
-        // 批量调整不应覆盖主档五字段
+        // 批量调整不应覆盖主档的分析内容和转股信息
         CrmwPoolAdjustMapper batchMapper = mock(CrmwPoolAdjustMapper.class);
         CrmwPoolAdjustService batchService = AbsIdentityTestSupport.withIdentity(new CrmwPoolAdjustService());
         ReflectionTestUtils.setField(batchService, "crmwPoolAdjustMapper", batchMapper);

@@ -136,6 +136,9 @@ public class AdjustSecuritySnapshotCrmwBo {
     /** 转股价(元) */
     private BigDecimal convertPrice;
 
+    /** 转换价值(元)，手工填写 */
+    private BigDecimal convertValue;
+
     /** 转股溢价率(%) */
     private BigDecimal convertPremiumRate;
 

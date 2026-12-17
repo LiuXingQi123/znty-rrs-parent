@@ -65,6 +65,8 @@
 
 ## 3. 审批处理逻辑
 
+仅含权债（`inrightFlag=1`）展示只读的下一个行权日（`dateNext`），证券期限提示同样按含权标志展示。转债类的转换价值(元)（`convertValue`）按申请快照回显，驳回待修改时允许重新填写或清空。单笔手工申请通过后回写证券主档。
+
 ### 3.1 `submitAdjustAudit` 后端逻辑（`@Transactional(rollbackFor=Exception.class)`）
 
 入口 `CrmwPoolAdjustFlowService.submitAdjustAudit(req, files)`：

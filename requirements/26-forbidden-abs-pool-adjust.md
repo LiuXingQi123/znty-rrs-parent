@@ -36,6 +36,8 @@ ABS 债人工单笔调入由后端按当前同券关系重新核对各目标池�
 
 ## 2. 页面概览
 
+仅含权债（`inrightFlag=1`）展示只读的下一个行权日（`dateNext`），证券期限提示同样按含权标志展示。转债类可手填转换价值(元)（`convertValue`），单笔手工调库审批通过或直通生效时从快照回写证券主档，规则同 [证券池调整](04-security-pool-adjust.md)。
+
 同一 Vue 实例 `#forbidden_pool_adjust`：
 
 | 状态 | 含义 |

@@ -95,6 +95,8 @@
 
 ### 3.1 证券基本信息（section-bond-info）
 
+仅含权债（`inrightFlag=1`）展示只读的下一个行权日（`dateNext`），证券期限提示同样按含权标志展示。转债类的转换价值(元)在申请时手工填写，历史详情按本次申请快照只读展示。
+
 `el-descriptions :column="3" border`，字段及顺序与调库页一致：证券全称/简称/代码、发行人、银行间/沪/深/北交所代码、发行总额、当期利率、含权期限说明、起息日、到期日（maturityDate，yyyyMMdd）、质押比率、评级机构/证券评级/主体评级/展望评级；仅担保债展示担保人，只有 ABS 展示权益人和自选权益人；随后展示主承销商、主体内评分、证券类型、赎回行权剩余期限(年)、担保人主体内评分、含权债剩余期限(年)、**剩余期限(天)**（`dateExists`/`date_exists`，`v-if=false` 隐藏保留）、**证券期限**（只读 `dateExistsStr`/`date_exists_str`；列表列亦展示该字段）、募集资金用途/观察事项/证券分析（3 个 textarea，span=3，证券分析最大输入长度为 5000 字）。详情页和审核页均只读展示当笔提交快照：担保债回显本笔所选担保人，取 `guarantor`；ABS 的普通权益人取 `absOriginatorName`、自选权益人取 `companySelector`；「主体内评分」统一取 `innerIssuerRating`（ABS 的该项目即所选权益人内评）；「担保人主体内评分」取 `innerGuarantorRating`，仅担保债展示，ABS 担保债同时展示权益人字段。
 
 普通调库和 CRMW 调库的详情快照分别在 `ip_adjust_security_snapshot`、`ip_adjust_security_snapshot_crmw` 保存 `maturity_date` 和 `date_exists_str`，用于回显申请时的到期日与证券期限。无本笔快照时，其他可编辑字段仍可用该券最近快照补充。「证券期限」有本笔快照时严格显示本笔快照的 `date_exists_str`（快照为空时留白，不再回退主档或按提交日补算）；无本笔快照时直接取 `rrs_securityinfo.date_exists_str`。证券池查询、调整历史、禁投池查询/历史、CRMW 池查询/历史、我的事宜查看及审批均使用该规则。

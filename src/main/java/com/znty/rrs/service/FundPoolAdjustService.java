@@ -1432,8 +1432,18 @@ public class FundPoolAdjustService {
         boolean skipValidation = Boolean.TRUE.equals(clear.getSkipValidation());
         List<PreparedSubmit> prepared = new ArrayList<>();
         for (Map.Entry<String, Set<Long>> entry : members.entrySet()) {
-            // 未跳过校验时必须使用仍可正常调库的主档，跳过校验时允许直接清空退市/终止基金
-            FundInfoBo fund = requireLoadedFund(entry.getKey(), lockedFunds, !skipValidation);
+            FundInfoBo fund = lockedFunds.get(entry.getKey().trim());
+            if (fund == null) {
+                // 清空出库去掉基金不存在校验，用池内代码兜底（如需恢复取消注释即可）
+                // throw new BizException("基金不存在或已删除");
+                fund = new FundInfoBo();
+                fund.setFundCode(entry.getKey().trim());
+                fund.setFundName(entry.getKey().trim());
+                fund.setSecurityStatus("L");
+            } else {
+                // 未跳过校验时必须使用仍可正常调库的主档，跳过校验时允许直接清空退市/终止基金
+                fund = requireLoadedFund(entry.getKey(), lockedFunds, !skipValidation);
+            }
             Set<Long> current = excel.currentPools(fund.getFundCode());
             Map<Long, AssetExcelClearService.Target> targets;
             if (skipValidation) {

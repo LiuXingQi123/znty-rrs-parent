@@ -66,6 +66,27 @@ public class DemoDataConsistencyTest {
         }
     }
 
+    /** 含权普通债保留行权日，转债的手填转换价值在主档和申请快照中一致 */
+    @Test
+    public void bondDemoShouldKeepExerciseDateSeparateFromConvertValue() throws Exception {
+        // 1. 核对普通含权债的行权日和两只转债的手填金额
+        Map<String, Map<String, String>> securities = index(
+                readRows("rrs_external_import_demo_data.sql", "rrs_securityinfo"), "wind_code");
+        assertThat(securities.get("HQB001.IB")).containsEntry("inright_flag", "1")
+                .containsEntry("date_next", "20270618").containsEntry("convert_value", null);
+        assertThat(securities.get("CB001.SH").get("convert_value")).isEqualTo("106.2500");
+        assertThat(securities.get("CB002.SZ").get("convert_value")).isEqualTo("112.8000");
+        // 2. 核对证券池示例快照与对应主档的转换价值
+        Map<String, Map<String, String>> snapshots = index(
+                readRows("rrs_security_pool_adjust_demo_data.sql", "ip_adjust_security_snapshot"), "adjust_log_id");
+        assertThat(snapshots.get("45")).containsEntry("wind_code", "CB002.SZ")
+                .containsEntry("convert_value", securities.get("CB002.SZ").get("convert_value"));
+        // 3. 按实际标的证券核对 CRMW 示例快照
+        for (Map<String, String> row : readRows("rrs_security_pool_adjust_demo_data.sql", "ip_adjust_security_snapshot_crmw")) {
+            assertThat(row).containsEntry("convert_value", securities.get(row.get("wind_code")).get("convert_value"));
+        }
+    }
+
     /** 从未成功的 ABS 五字段留空，曾成功入库的 ABS 主档保留上次选定的权益人五字段 */
     @Test
     public void absDemoShouldMatchSuccessfulInboundHistory() throws Exception {

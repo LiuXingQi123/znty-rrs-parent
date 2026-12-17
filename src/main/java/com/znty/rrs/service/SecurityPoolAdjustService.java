@@ -593,7 +593,7 @@ public class SecurityPoolAdjustService {
      * 对齐：再次调库带出上次提交的利率/用途/分析等，同时全称/代码/发行人等只读字段始终跟主档
      *
      * 执行顺序：
-     * 1. 主档和快照都存在时，用快照里的期限、评级和主体选择等可编辑字段覆盖当前详情
+     * 1. 主档和快照都存在时，用快照回填期限、评级、主体选择、分析内容、转换价值和转股溢价率等可编辑字段
      *
      * @param master 待回填可编辑字段的证券详情
      * @param snapshot 最近一次调库保存的证券快照
@@ -628,6 +628,7 @@ public class SecurityPoolAdjustService {
         master.setIssuerAnalysis(snapshot.getIssuerAnalysis());
         master.setSecurityAnalysis(snapshot.getSecurityAnalysis());
         master.setValueAnalysis(snapshot.getValueAnalysis());
+        master.setConvertValue(snapshot.getConvertValue());
         master.setConvertPremiumRate(snapshot.getConvertPremiumRate());
     }
 
@@ -1411,14 +1412,19 @@ public class SecurityPoolAdjustService {
                 String masterCode = group.batch.data.resolveExcelSecurityCode(log.getSecurityCode());
                 SecurityInfoBo master = group.batch.data.securities.get(masterCode);
                 if (master == null) {
-                    // 抛出包含调库项上下文的最终审批复核异常
-                    throwApprovalRecheckFailure(log, "证券不存在");
+                    if (AdjustType.CLEAR_POOL.getCode().equals(log.getAdjustType())) {
+                        // 清空出库去掉证券不存在校验（如需恢复取消注释即可）
+                        // throwApprovalRecheckFailure(log, "证券不存在");
+                    } else {
+                        // 抛出包含调库项上下文的最终审批复核异常
+                        throwApprovalRecheckFailure(log, "证券不存在");
+                    }
                 }
                 if (!shared.poolMap.containsKey(log.getTargetPoolId())) {
                     // 抛出包含调库项上下文的最终审批复核异常
                     throwApprovalRecheckFailure(log, "目标投资池不存在或已停用");
                 }
-                ordinary &= !CreditBondSpecialInboundRule.isAbs(master);
+                ordinary &= master == null || !CreditBondSpecialInboundRule.isAbs(master);
                 rows.add(new ExcelSubmitRow(log, steps));
             }
         }
@@ -1504,7 +1510,7 @@ public class SecurityPoolAdjustService {
      * 1. 仅 ABS 债（审批生效需读取主体快照）和担保债（需留存本次所选担保人）生成快照，普通债不生成快照
      *
      * @param securityInfo 本次复核后的证券信息
-     * @return 需要生成快照时返回 true
+     * @return true=ABS 债或担保债需要快照，false=其他债券无需快照
      */
     private boolean needsBatchOrImportSnapshot(SecurityInfoBo securityInfo) {
         return CreditBondSpecialInboundRule.isAbs(securityInfo)
@@ -1535,7 +1541,7 @@ public class SecurityPoolAdjustService {
      *
      * 执行顺序：
      * 1. 复用本批已读取的数据，复核本组证券、评级主体和调库明细
-     * 2. 统一复制证券和担保人资料作为快照来源，并清空主体分析字段
+     * 2. 仅为 ABS 债和担保债准备快照，复制主档后清空主体分析
      * 3. 提交本组调库，保存快照并处理直通落池
      *
      * @param requests 本批调库请求
@@ -2259,7 +2265,16 @@ public class SecurityPoolAdjustService {
             }
         }
         if (securityInfo == null) {
-            throw new BizException("证券不存在");
+            if (AdjustType.CLEAR_POOL.getCode().equals(req.getAdjustType())) {
+                // 清空出库去掉证券不存在校验，用池内记录信息兜底（如需恢复取消注释即可）
+                // throw new BizException("证券不存在");
+                securityInfo = new SecurityInfoBo();
+                securityInfo.setWindCode(req.getSecurityCode());
+                securityInfo.setShortName(req.getSecurityShortName());
+                securityInfo.setSecurityType(req.getSecurityType());
+            } else {
+                throw new BizException("证券不存在");
+            }
         }
         // 2. 提交时重新校验并读取最终评级主体，ABS 必须选择权益人或自选权益人
         SelectedRatingCompanyData selectedRatingCompany = applySelectedRatingCompanyInternal(
@@ -2844,8 +2859,7 @@ public class SecurityPoolAdjustService {
     /**
      * 为本次调库日志保存证券信息和评级主体快照
      *
-     * 合并主档与前端可编辑字段后，仅按本次提交的每个调库日志写入证券信息快照；
-     * 不修改主档 {@code rrs_securityinfo}（主档仍为全站真相源，调库页改动只作本笔留痕）
+     * 提交时先保存每条调库日志对应的快照，单笔手工调库生效时再从快照回写主档
      *
      * 执行顺序：
      * 1. 合并本次可编辑的证券信息与校验后的评级主体，按调库日志立即写入快照
@@ -3013,8 +3027,10 @@ public class SecurityPoolAdjustService {
     /**
      * 将调库详情页可编辑字段逐项覆盖到当前证券实体
      *
+     * 转换价值和转股溢价率由页面填写，转股价、下一个行权日、回购剩余期限及担保和 ABS 标志沿用主档值
+     *
      * 执行顺序：
-     * 1. 把表单修改的证券简称、主体、期限和评级等字段写回当前证券信息
+     * 1. 把表单中的证券资料、评级信息和分析内容等写入证券副本
      *
      * @param current 待写入编辑字段的证券副本
      * @param changedField 前端传入的变更字段
@@ -3045,8 +3061,8 @@ public class SecurityPoolAdjustService {
         current.setIssuerAnalysis(changedField.getIssuerAnalysis());
         current.setSecurityAnalysis(changedField.getSecurityAnalysis());
         current.setValueAnalysis(changedField.getValueAnalysis());
+        current.setConvertValue(changedField.getConvertValue());
         current.setConvertPremiumRate(changedField.getConvertPremiumRate());
-        // convertPrice、dateNext、dateRepurchaseExists、guarantFlag、guarantType、absFlag 当前页面不可编辑，保留数据库原值
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -4271,6 +4287,11 @@ public class SecurityPoolAdjustService {
                 security = securityPoolAdjustMapper.querySecurityBoByCode(log.getSecurityCode());
             }
             if (security == null) {
+                if (AdjustType.CLEAR_POOL.getCode().equals(log.getAdjustType())) {
+                    // 清空出库去掉证券不存在校验（如需恢复取消注释即可）
+                    // throwApprovalRecheckFailure(log, "证券不存在");
+                    continue;
+                }
                 // 抛出包含调库项上下文的最终审批复核异常
                 throwApprovalRecheckFailure(log, "证券不存在");
             }
@@ -4408,15 +4429,14 @@ public class SecurityPoolAdjustService {
     }
 
     /**
-     * 审批通过后将单笔手工调库快照中的分析文本与转股溢价率回写证券主档
+     * 审批通过或直通生效时，将单笔手工调库的填写内容回写证券主档
      *
-     * 仅当同批日志包含「手工调整」时才回写，批量调整、Excel 导入及自动任务不覆盖主档；
-     * 仅更新价值投资分析、转股溢价率、募集资金用途、观察事项、主体分析、证券分析六个字段，不改其他主档列
+     * 回写价值投资分析、转换价值、转股溢价率、募集资金用途、观察事项、主体分析和证券分析
      *
      * 执行顺序：
-     * 1. 检查同批日志是否包含单笔手工调整，不包含则直接跳过
-     * 2. 按证券代码去重，优先取手工调整日志读取本笔快照
-     * 3. 查到快照时将分析文本与转股溢价率六个字段回写 rrs_securityinfo
+     * 1. 没有调库记录时直接返回，否则按证券代码去重，优先保留手工调整记录
+     * 2. 整批都没有手工调整记录时跳过回写
+     * 3. 逐个读取本次申请的快照，快照存在且有证券代码时更新对应主档
      *
      * @param logList 已通过最终复核的调库日志集合
      */
@@ -4424,6 +4444,7 @@ public class SecurityPoolAdjustService {
         if (logList == null || logList.isEmpty()) {
             return;
         }
+        // 1. 同一证券有多条日志时，优先保留手工调整记录
         boolean hasManual = false;
         Map<String, IpAdjustLogBo> logByCode = new LinkedHashMap<>();
         for (IpAdjustLogBo log : logList) {
@@ -4438,9 +4459,11 @@ public class SecurityPoolAdjustService {
                 logByCode.putIfAbsent(log.getSecurityCode(), log);
             }
         }
+        // 2. 批量调整、Excel 导入和自动任务不回写这些字段
         if (!hasManual) {
             return;
         }
+        // 3. 按日志 ID 和证券代码读取本次快照，避免误用其他申请的值
         for (IpAdjustLogBo log : logByCode.values()) {
             SecurityInfoDetailDto snapshot = securityPoolAdjustMapper
                     .querySecuritySnapshotDetailByAdjustLogId(log.getId(), log.getSecurityCode());
@@ -4467,22 +4490,23 @@ public class SecurityPoolAdjustService {
      * 应用状态变更，已确认整批均为普通证券时省去 ABS 查询
      *
      * 执行顺序：
-     * 1. 全部主体一致后，在同一事务中保存通过审核的五字段
-     * 2. 与最终复核使用同一来源口径，普通手工和批量调整不受影响
-     * 3. 批量保存 ABS 人工结论，不给普通债逐行增加主档查询
+     * 1. 除普通债批量路径外，先确认 ABS 主体身份并保存主体信息
+     * 2. 单笔手工调库从快照回写分析内容、转换价值和转股溢价率
+     * 3. 识别 Excel 导入批次，按调整方向新增或移除在池记录
+     * 4. 需要处理 ABS 时，批量保存人工调整结论
      *
      * @param logList 同批次调库记录
      * @param ordinaryOnly 是否按普通债批量路径落池，启用时跳过 ABS 身份落档和人工联动结论记录
      */
     private void applyPoolStatusChanges(List<IpAdjustLogBo> logList, boolean ordinaryOnly) {
-        // 1. 全部主体一致后，在同一事务中保存通过审核的五字段
+        // 1. 除普通债批量路径外，先确认 ABS 主体身份并保存主体信息
         if (!ordinaryOnly) {
             absIdentityService.approveIdentities(logList);
         }
-        // 将单笔手工调库快照中的分析文本与转股溢价率六个字段回写证券主档
+        // 2. 从单笔手工调库快照回写分析内容、转换价值和转股溢价率
         syncManualSnapshotAnalysisToMaster(logList);
 
-        // 2. 与最终复核使用同一来源口径，普通手工和批量调整不受影响
+        // 3. 识别 Excel 导入批次，按调整方向新增或移除在池记录
         Set<String> excelBatches = collectExcelAdjustBatches(logList);
         for (IpAdjustLogBo log : logList) {
             // 识别证券 Excel 导入及清空来源，两者都仅提示业务限制
@@ -4506,7 +4530,7 @@ public class SecurityPoolAdjustService {
             }
 
         }
-        // 3. 批量保存 ABS 人工结论，不给普通债逐行增加主档查询
+        // 4. 需要处理 ABS 时，批量保存人工调整结论
         if (!ordinaryOnly) {
             absCompanySyncService.recordManualDecisions(logList);
         }

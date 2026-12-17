@@ -3,6 +3,7 @@ package com.znty.rrs.service;
 import com.znty.rrs.entity.bo.SecurityCodeConversionBo;
 import com.znty.rrs.mapper.SecurityCodeConversionMapper;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -26,10 +27,12 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 用隔离内存库验证独立转换的快照 INSERT、旧快照保留及运行态引用判断。 */
+/**
+ * 用隔离内存库验证独立转换的快照 INSERT、旧快照保留及运行态引用判断
+ */
 public class SecurityCodeConversionSnapshotSqlTest {
 
-    /** 证券换码和仅凭证换码都按实际标的主档新增，旧快照不构成残留引用。 */
+    /** 证券换码和仅凭证换码都按实际标的主档新增，旧快照不构成残留引用 */
     @Test
     public void shouldInsertMasterSnapshotsAndIgnoreRetainedHistoricalVersions() throws Exception {
         Assume.assumeTrue("H2 需要 Java 11 以上", !System.getProperty("java.specification.version").startsWith("1."));
@@ -53,10 +56,10 @@ public class SecurityCodeConversionSnapshotSqlTest {
         jdbc.execute("CREATE TABLE IF NOT EXISTS ip_grade_rule_alert(security_code VARCHAR(100),alert_status VARCHAR(10),is_deleted INT)");
         jdbc.execute("CREATE TABLE IF NOT EXISTS sys_imp_tmp(imp_id VARCHAR(100),is_deleted INT,save_rslt VARCHAR(10),template_code VARCHAR(100))");
         jdbc.execute("CREATE TABLE IF NOT EXISTS sys_imp_tmp_detl(imp_id VARCHAR(100),is_deleted INT,fld001 VARCHAR(100),fld004 VARCHAR(100))");
-        jdbc.update("INSERT INTO rrs_securityinfo(wind_code,full_name,short_name,security_type,coupon_rate,maturity_date,issuer_analysis) VALUES"
-                + " ('T.IB','临时全称','临时简称','mtn','1.0','20300101','临时主档'),"
-                + " ('B.IB','正式全称','正式简称','mtn','3.5','20351231','正式主档分析'),"
-                + " ('X.IB','另一标的全称','另一标的','mtn','4.2','20361231','标的主档分析')");
+        jdbc.update("INSERT INTO rrs_securityinfo(wind_code,full_name,short_name,security_type,coupon_rate,maturity_date,issuer_analysis,convert_value) VALUES"
+                + " ('T.IB','临时全称','临时简称','mtn','1.0','20300101','临时主档',NULL),"
+                + " ('B.IB','正式全称','正式简称','mtn','3.5','20351231','正式主档分析',106.2500),"
+                + " ('X.IB','另一标的全称','另一标的','mtn','4.2','20361231','标的主档分析',112.8000)");
         jdbc.update("INSERT INTO ip_adjust_log(id,security_code,security_type,pool_type,crmw_scode,audit_status,adjuster_id,is_deleted)"
                 + " VALUES (11,'T.IB','mtn','credit_bond',NULL,'00','u1',0),(12,'X.IB','mtn','crmw','T.IB','11','u2',0)");
         jdbc.update("INSERT INTO ip_adjust_security_snapshot(id,adjust_log_id,wind_code,issuer_analysis,is_deleted) VALUES(21,11,'T.IB','旧分析',0)");
@@ -90,6 +93,10 @@ public class SecurityCodeConversionSnapshotSqlTest {
             assertThat(jdbc.queryForObject("SELECT full_name FROM ip_adjust_security_snapshot WHERE wind_code='B.IB'", String.class)).isEqualTo("正式全称");
             assertThat(jdbc.queryForObject("SELECT coupon_rate FROM ip_adjust_security_snapshot_crmw WHERE crmw_scode='B.IB'", String.class)).isEqualTo("4.2");
             assertThat(jdbc.queryForObject("SELECT wind_code FROM ip_adjust_security_snapshot_crmw WHERE crmw_scode='B.IB'", String.class)).isEqualTo("X.IB");
+            assertThat(jdbc.queryForObject("SELECT convert_value FROM ip_adjust_security_snapshot WHERE wind_code='B.IB'",
+                    BigDecimal.class)).isEqualByComparingTo("106.25");
+            assertThat(jdbc.queryForObject("SELECT convert_value FROM ip_adjust_security_snapshot_crmw WHERE crmw_scode='B.IB'",
+                    BigDecimal.class)).isEqualByComparingTo("112.80");
             assertThat(mapper.queryRuntimeReferenceCount(mapping)).isZero();
         } finally {
             jdbc.execute("SET DB_CLOSE_DELAY 0");

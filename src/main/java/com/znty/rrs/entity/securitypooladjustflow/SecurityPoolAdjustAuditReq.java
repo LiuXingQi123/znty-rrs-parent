@@ -45,7 +45,10 @@ public class SecurityPoolAdjustAuditReq {
     /** 价值投资分析，仅驳回待修改重新提交时使用；null 表示不修改 */
     private String valueAnalysis;
 
-    /** 转股溢价率(%)，仅驳回待修改重新提交时使用 */
+    /** 转换价值(元)，驳回重提时随价值投资分析提交，传 null 可清空 */
+    private BigDecimal convertValue;
+
+    /** 转股溢价率(%)，驳回重提时随价值投资分析提交，传 null 可清空 */
     private BigDecimal convertPremiumRate;
 
     /** 募集资金用途，仅驳回待修改重新提交时使用；null 表示不修改 */

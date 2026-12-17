@@ -321,16 +321,19 @@ public class CrmwPoolAdjustFlowService {
     /**
      * 驳回待修改重新提交时，保存当前步骤所属批次的主体分析及可编辑扩展字段
      *
+     * 重提转债时，页面一起提交价值投资分析、转换价值和转股溢价率，清空的数字按 null 保存
+     *
      * 执行顺序：
      * 1. 请求未传主体分析及扩展字段时直接跳过，否则通过流程语义校验当前操作属于修改后的重新提交
      * 2. 校验主体分析、证券分析、价值投资分析、募集资金用途、观察事项长度上限及批次状态和原发起人权限
      * 3. 更新本批次 CRMW 证券快照中的主体分析与可编辑扩展字段
      *
-     * @param req 审批请求，未传的字段保持原值
+     * @param req 本次审批操作及发起人修改的申请内容
      * @param step 已校验权限的待处理步骤
      */
     private void applyAnalysisChangesForModifySubmit(CrmwPoolAdjustAuditReq req, IpAdjustStepBo step) {
         boolean hasExtraFields = req.getValueAnalysis() != null
+                || req.getConvertValue() != null
                 || req.getConvertPremiumRate() != null
                 || req.getFundUse() != null
                 || req.getPromptReason() != null
@@ -338,7 +341,7 @@ public class CrmwPoolAdjustFlowService {
         if (req.getIssuerAnalysis() == null && !hasExtraFields) {
             return;
         }
-        // 1. 通过流程语义校验当前操作属于修改后的重新提交
+        // 1. 只有发起人修改节点重新提交时才允许改动快照
         if (!ProcessAction.APPROVE.getCode().equals(req.getProcessAction()) || !isModifyStep(step)) {
             throw new BizException("仅驳回待修改提交时允许修改主体分析");
         }
@@ -381,7 +384,7 @@ public class CrmwPoolAdjustFlowService {
         if (hasExtraFields) {
             crmwPoolAdjustMapper.editAdjustSnapshotExtraFields(
                     step.getAdjustLogId(), step.getAdjustBatchNo(),
-                    req.getValueAnalysis(), req.getConvertPremiumRate(),
+                    req.getValueAnalysis(), req.getConvertValue(), req.getConvertPremiumRate(),
                     req.getFundUse(), req.getPromptReason(), req.getSecurityAnalysis());
         }
     }

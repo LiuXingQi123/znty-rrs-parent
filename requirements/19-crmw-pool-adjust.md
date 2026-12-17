@@ -79,6 +79,8 @@
 
 ### 2.5 详情页初始化（`loadDetailData`，`Promise.all` 并发 5 接口）
 
+仅含权债（`inrightFlag=1`）展示只读的下一个行权日（`dateNext`），证券期限提示同样按含权标志展示。转债类可手填转换价值(元)（`convertValue`），单笔手工调库审批通过或直通生效时从快照回写证券主档，规则同 [证券池调整](04-security-pool-adjust.md)。
+
 | 接口 | 请求体 | 用途 |
 |---|---|---|
 | `querySecurityDetail` | `{ securityCode }`，新申请传 `newAdjustment: true`，有申请日志时传 `adjustLogId` | 标的证券基本信息 → `bondDetail` |

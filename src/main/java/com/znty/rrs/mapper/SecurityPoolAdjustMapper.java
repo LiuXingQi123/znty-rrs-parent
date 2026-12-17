@@ -237,9 +237,9 @@ public interface SecurityPoolAdjustMapper {
     int editSecurityInfoForAdjust(SecurityPoolAdjustSubmitReq req);
 
     /**
-     * 审批通过后将单笔手工调库快照中的分析文本与转股溢价率回写证券主档
+     * 审批通过或直通生效时，将单笔手工调库快照中的分析内容、转换价值和转股溢价率回写证券主档
      *
-     * @param snapshot 审批通过对应的证券信息快照（仅使用 windCode、valueAnalysis、convertPremiumRate、fundUse、promptReason、issuerAnalysis、securityAnalysis）
+     * @param snapshot 审批通过对应的证券信息快照（仅使用 windCode、valueAnalysis、convertValue、convertPremiumRate、fundUse、promptReason、issuerAnalysis、securityAnalysis）
      * @return 受影响的行数
      */
     int editSecurityInfoAnalysisFromSnapshot(SecurityInfoBo snapshot);
@@ -663,12 +663,13 @@ public interface SecurityPoolAdjustMapper {
                                    @Param("issuerAnalysis") String issuerAnalysis);
 
     /**
-     * 更新驳回待修改批次的证券快照扩展字段（价值投资分析、转股溢价率、募集资金用途、观察事项、证券分析）
+     * 更新驳回待修改批次的证券快照扩展字段（价值投资分析、转换价值、转股溢价率、募集资金用途、观察事项、证券分析）
      *
      * @param adjustLogId 调库日志 ID
      * @param adjustBatchNo 调库批次号
-     * @param valueAnalysis 价值投资分析，非 null 时更新（同时按传值更新转股溢价率）
-     * @param convertPremiumRate 转股溢价率(%)
+     * @param valueAnalysis 价值投资分析，非 null 时同时保存转换价值和转股溢价率
+     * @param convertValue 转换价值(元)，随价值投资分析提交时允许传 null 清空
+     * @param convertPremiumRate 转股溢价率(%)，随价值投资分析提交时允许传 null 清空
      * @param fundUse 募集资金用途，非 null 时更新
      * @param promptReason 观察事项，非 null 时更新
      * @param securityAnalysis 证券分析，非 null 时更新
@@ -677,6 +678,7 @@ public interface SecurityPoolAdjustMapper {
     int editAdjustSnapshotExtraFields(@Param("adjustLogId") Long adjustLogId,
                                       @Param("adjustBatchNo") String adjustBatchNo,
                                       @Param("valueAnalysis") String valueAnalysis,
+                                      @Param("convertValue") BigDecimal convertValue,
                                       @Param("convertPremiumRate") BigDecimal convertPremiumRate,
                                       @Param("fundUse") String fundUse,
                                       @Param("promptReason") String promptReason,

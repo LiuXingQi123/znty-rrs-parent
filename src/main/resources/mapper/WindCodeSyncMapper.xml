@@ -81,7 +81,7 @@
             , par, info_pledge_ratio, inner_issuer_rating, inner_guarantor_rating, prompt_reason, issuer_analysis
             , security_analysis, date_repurchase_exists, guarant_flag, guarant_type, abs_flag, private_flag
             , std_clause_flag, std_credit_flag, sec_id, market, value_analysis, convert_price
-            , convert_premium_rate
+            , convert_value, convert_premium_rate
         ) VALUES (
             #{windCode}, #{fullName}, #{issueAnnouncement}, #{shortName}, #{securityType}, #{termYear}
             , #{termDay}, #{maturityembeddedDesc}, #{formDesc}, #{secTypename}, #{compType}, #{issuer}
@@ -98,7 +98,7 @@
             , #{par}, #{infoPledgeRatio}, #{innerIssuerRating}, #{innerGuarantorRating}, #{promptReason}, #{issuerAnalysis}
             , #{securityAnalysis}, #{dateRepurchaseExists}, #{guarantFlag}, #{guarantType}, #{absFlag}, #{privateFlag}
             , #{stdClauseFlag}, #{stdCreditFlag}, #{secId}, #{market}, #{valueAnalysis}, #{convertPrice}
-            , #{convertPremiumRate}
+            , #{convertValue}, #{convertPremiumRate}
         )
     </insert>
 

@@ -18,13 +18,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 证券池单笔手工调库审批通过回写主档六字段测试
+ * 证券池单笔手工调库审批通过回写证券主档测试
  */
 public class SecurityPoolAdjustMasterSyncTest {
 
-    /** 单笔手工调库审批通过时应按证券代码去重回写分析文本与转股溢价率六字段，Excel 与批量不回写 */
+    /** 单笔手工调库审批通过时应按证券代码去重回写分析文本、转换价值与转股溢价率，Excel 与批量不回写 */
     @Test
-    public void applyPoolStatusChangesShouldSyncFourAnalysisFieldsForManualAdjustOnly() {
+    public void applyPoolStatusChangesShouldSyncManualSnapshotToMaster() {
         SecurityPoolAdjustMapper mapper = mock(SecurityPoolAdjustMapper.class);
         SecurityPoolAdjustService service = AbsIdentityTestSupport.withIdentity(new SecurityPoolAdjustService());
         ReflectionTestUtils.setField(service, "securityPoolAdjustMapper", mapper);
@@ -47,6 +47,7 @@ public class SecurityPoolAdjustMasterSyncTest {
         SecurityInfoDetailDto snapshot = new SecurityInfoDetailDto();
         snapshot.setWindCode("CB001.SH");
         snapshot.setValueAnalysis("可转债价值分析");
+        snapshot.setConvertValue(new BigDecimal("106.2500"));
         snapshot.setConvertPremiumRate(new BigDecimal("12.3500"));
         snapshot.setFundUse("补充流动资金");
         snapshot.setPromptReason("观察下修条款");
@@ -59,7 +60,7 @@ public class SecurityPoolAdjustMasterSyncTest {
         service.applyPoolStatusChanges(Arrays.asList(manualIn, mutexOut));
         verify(mapper, times(1)).editSecurityInfoAnalysisFromSnapshot(snapshot);
 
-        // Excel 导入不应覆盖主档六字段
+        // Excel 导入不应覆盖主档的分析内容和转股信息
         SecurityPoolAdjustMapper excelMapper = mock(SecurityPoolAdjustMapper.class);
         SecurityPoolAdjustService excelService = AbsIdentityTestSupport.withIdentity(new SecurityPoolAdjustService());
         ReflectionTestUtils.setField(excelService, "securityPoolAdjustMapper", excelMapper);

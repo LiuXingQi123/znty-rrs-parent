@@ -1726,7 +1726,7 @@ public class ForbiddenAbsPoolAdjustService {
     /**
      * 保存 ABS 调库申请快照，提交阶段不回写证券主档
      *
-     * 主体身份 5 字段与分析/溢价率 6 字段均在审核通过或直通生效时写入主档
+     * 审批通过或直通生效时才保存 ABS 主体身份，并从单笔手工调库快照回写分析内容、转换价值和转股溢价率
      *
      * 执行顺序：
      * 1. 合并前端传入的可编辑字段与已加载的证券信息，并使用本次校验后的主体字段
@@ -1801,8 +1801,10 @@ public class ForbiddenAbsPoolAdjustService {
     /**
      * 将调库详情页可编辑字段逐项覆盖到当前证券实体
      *
+     * 转换价值和转股溢价率由页面填写，转股价、下一个行权日、回购剩余期限及担保和 ABS 标志沿用主档值
+     *
      * 执行顺序：
-     * 1. 把表单修改的证券简称、主体、期限和评级等字段写回当前证券信息
+     * 1. 把表单中的证券资料、评级信息和分析内容等写入证券副本
      *
      * @param current 待写入编辑字段的证券副本
      * @param changedField 前端传入的变更字段
@@ -1832,6 +1834,7 @@ public class ForbiddenAbsPoolAdjustService {
         current.setIssuerAnalysis(changedField.getIssuerAnalysis());
         current.setSecurityAnalysis(changedField.getSecurityAnalysis());
         current.setValueAnalysis(changedField.getValueAnalysis());
+        current.setConvertValue(changedField.getConvertValue());
         current.setConvertPremiumRate(changedField.getConvertPremiumRate());
         // 担保人内评改由 AIS 按所选代码查询，不回写主档；其余不可编辑字段同样保留数据库原值
     }
@@ -3731,13 +3734,14 @@ public class ForbiddenAbsPoolAdjustService {
     }
 
     /**
-     * 审批通过或直通生效后，将单笔手工调库快照中的分析文本与转股溢价率回写证券主档
+     * 审批通过或直通生效时，将单笔手工调库的填写内容回写证券主档
      *
-     * 仅更新价值投资分析、转股溢价率、募集资金用途、观察事项、主体分析、证券分析六个字段，不改其他主档列
+     * 回写价值投资分析、转换价值、转股溢价率、募集资金用途、观察事项、主体分析和证券分析
      *
      * 执行顺序：
-     * 1. 检查同批日志是否包含单笔手工调整，不包含则直接跳过
-     * 2. 按证券代码去重，读取本笔快照并将六个字段回写 rrs_securityinfo
+     * 1. 没有调库记录时直接返回，否则按证券代码去重，优先保留手工调整记录
+     * 2. 整批都没有手工调整记录时跳过回写
+     * 3. 逐个读取本次申请的快照，快照存在且有证券代码时更新对应主档
      *
      * @param logList 已通过最终复核的调库日志集合
      */
@@ -3745,6 +3749,7 @@ public class ForbiddenAbsPoolAdjustService {
         if (logList == null || logList.isEmpty()) {
             return;
         }
+        // 1. 同一证券有多条日志时，优先保留手工调整记录
         boolean hasManual = false;
         Map<String, IpAdjustLogBo> logByCode = new LinkedHashMap<>();
         for (IpAdjustLogBo log : logList) {
@@ -3759,9 +3764,11 @@ public class ForbiddenAbsPoolAdjustService {
                 logByCode.putIfAbsent(log.getSecurityCode(), log);
             }
         }
+        // 2. 批量调整、Excel 导入和自动任务不回写这些字段
         if (!hasManual) {
             return;
         }
+        // 3. 按日志 ID 和证券代码读取本次快照，避免误用其他申请的值
         for (IpAdjustLogBo log : logByCode.values()) {
             SecurityInfoDetailDto snapshot = securityPoolAdjustMapper
                     .querySecuritySnapshotDetailByAdjustLogId(log.getId(), log.getSecurityCode());
@@ -3775,17 +3782,20 @@ public class ForbiddenAbsPoolAdjustService {
      * 将已完成最终复核的调库日志应用到当前池状态
      *
      * 执行顺序：
-     * 1. ABS 身份校验覆盖所有目标池，并回写单笔手工调库快照中的六个分析/溢价率字段
-     * 2. 批量保存 ABS 人工结论，不给普通债逐行增加主档查询
+     * 1. 确认所有目标池的 ABS 主体身份
+     * 2. 单笔手工调库从快照回写分析内容、转换价值和转股溢价率
+     * 3. 按调整方向新增或移除在池记录，写入失败时抛出异常
+     * 4. 批量保存 ABS 人工调整结论
      *
      * @param logList 已通过最终复核的调库日志集合
      */
     public void applyPoolStatusChanges(List<IpAdjustLogBo> logList) {
         // 1. ABS 身份校验覆盖所有目标池
         absIdentityService.approveIdentities(logList);
-        // 将单笔手工调库快照中的分析文本与转股溢价率六个字段回写证券主档
+        // 2. 从单笔手工调库快照回写分析内容、转换价值和转股溢价率
         syncManualSnapshotAnalysisToMaster(logList);
 
+        // 3. 按调整方向新增或移除在池记录
         for (IpAdjustLogBo log : logList) {
             if (AdjustMode.IN.getCode().equals(log.getAdjustMode())) {
                 log.setAuditStatus(AuditStatus.APPROVED.getCode());
@@ -3805,7 +3815,7 @@ public class ForbiddenAbsPoolAdjustService {
             }
 
         }
-        // 2. 批量保存 ABS 人工结论，不给普通债逐行增加主档查询
+        // 4. 批量保存 ABS 人工调整结论
         absCompanySyncService.recordManualDecisions(logList);
     }
 

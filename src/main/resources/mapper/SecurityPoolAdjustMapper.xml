@@ -1166,6 +1166,7 @@
            , security_analysis = #{securityInfo.securityAnalysis}
            , value_analysis = #{securityInfo.valueAnalysis}
            , convert_price = #{securityInfo.convertPrice}
+           , convert_value = #{securityInfo.convertValue}
            , convert_premium_rate = #{securityInfo.convertPremiumRate}
            , date_repurchase_exists = #{securityInfo.dateRepurchaseExists}
            , guarant_flag = #{securityInfo.guarantFlag}
@@ -1175,10 +1176,11 @@
         WHERE wind_code = #{securityCode}
     </update>
 
-    <!-- 审批通过后将单笔手工调库快照中的分析文本与转股溢价率回写证券主档 -->
+    <!-- 审批通过或直通生效时，将单笔手工调库快照中的分析内容、转换价值和转股溢价率回写证券主档 -->
     <update id="editSecurityInfoAnalysisFromSnapshot">
         UPDATE rrs_securityinfo
         SET value_analysis = #{valueAnalysis}
+            , convert_value = #{convertValue}
             , convert_premium_rate = #{convertPremiumRate}
             , fund_use = #{fundUse}
             , prompt_reason = #{promptReason}
@@ -1453,9 +1455,12 @@
             </if>
             <if test="valueAnalysis != null">
                 , snap.value_analysis = #{valueAnalysis}
-                , snap.convert_premium_rate = #{convertPremiumRate}
             </if>
-            <if test="valueAnalysis == null and convertPremiumRate != null">
+            <!-- 提交价值投资分析时，转换价值和转股溢价率即使为空也要写入，才能清空旧值 -->
+            <if test="valueAnalysis != null or convertValue != null">
+                , snap.convert_value = #{convertValue}
+            </if>
+            <if test="valueAnalysis != null or convertPremiumRate != null">
                 , snap.convert_premium_rate = #{convertPremiumRate}
             </if>
             <if test="fundUse != null">
@@ -1562,12 +1567,12 @@
             , rating_bondissuer, rating_outlook, guarantor, guarantor_id, agency_name, inner_issuer_rating
             , security_type, sec_typename, date_call_exists, inner_guarantor_rating, date_exists, date_exists_str
             , fund_use, prompt_reason, issuer_analysis, security_analysis, value_analysis, convert_price
-            , convert_premium_rate, date_next, delist_date, term_year, term_day, maturityembedded_desc
-            , comp_type, issue_amountact, date_repurchase_exists, abs_flag, private_flag, yx_flag
-            , cj_flag, inright_flag, redemption_flag, repurchase_flag, std_credit_flag, guarant_flag
-            , guarant_type, rating_bondissuer_agency, agency_nameid, bond_biz_type, abs_originator_name, abs_share_ratio
-            , expected_maturity_date, legal_maturity_date, abs_report_org, abs_custodian, company_selector, extra_ind_1
-            , extra_ind_2, extra_ind_3, is_deleted, crte_time, updt_time
+            , convert_value, convert_premium_rate, date_next, delist_date, term_year, term_day
+            , maturityembedded_desc, comp_type, issue_amountact, date_repurchase_exists, abs_flag, private_flag
+            , yx_flag, cj_flag, inright_flag, redemption_flag, repurchase_flag, std_credit_flag
+            , guarant_flag, guarant_type, rating_bondissuer_agency, agency_nameid, bond_biz_type, abs_originator_name
+            , abs_share_ratio, expected_maturity_date, legal_maturity_date, abs_report_org, abs_custodian, company_selector
+            , extra_ind_1, extra_ind_2, extra_ind_3, is_deleted, crte_time, updt_time
         ) VALUES (
             #{adjustLogId}, #{submitterId}, #{submitTime}, #{windCode}, #{fullName}, #{shortName}
             , #{issuer}, #{issuerCode}, #{absIssuer}, #{absIssuerCode}, #{issueAmountplan}, #{couponRate}
@@ -1575,12 +1580,12 @@
             , #{ratingBondissuer}, #{ratingOutlook}, #{guarantor}, #{guarantorId}, #{agencyName}, #{innerIssuerRating}
             , #{securityType}, #{secTypename}, #{dateCallExists}, #{innerGuarantorRating}, #{dateExists}, #{dateExistsStr}
             , #{fundUse}, #{promptReason}, #{issuerAnalysis}, #{securityAnalysis}, #{valueAnalysis}, #{convertPrice}
-            , #{convertPremiumRate}, #{dateNext}, #{delistDate}, #{termYear}, #{termDay}, #{maturityembeddedDesc}
-            , #{compType}, #{issueAmountact}, #{dateRepurchaseExists}, #{absFlag}, #{privateFlag}, #{yxFlag}
-            , #{cjFlag}, #{inrightFlag}, #{redemptionFlag}, #{repurchaseFlag}, #{stdCreditFlag}, #{guarantFlag}
-            , #{guarantType}, #{ratingBondissuerAgency}, #{agencyNameid}, #{bondBizType}, #{absOriginatorName}, #{absShareRatio}
-            , #{expectedMaturityDate}, #{legalMaturityDate}, #{absReportOrg}, #{absCustodian}, #{companySelector}, #{extraInd1}
-            , #{extraInd2}, #{extraInd3}, #{isDeleted}, #{crteTime}, #{updtTime}
+            , #{convertValue}, #{convertPremiumRate}, #{dateNext}, #{delistDate}, #{termYear}, #{termDay}
+            , #{maturityembeddedDesc}, #{compType}, #{issueAmountact}, #{dateRepurchaseExists}, #{absFlag}, #{privateFlag}
+            , #{yxFlag}, #{cjFlag}, #{inrightFlag}, #{redemptionFlag}, #{repurchaseFlag}, #{stdCreditFlag}
+            , #{guarantFlag}, #{guarantType}, #{ratingBondissuerAgency}, #{agencyNameid}, #{bondBizType}, #{absOriginatorName}
+            , #{absShareRatio}, #{expectedMaturityDate}, #{legalMaturityDate}, #{absReportOrg}, #{absCustodian}, #{companySelector}
+            , #{extraInd1}, #{extraInd2}, #{extraInd3}, #{isDeleted}, #{crteTime}, #{updtTime}
         )
     </insert>
 
@@ -1620,6 +1625,7 @@
                , snap.security_analysis
                , snap.value_analysis
                , snap.convert_price
+               , snap.convert_value
                , snap.convert_premium_rate
                , snap.date_next
                , snap.delist_date
@@ -1689,6 +1695,7 @@
                , snap.security_analysis
                , snap.value_analysis
                , snap.convert_price
+               , snap.convert_value
                , snap.convert_premium_rate
                , snap.date_next
                , snap.delist_date

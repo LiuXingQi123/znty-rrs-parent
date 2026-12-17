@@ -1841,8 +1841,19 @@ public class StockPoolAdjustService {
         boolean skipValidation = Boolean.TRUE.equals(clear.getSkipValidation());
         List<PreparedSubmit> prepared = new ArrayList<>();
         for (Map.Entry<String, Set<Long>> entry : members.entrySet()) {
-            // 未跳过校验时必须使用仍可正常调库的主档，跳过校验时允许直接清空退市股票
-            StockInfoDto stock = requireLoadedStock(entry.getKey(), lockedStocks, !skipValidation);
+            StockInfoDto stock = lockedStocks.get(entry.getKey().trim());
+            if (stock == null) {
+                // 清空出库去掉股票不存在校验，用池内代码兜底（如需恢复取消注释即可）
+                // throw new BizException("股票不存在或已删除");
+                stock = new StockInfoDto();
+                stock.setStockCode(entry.getKey().trim());
+                stock.setStockName(entry.getKey().trim());
+                stock.setStockShortName(entry.getKey().trim());
+                stock.setSecurityStatus("L");
+            } else {
+                // 未跳过校验时必须使用仍可正常调库的主档，跳过校验时允许直接清空退市股票
+                stock = requireLoadedStock(entry.getKey(), lockedStocks, !skipValidation);
+            }
             Set<Long> current = excel.currentPools(stock.getStockCode());
             Map<Long, AssetExcelClearService.Target> targets;
             if (skipValidation) {

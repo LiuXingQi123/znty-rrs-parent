@@ -330,7 +330,7 @@ public class CrmwPoolAdjustService {
      * 用最近的调库快照回填可编辑字段
      *
      * 执行顺序：
-     * 1. 主数据和快照都存在时，将快照中的期限、评级、分析和主体选择等可编辑字段写入详情
+     * 1. 主档和快照都存在时，用快照回填期限、评级、主体选择、分析内容、转换价值和转股溢价率等可编辑字段
      *
      * @param master 待回填可编辑字段的证券详情
      * @param snapshot 最近一次调库保存的证券快照
@@ -363,6 +363,7 @@ public class CrmwPoolAdjustService {
         master.setIssuerAnalysis(snapshot.getIssuerAnalysis());
         master.setSecurityAnalysis(snapshot.getSecurityAnalysis());
         master.setValueAnalysis(snapshot.getValueAnalysis());
+        master.setConvertValue(snapshot.getConvertValue());
         master.setConvertPremiumRate(snapshot.getConvertPremiumRate());
         master.setAbsOriginatorName(snapshot.getAbsOriginatorName());
         master.setCompanySelector(snapshot.getCompanySelector());
@@ -1989,6 +1990,8 @@ public class CrmwPoolAdjustService {
     /**
      * 把本次填写的可编辑字段写入证券副本
      *
+     * 转换价值和转股溢价率由页面填写，转股价、下一个行权日、回购剩余期限及担保和 ABS 标志沿用主档值
+     *
      * 执行顺序：
      * 1. 覆盖证券名称、期限、评级及分析等允许在调库时编辑的字段
      *
@@ -2021,8 +2024,8 @@ public class CrmwPoolAdjustService {
         current.setIssuerAnalysis(changedField.getIssuerAnalysis());
         current.setSecurityAnalysis(changedField.getSecurityAnalysis());
         current.setValueAnalysis(changedField.getValueAnalysis());
+        current.setConvertValue(changedField.getConvertValue());
         current.setConvertPremiumRate(changedField.getConvertPremiumRate());
-        // convertPrice、dateNext、dateRepurchaseExists、guarantFlag、guarantType、absFlag 当前页面不可编辑，保留数据库原值
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -3603,15 +3606,14 @@ public class CrmwPoolAdjustService {
     }
 
     /**
-     * 审批通过后将单笔手工调库快照中的分析文本与转股溢价率回写标的证券主档
+     * 审批通过或直通生效时，将单笔手工调库的填写内容回写标的证券主档
      *
-     * 仅当同批日志包含「手工调整」时才回写，批量调整、Excel 导入及自动任务不覆盖主档；
-     * 仅更新价值投资分析、转股溢价率、募集资金用途、观察事项、主体分析、证券分析六个字段，不改其他主档列
+     * 回写价值投资分析、转换价值、转股溢价率、募集资金用途、观察事项、主体分析和证券分析
      *
      * 执行顺序：
-     * 1. 检查同批日志是否包含单笔手工调整，不包含则直接跳过
-     * 2. 按标的证券代码去重，优先取手工调整日志读取本笔 CRMW 快照
-     * 3. 查到快照时将分析文本与转股溢价率六个字段回写 rrs_securityinfo
+     * 1. 没有调库记录时直接返回，否则按标的证券代码去重，优先保留手工调整记录
+     * 2. 整批都没有手工调整记录时跳过回写
+     * 3. 逐个读取本次申请的快照，快照存在且有证券代码时更新对应主档
      *
      * @param logList 已通过最终复核的完整调库日志组
      */
@@ -3619,6 +3621,7 @@ public class CrmwPoolAdjustService {
         if (logList == null || logList.isEmpty()) {
             return;
         }
+        // 1. 同一标的证券有多条日志时，优先保留手工调整记录
         boolean hasManual = false;
         Map<String, IpAdjustLogBo> logByCode = new LinkedHashMap<>();
         for (IpAdjustLogBo log : logList) {
@@ -3633,9 +3636,11 @@ public class CrmwPoolAdjustService {
                 logByCode.putIfAbsent(log.getSecurityCode(), log);
             }
         }
+        // 2. 批量调整、Excel 导入和自动任务不回写这些字段
         if (!hasManual) {
             return;
         }
+        // 3. 按日志 ID 和证券代码读取本次快照，避免误用其他申请的值
         for (IpAdjustLogBo log : logByCode.values()) {
             SecurityInfoDetailDto snapshot = crmwPoolAdjustMapper
                     .querySecuritySnapshotDetailByAdjustLogId(log.getId(), log.getSecurityCode());
@@ -3652,24 +3657,25 @@ public class CrmwPoolAdjustService {
      *
      * 执行顺序：
      * 1. 确认 ABS 主体身份，在本次事务内处理已通过审批的主体信息
-     * 2. 收集 Excel 主项批次，让同组配套项沿用相同的落池口径
-     * 3. 处理调入：Excel 先结束同凭证、实际标的和目标池的旧有效状态，再写入新状态
-     * 4. 处理调出：只软删除当前组合，Excel 已不在池时按完成处理，普通入口仍报错
+     * 2. 单笔手工调库从快照回写标的证券的分析内容、转换价值和转股溢价率
+     * 3. 收集 Excel 主项批次，让同组配套项沿用相同的落池口径
+     * 4. 处理调入：Excel 先结束同凭证、实际标的和目标池的旧有效状态，再写入新状态
+     * 5. 处理调出：只软删除当前组合，Excel 已不在池时按完成处理，普通入口仍报错
      *
      * @param logList 已通过最终复核的完整调库日志组
      */
     public void applyPoolStatusChanges(List<IpAdjustLogBo> logList) {
         // 1. 确认本次审批通过的 ABS 主体身份
         absIdentityService.processCrmwApproval(logList, true);
-        // 将单笔手工调库快照中的分析文本与转股溢价率六个字段回写标的证券主档
+        // 2. 从单笔手工调库快照回写分析内容、转换价值和转股溢价率
         syncManualSnapshotAnalysisToMaster(logList);
 
-        // 2. 识别 Excel 主项批次，让配套项沿用同一落池口径
+        // 3. 识别 Excel 主项批次，让配套项沿用同一落池口径
         Set<String> excelBatches = collectExcelImportBatches(logList);
         for (IpAdjustLogBo log : logList) {
             boolean excelImport = EXCEL_IMPORT_ADJUST_TYPE.equals(log.getAdjustType())
                     || (log.getAdjustBatchNo() != null && excelBatches.contains(log.getAdjustBatchNo()));
-            // 3. 调入写新状态，Excel 先结束同一组合的旧有效状态
+            // 4. 调入写新状态，Excel 先结束同一组合的旧有效状态
             if (AdjustMode.IN.getCode().equals(log.getAdjustMode())) {
                 if (excelImport) {
                     // 仅结束同凭证、实际标的及目标池的旧状态，保留其他组合
@@ -3684,7 +3690,7 @@ public class CrmwPoolAdjustService {
                             + log.getTargetPoolName() + "]失败：入池状态写入异常");
                 }
             } else if (AdjustMode.OUT.getCode().equals(log.getAdjustMode())) {
-                // 4. 调出只删除当前组合，Excel 已不在池时按完成处理
+                // 5. 调出只删除当前组合，Excel 已不在池时按完成处理
                 int deleted = crmwPoolAdjustMapper.deletePoolStatusSoft(log.getSecurityCode(), log.getCrmwScode(),
                         log.getCrmwStype(), log.getTargetPoolId());
                 if (deleted == 0 && !excelImport) {

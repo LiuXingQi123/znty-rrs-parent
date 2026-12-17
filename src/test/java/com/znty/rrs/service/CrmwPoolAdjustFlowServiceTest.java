@@ -19,6 +19,7 @@ import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -328,7 +329,7 @@ public class CrmwPoolAdjustFlowServiceTest {
         throw new AssertionError("下一节点无可用审批人时应抛出业务异常");
     }
 
-    /** 验证 submitAdjustAuditShouldAllowSubmitterModifyRejectedProcess 测试场景。 */
+    /** 验证发起人驳回后重新提交时将分析内容和转换价值写入本批快照 */
     @Test
     public void submitAdjustAuditShouldAllowSubmitterModifyRejectedProcess() {
         CrmwPoolAdjustMapper mapper = mock(CrmwPoolAdjustMapper.class);
@@ -344,6 +345,7 @@ public class CrmwPoolAdjustFlowServiceTest {
         req.setAdjustReason("补充后的调整原因");
         req.setAdjustAdvice("");
         req.setIssuerAnalysis("补充后的证券分析");
+        req.setConvertValue(BigDecimal.ZERO);
         when(mapper.editAdjustLogReasonAdvice(1L, "BATCH001", "补充后的调整原因", "")).thenReturn(1);
         when(mapper.editAdjustSnapshotAnalysis(1L, "BATCH001", "补充后的证券分析")).thenReturn(1);
         when(mapper.queryAdjustStepById(10L)).thenReturn(step);
@@ -368,6 +370,7 @@ public class CrmwPoolAdjustFlowServiceTest {
 
         verify(mapper).editAdjustLogReasonAdvice(1L, "BATCH001", "补充后的调整原因", "");
         verify(mapper).editAdjustSnapshotAnalysis(1L, "BATCH001", "补充后的证券分析");
+        verify(mapper).editAdjustSnapshotExtraFields(1L, "BATCH001", null, BigDecimal.ZERO, null, null, null, null);
 
         verify(mapper).editAdjustStepProcess(10L, "submit", "submit", "已修改");
     }

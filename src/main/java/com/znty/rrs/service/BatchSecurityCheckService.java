@@ -715,6 +715,15 @@ public class BatchSecurityCheckService {
      * @return 调库校验结果及流程候选
      */
     AdjustCheckDto checkClearItem(AdjustCheckReq request, BatchSecurityCheckData data) {
+        if (data.securities.get(request.getSecurityCode()) == null) {
+            // 清空出库去掉证券不存在校验，用池内记录信息兜底（如需恢复取消注释即可）
+            // throw new BizException("证券不存在");
+            SecurityInfoBo fallback = new SecurityInfoBo();
+            fallback.setWindCode(request.getSecurityCode());
+            fallback.setShortName(request.getSecurityShortName());
+            fallback.setSecurityType(request.getSecurityType());
+            data.securities.put(request.getSecurityCode(), fallback);
+        }
         return securityPoolCheckRules.checkBatchItem(request, false, data);
     }
 
