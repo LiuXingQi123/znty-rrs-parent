@@ -62,7 +62,7 @@
   ```json
   { "poolIds": [2,3] | null, "companyCode": "C100" | null, "companyName": "交投" | null,
     "entryTimeStart": "2026-05-01 00:00:00" | null, "entryTimeEnd": "2026-05-31 23:59:59" | null,
-    "adjusterName": "管理" | null, "pageIndex": 1, "pageSize": 20 }
+    "adjusterName": "管理" | null, "pageIndex": 1, "pageSize": 10 }
   ```
   前端将日期范围补全为 `起 00:00:00`/`止 23:59:59`；`poolIds` 为空数组时传 null。
 - 后端 `CompanyPoolQueryService`：`PageHelper.startPage` 分页；`queryCompanyPoolPage` SQL；`fillPoolFullName`（用投资池全路径名覆盖 `targetPoolName`）；返回 `PageResult`。
@@ -70,7 +70,7 @@
 
 ### 2.3 分页
 
-`pageIndex` 默认 1、`pageSize` 默认 20，可选 `[10,20,50,100]`；后端 `PageRequest.getPageSize()` 硬上限 4000。`handleSizeChange` 同时重置到第 1 页。排序 `entry_time DESC, id DESC`。
+`pageIndex` 默认 1、`pageSize` 默认 10，可选 `[10,20,50,100]`；后端 `PageRequest.getPageSize()` 硬上限 4000。`handleSizeChange` 同时重置到第 1 页。排序 `entry_time DESC, id DESC`。
 
 ---
 

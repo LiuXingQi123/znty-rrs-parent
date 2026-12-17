@@ -10,7 +10,7 @@
 
 单页结构（`el: '#crmw_pool_adjust_history'`），顶栏（图标 +「CRMW池调整历史查询」+ 系统名 + 当天日期 `today`）+ `list-body`（`search-panel` 筛选区 + `table-card` 表格与分页）。
 
-**初始化**（`mounted`）：`this.loadList()`；绑定 `window resize` → `refreshTableLayout`。`baseURL` 由 `js/api.js` 注入（`http://localhost:18090`）。初始分页 `pageIndex=1, pageSize=20`，`page-sizes=[10,20,50,100]`。**未引入 `dict.js`**：审核状态与调整方向字典内联。
+**初始化**（`mounted`）：`this.loadList()`；绑定 `window resize` → `refreshTableLayout`。`baseURL` 由 `js/api.js` 注入（`http://localhost:18090`）。初始分页 `pageIndex=1, pageSize=10`，`page-sizes=[10,20,50,100]`。**未引入 `dict.js`**：审核状态与调整方向字典内联。
 
 ---
 

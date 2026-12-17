@@ -109,7 +109,7 @@
 
 `openSecurityAdjustDetail(row)`：拼 `securityCode`/`targetPoolId`/`adjustLogId`（`RrsWorkbench.resolveAdjustLogId(row, true)`：优先 `adjustLogId`，可回退本行 `id`，二者同为 `ip_adjust_log.id`）/`adjustBatchNo`/`entryMode=view`。工作台内 `RrsWorkbench.openDetailTab`（键含代码 + 记录 ID + 批次），本页 iframe 不跳走；脱离工作台回退 `location.href` 到 `security_pool_adjust_detail.html`。目标页 `getUrlParam` 读上述参数，`entryMode !== 'adjust'` 时为只读详情模式。
 
-分页参数同证券池查询页（pageIndex=1, pageSize=20, page-sizes=[10,20,50,100]）。
+分页参数同证券池查询页（pageIndex=1, pageSize=10, page-sizes=[10,20,50,100]）。
 
 ---
 

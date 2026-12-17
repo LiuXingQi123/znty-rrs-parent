@@ -65,7 +65,7 @@
   { "poolIds": [2,3] | null, "companyCode": "C100" | null, "companyName": "交通" | null,
     "adjustTimeStart": "2026-06-01" | null, "adjustTimeEnd": "2026-06-30" | null,
     "adjusterName": "管理" | null, "adjustMode": "调入" | null, "auditStatus": "20" | null,
-    "pageIndex": 1, "pageSize": 20 }
+    "pageIndex": 1, "pageSize": 10 }
   ```
   注意：调整日期前端传 `yyyy-MM-dd`（不补秒），**后端**对 `adjustTimeEnd` 拼 `' 23:59:59'`，`adjustTimeStart` 直接比较。这与主体池查询页（前端补秒）的分工相反。
 - 后端 `CompanyPoolAdjustHistoryService`：`PageHelper.startPage` 分页；`queryCompanyPoolAdjustHistoryPage` SQL；`fillPoolFullName`（用投资池全路径名覆盖 `targetPoolName`）；返回 `PageResult`。

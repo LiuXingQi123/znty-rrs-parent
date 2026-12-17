@@ -10,7 +10,7 @@
 
 单页结构（`el: '#crmw_pool_query'`），无步骤切换。顶栏（图标 +「CRMW池查询」+ 系统名 + 当天日期 `today`）+ `list-body`（`search-panel` 筛选区 + `table-card` 表格与分页）。
 
-**初始化**（`mounted`）：`this.loadList()`；同时绑定 `window resize` → `refreshTableLayout`（重算 `crmwTableRef.doLayout()`）。`baseURL` 由 `js/api.js` 注入（`http://localhost:18090`），`apiPost` 返回 `{ success, data, message }`，`!json.success` 弹错并抛异常。初始分页 `pageIndex=1, pageSize=20`，`page-sizes=[10,20,50,100]`。
+**初始化**（`mounted`）：`this.loadList()`；同时绑定 `window resize` → `refreshTableLayout`（重算 `crmwTableRef.doLayout()`）。`baseURL` 由 `js/api.js` 注入（`http://localhost:18090`），`apiPost` 返回 `{ success, data, message }`，`!json.success` 弹错并抛异常。初始分页 `pageIndex=1, pageSize=10`，`page-sizes=[10,20,50,100]`。
 
 ---
 

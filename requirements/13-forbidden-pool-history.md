@@ -23,7 +23,7 @@
 1. `axios.defaults.baseURL = 'http://localhost:18090'`
 2. `loadList()` — **不加载任何下拉**（无证券类型/无动态选项，所有下拉均为页面内联静态字典）。
 
-初始分页 `pageIndex=1, pageSize=20`。
+初始分页 `pageIndex=1, pageSize=10`。
 
 > 注：该页面**未引入 `dict.js`**，审核状态与调整方向字典内联。
 

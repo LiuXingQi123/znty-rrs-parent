@@ -21,7 +21,7 @@ Vue 实例挂载 `#forbidden_pool_query`。布局：顶栏（闪电图标 +「�
 2. `loadBondTypeOptions()` — 加载证券类型下拉
 3. `loadList()` — 加载禁投池证券列表
 
-初始分页 `pageIndex=1, pageSize=20`。
+初始分页 `pageIndex=1, pageSize=10`。
 
 > 注：该页面**未引入 `dict.js`**，审核状态字典 `auditStatusOptions`（7 项，缺 `'32'` O32自动审批）与证券状态字典 `bondStatusOptions`（存续/到期）在页面内联定义。
 

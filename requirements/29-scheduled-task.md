@@ -164,7 +164,7 @@ Demo 的「任务说明」保存在 `sys_scheduled_task.description`，最多 50
 
 - 菜单位置：RRS配置 → 定时任务管理  
 - 能力：新增 / 删除 / 分页列表 / 启停 / 配置 / 立即执行 / 执行历史  
-- 列表查询走 `queryTaskPage`（`keyword` / `scheduleEnabled` / `pageIndex` / `pageSize`），默认 `pageSize=20`，可选 10/20/50/100；查询/重置回到第 1 页  
+- 列表查询走 `queryTaskPage`（`keyword` / `scheduleEnabled` / `pageIndex` / `pageSize`），默认 `pageSize=10`，可选 10/20/50/100；查询/重置回到第 1 页
 - 执行历史弹窗走 `queryRunLogPage`，与列表分页独立  
 - 配置页「本任务参数说明」来自后端 `getParamHelp()`，前端不按任务写死格式  
 - 「立即执行」**不校验**第 4.1 节任务间顺序，须人工按表操作  

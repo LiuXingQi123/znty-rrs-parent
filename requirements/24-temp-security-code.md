@@ -42,7 +42,7 @@
 - 后端 `TempSecurityCodeService.queryTempSecurityCodePage`：`PageHelper.startPage(pageIndex, pageSize)` → `tempSecurityCodeMapper.queryTempSecurityCodePage(req)` → `PageInfo` → `PageResult`。
 - SQL 行为：`FROM rrs_temp_security_code t`，`LEFT JOIN dict_security_type dst_temp ON dst_temp.security_type = t.temp_security_type AND dst_temp.is_deleted = 0`（取 `tempSecurityTypeName`），`LEFT JOIN dict_security_type dst ON dst.security_type = t.security_type AND dst.is_deleted = 0`（取正式 `security_type_name`）；`<where>` 固定 `t.is_deleted=0`，再拼 `temp_security_code LIKE`、`temp_security_full_name LIKE`、`temp_security_short_name LIKE`、可选 `status IN`、可选 `oprt_source IN`；排序按状态优先级 + `update_time`/`crte_time`/`id`。
 - 列表和详情统一按 `is_deleted=0` 查询有效登记，兼容过滤历史软删数据。
-- 分页：前端 `page-sizes=[10,20,50,100]`，默认 `pageSize=20`；`PageRequest` 后端 pageSize 上限 4000。
+- 分页：前端 `page-sizes=[10,20,50,100]`，默认 `pageSize=10`；`PageRequest` 后端 pageSize 上限 4000。
 - 表格列：序号、临时证券全称/简称/代码/市场(el-tag)/类型(el-tag `tempSecurityTypeName`)、临时关联主体(`tempCompanyNameSnapshot`)、临时发行/到期日期、状态(el-tag)、**操作来源(el-tag `oprtSource`)**、证券名称/代码/市场(el-tag)/类型(el-tag `securityTypeName`)、更新时间(`updateTime`)、操作（更新/取消发行/删除）。（`tempMitigationCode` 前端隐藏但接口仍照常透传）
 
 ### 2.3 下拉选项查询
