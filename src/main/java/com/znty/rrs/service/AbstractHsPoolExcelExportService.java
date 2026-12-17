@@ -29,6 +29,7 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
@@ -79,6 +80,15 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
     /** 默认只导出配置了恒生池名称的池 */
     private static final boolean DEFAULT_EXPORT_POOL_WITHOUT_HS_NAME = false;
 
+    /** 增量导出回溯天数参数名 */
+    private static final String LOOKBACK_DAYS = "lookbackDays";
+
+    /** 增量导出默认回溯天数（14 天前 00:00:00） */
+    private static final int DEFAULT_LOOKBACK_DAYS = 14;
+
+    /** 北京时区，用于按自然日零点计算回溯起始时间 */
+    private static final ZoneId SHANGHAI_ZONE = ZoneId.of("Asia/Shanghai");
+
     /** 恒生池 Excel 默认导出目录 */
     @Value("${rrs.hs-pool-export.storage-path:D:/uploads/znty_rrs/hs-pool-export}")
     private String defaultOutputDir;
@@ -96,7 +106,7 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
      *
      * 执行顺序：
      * 1. 写入默认扫描池、空池导出开关、无恒生名配置及系统导出目录选项
-     * 2. 增量任务另外保留初始扫描时间选项，返回配置页预填参数
+     * 2. 增量任务另外预填默认回溯天数（14 天）和初始扫描时间选项，返回配置页预填参数
      *
      * @return 任务扩展参数的默认值映射
      */
@@ -108,6 +118,7 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
         defaults.put(EXPORT_POOL_WITHOUT_HS_NAME, DEFAULT_EXPORT_POOL_WITHOUT_HS_NAME);
         defaults.put("outputDir", null);
         if (isIncrement()) {
+            defaults.put(LOOKBACK_DAYS, DEFAULT_LOOKBACK_DAYS);
             defaults.put("initialStartTime", null);
         }
         return defaults;
@@ -159,7 +170,7 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
         workbook.setCompressTempFiles(true);
         try (ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
             // 1. 手动导出保留空池和恒生池名称为空的池
-            populateWorkbook(workbook, pools, startTime, endTime, true, true, detail);
+            populateWorkbook(workbook, pools, startTime, endTime, false, true, true, detail);
             workbook.write(outputStream);
             byte[] bytes = outputStream.toByteArray();
             CommonFileDto result = new CommonFileDto();
@@ -181,8 +192,8 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
      * 执行恒生池 Excel 导出任务
      *
      * 执行顺序：
-     * 1. 读取任务名称和扩展参数，确定池范围、名称和空池规则、目录及增量起始时间
-     * 2. 查询增量水位并构造全量或增量时间窗口
+     * 1. 读取任务名称和扩展参数，确定池范围、名称和空池规则、目录、回溯天数及增量起始时间
+     * 2. 按回溯天数或上次成功水位构造增量时间窗口，全量任务不设时间窗口
      * 3. 按叶子池查询数据，生成恒生格式 Excel，覆盖前归档已存在的同日主文件
      * 4. 记录文件路径、Sheet 数量、证券行数并返回任务结果
      *
@@ -218,24 +229,37 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
                 return ScheduledTaskResult.failure(getTaskCode(), taskName, "交易日校验未通过，增量导出未执行", startTime,
                         System.currentTimeMillis() - beginTime, detail.build());
             }
-            // 3. 后续增量读取上次成功开始时间，首次增量使用配置的初始时间
-            Date previousSuccessTime = queryWatermark();
-            boolean firstIncrement = isIncrement() && previousSuccessTime == null;
-            Date windowStart = firstIncrement ? params.initialStartTime : previousSuccessTime;
-            if (firstIncrement && windowStart == null) {
-                throw new BizException("增量任务首次执行必须配置 initialStartTime，格式为 " + DATE_TIME_PATTERN);
+            // 3. 增量任务按 lookbackDays 确定起点：非负按自然日 00:00:00 回推，负数走上次成功时间水位（首次用 initialStartTime）
+            boolean useLookbackDays = isIncrement() && params.lookbackDays >= 0;
+            boolean firstIncrement = false;
+            Date windowStart = null;
+            if (isIncrement()) {
+                if (useLookbackDays) {
+                    // 按北京时间自然日零点往前推 lookbackDays 天
+                    windowStart = resolveLookbackStartTime(startTime, params.lookbackDays);
+                } else {
+                    // 查询上一次成功执行的开始时间作为水位下界
+                    Date previousSuccessTime = queryWatermark();
+                    firstIncrement = previousSuccessTime == null;
+                    windowStart = firstIncrement ? params.initialStartTime : previousSuccessTime;
+                    if (firstIncrement && windowStart == null) {
+                        throw new BizException("增量任务首次执行必须配置 initialStartTime，格式为 " + DATE_TIME_PATTERN);
+                    }
+                }
             }
             // 4. 按参数筛选叶子池；未指定 poolIds 时查询全部叶子池
             List<HsPoolExportPoolDto> pools = hsPoolExcelExportMapper.queryExportPoolList(params.poolIds);
             // 5. 解析并创建按执行日期划分的绝对导出目录
             Path outputDir = resolveOutputDir(params.outputDir, startTime);
             // 6. 逐池生成恒生 Excel，覆盖同日主文件时归档旧版
-            ExportResult result = writeWorkbook(pools, windowStart, startTime, params, outputDir, detail);
+            ExportResult result = writeWorkbook(pools, windowStart, startTime, useLookbackDays, params, outputDir, detail);
             String scope = firstIncrement ? "首次增量" : isIncrement() ? "增量" : "全量";
             String window = "";
             if (isIncrement()) {
                 // 格式化增量时间窗口
-                window = "，时间窗口=(" + formatTime(windowStart) + ", " + formatTime(startTime) + "]";
+                window = useLookbackDays
+                        ? "，时间窗口=[" + formatTime(windowStart) + ", " + formatTime(startTime) + "]（近" + params.lookbackDays + "天）"
+                        : "，时间窗口=(" + formatTime(windowStart) + ", " + formatTime(startTime) + "]";
             }
             detail.line("INFO", scope + "导出完成，文件=" + result.filePath
                     + (result.backupPath == null ? "" : "，历史备份=" + result.backupPath)
@@ -247,6 +271,25 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
             return ScheduledTaskResult.failure(getTaskCode(), taskName, "导出失败：" + e.getMessage(), startTime,
                     System.currentTimeMillis() - beginTime, detail.build());
         }
+    }
+
+    /**
+     * 按北京时间自然日零点往前推指定天数计算增量开始时间
+     *
+     * 执行顺序：
+     * 1. 将当前执行时间转为北京时区日期，减去 lookbackDays 天后取当天 00:00:00
+     *
+     * @param executeTime 本次任务开始时间
+     * @param lookbackDays 回溯天数（非负整数，0 表示当天 00:00:00）
+     * @return 回溯起始时间
+     */
+    private Date resolveLookbackStartTime(Date executeTime, int lookbackDays) {
+        return Date.from(executeTime.toInstant()
+                .atZone(SHANGHAI_ZONE)
+                .toLocalDate()
+                .minusDays(lookbackDays)
+                .atStartOfDay(SHANGHAI_ZONE)
+                .toInstant());
     }
 
     /**
@@ -309,12 +352,13 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
      * @param poolId 投资池 ID
      * @param windowStart 增量时间窗口下界
      * @param endTime 增量时间窗口上界
+     * @param startInclusive true=下界闭区间（>=），false=下界开区间（>）
      * @return 待导出数据
      */
-    private List<HsPoolExportRowDto> queryRows(Long poolId, Date windowStart, Date endTime) {
+    private List<HsPoolExportRowDto> queryRows(Long poolId, Date windowStart, Date endTime, boolean startInclusive) {
         List<HsPoolExportRowDto> rows = !isIncrement()
                 ? hsPoolExcelExportMapper.queryFullExportRowList(poolId, includeExpiredForFullExport())
-                : hsPoolExcelExportMapper.queryIncrementExportRowList(poolId, windowStart, endTime);
+                : hsPoolExcelExportMapper.queryIncrementExportRowList(poolId, windowStart, endTime, startInclusive);
         List<String> codes = new ArrayList<>();
         for (HsPoolExportRowDto row : rows) {
             codes.add(row.getSecurityCode());
@@ -334,7 +378,7 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
      * 2. 有扩展参数时将其解析为 JSON 对象
      * 3. 读取自定义导出目录、空池导出开关和无恒生池名称导出开关，后者须配置布尔值
      * 4. 解析可选的叶子投资池 ID 数组
-     * 5. 配置了非空的首次增量时间时按约定格式解析
+     * 5. 解析可选的回溯天数（缺省或 null 默认 14），配置了非空的首次增量时间时按约定格式解析
      *
      * @param taskConfig 当前任务配置
      * @return 规范化导出参数
@@ -368,7 +412,14 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
         }
         // 4. 解析可选的叶子投资池 ID 数组
         params.poolIds = parsePoolIds(node.get("poolIds"));
-        // 5. 配置了非空的首次增量时间时按约定格式解析
+        // 5. 配置了回溯天数时校验整数格式，未配置或 null 默认 14 天；配置了非空的首次增量时间时按约定格式解析
+        JsonNode lookbackDaysNode = node.get(LOOKBACK_DAYS);
+        if (lookbackDaysNode != null && !lookbackDaysNode.isNull()) {
+            if (!lookbackDaysNode.isIntegralNumber() || !lookbackDaysNode.canConvertToInt()) {
+                throw new BizException("lookbackDays 必须为整数，例如 14 或 -999");
+            }
+            params.lookbackDays = lookbackDaysNode.intValue();
+        }
         if (node.hasNonNull("initialStartTime") && StringUtils.hasText(node.get("initialStartTime").asText())) {
             // 严格解析首次增量时间
             params.initialStartTime = parseTime(node.get("initialStartTime").asText().trim());
@@ -452,6 +503,7 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
      * @param pools 待处理叶子投资池
      * @param windowStart 增量时间窗口下界
      * @param endTime 增量时间窗口上界
+     * @param startInclusive true=下界闭区间（>=），false=下界开区间（>）
      * @param params 任务导出参数，用于判断是否跳过空池或恒生池名称为空的池
      * @param outputDir 按日期划分的绝对导出目录
      * @param detail 任务过程日志
@@ -459,12 +511,13 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
      * @throws Exception 文件写入失败
      */
     private ExportResult writeWorkbook(List<HsPoolExportPoolDto> pools, Date windowStart, Date endTime,
-                                       ExportParams params, Path outputDir, TaskDetailLog detail) throws Exception {
+                                       boolean startInclusive, ExportParams params, Path outputDir,
+                                       TaskDetailLog detail) throws Exception {
         SXSSFWorkbook workbook = new SXSSFWorkbook(ROW_ACCESS_WINDOW_SIZE);
         workbook.setCompressTempFiles(true);
         try {
             // 1. 按导出参数逐池写入数据并记录跳过原因
-            WorkbookSummary summary = populateWorkbook(workbook, pools, windowStart, endTime,
+            WorkbookSummary summary = populateWorkbook(workbook, pools, windowStart, endTime, startInclusive,
                     params.exportEmptyPool, params.exportPoolWithoutHsName, detail);
             Path filePath = outputDir.resolve(filePrefix() + ".xlsx");
             Path temporaryPath = Files.createTempFile(outputDir, filePrefix() + "_", ".tmp");
@@ -516,14 +569,16 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
      * @param pools 待处理叶子投资池
      * @param windowStart 增量时间窗口下界
      * @param endTime 增量时间窗口上界
+     * @param startInclusive true=下界闭区间（>=），false=下界开区间（>）
      * @param exportEmptyPool 是否为没有可导出记录的池保留工作表
      * @param exportPoolWithoutHsName 是否导出未配置恒生池名称的投资池
      * @param detail 任务过程日志
      * @return 导出工作簿中的工作表数和写入的总行数
      */
     private WorkbookSummary populateWorkbook(SXSSFWorkbook workbook, List<HsPoolExportPoolDto> pools,
-                                               Date windowStart, Date endTime, boolean exportEmptyPool,
-                                               boolean exportPoolWithoutHsName, TaskDetailLog detail) {
+                                               Date windowStart, Date endTime, boolean startInclusive,
+                                               boolean exportEmptyPool, boolean exportPoolWithoutHsName,
+                                               TaskDetailLog detail) {
         int rowCount = 0;
         Map<String, Sheet> sheets = new HashMap<>();
         Map<String, String> sheetOwners = new HashMap<>();
@@ -535,7 +590,7 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
                 continue;
             }
             // 2. 逐池查询本次导出记录，按设置跳过空池
-            List<HsPoolExportRowDto> poolRows = queryRows(pool.getPoolId(), windowStart, endTime);
+            List<HsPoolExportRowDto> poolRows = queryRows(pool.getPoolId(), windowStart, endTime, startInclusive);
             if (!exportEmptyPool && (poolRows == null || poolRows.isEmpty())) {
                 detail.line("INFO", "投资池 " + pool.getPoolId() + "-" + pool.getPoolName() + " 为空，已跳过 Sheet");
                 continue;
@@ -809,7 +864,7 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
     /**
      * 保存恒生导出任务解析后的扩展参数
      *
-     * 记录指定的叶子池、空池和无恒生名称池的导出选择、输出目录及首次增量起点
+     * 记录指定的叶子池、空池和无恒生名称池的导出选择、输出目录、回溯天数及首次增量起点
      */
     private static class ExportParams {
         /** 指定叶子投资池；为空时导出全部叶子池 */
@@ -823,6 +878,9 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
 
         /** 导出根目录 */
         private String outputDir;
+
+        /** 增量任务回溯天数（默认 14；>=0 按自然日零点回推，<0 走上次成功时间水位） */
+        private int lookbackDays = DEFAULT_LOOKBACK_DAYS;
 
         /** 增量任务首次执行的时间窗口下界 */
         private Date initialStartTime;

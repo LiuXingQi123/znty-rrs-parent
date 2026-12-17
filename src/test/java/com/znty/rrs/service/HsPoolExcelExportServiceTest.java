@@ -21,6 +21,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
@@ -204,20 +206,20 @@ public class HsPoolExcelExportServiceTest {
             String initialText = "2026-08-01 00:00:00";
             Date initialTime = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").parse(initialText);
             SysScheduledTaskBo task = task("恒生池增量数据导出",
-                    "{\"initialStartTime\":\"" + initialText + "\"}");
+                    "{\"lookbackDays\":-999,\"initialStartTime\":\"" + initialText + "\"}");
             when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE)).thenReturn(task);
             HsPoolExportPoolDto bondPool = pool(1L, "恒生债池");
             when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(bondPool));
             HsPoolExportRowDto exportRow = row();
             exportRow.setOperationType("删除");
-            when(exportMapper.queryIncrementExportRowList(eq(1L), eq(initialTime), any(Date.class)))
+            when(exportMapper.queryIncrementExportRowList(eq(1L), eq(initialTime), any(Date.class), eq(false)))
                     .thenReturn(Collections.singletonList(exportRow));
 
             ScheduledTaskResult result = service.execute();
 
             assertThat(result.isSuccess()).isTrue();
             assertThat(result.getMessage()).contains("首次增量");
-            verify(exportMapper).queryIncrementExportRowList(eq(1L), eq(initialTime), any(Date.class));
+            verify(exportMapper).queryIncrementExportRowList(eq(1L), eq(initialTime), any(Date.class), eq(false));
             verify(exportMapper, never()).queryFullExportRowList(any(Long.class), eq(false));
             String filePath = result.getMessage().substring(result.getMessage().indexOf('：') + 1);
             assertThat(Paths.get(filePath).getFileName().toString()).isEqualTo("hs_pool_increment.xlsx");
@@ -309,18 +311,18 @@ public class HsPoolExcelExportServiceTest {
             Date watermark = new Date(System.currentTimeMillis() - 60000L);
             inject(service, exportMapper, taskMapper, outputDir);
             when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
-                    .thenReturn(task("恒生池增量数据导出", null));
+                    .thenReturn(task("恒生池增量数据导出", "{\"lookbackDays\":-999}"));
             when(taskMapper.queryLastSuccessStartTime(HsPoolIncrementExcelExportService.TASK_CODE))
                     .thenReturn(watermark);
             HsPoolExportPoolDto bondPool = pool(1L, "恒生债池");
             when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(bondPool));
-            when(exportMapper.queryIncrementExportRowList(eq(1L), eq(watermark), any(Date.class)))
+            when(exportMapper.queryIncrementExportRowList(eq(1L), eq(watermark), any(Date.class), eq(false)))
                     .thenReturn(Collections.singletonList(row()));
 
             ScheduledTaskResult result = service.execute();
 
             assertThat(result.isSuccess()).isTrue();
-            verify(exportMapper).queryIncrementExportRowList(eq(1L), eq(watermark), any(Date.class));
+            verify(exportMapper).queryIncrementExportRowList(eq(1L), eq(watermark), any(Date.class), eq(false));
         } finally {
             deleteDirectory(outputDir);
         }
@@ -367,7 +369,7 @@ public class HsPoolExcelExportServiceTest {
                 inject(service, exportMapper, taskMapper, outputDir);
                 when(taskMapper.queryTaskByCode(service.getTaskCode())).thenReturn(task("恒生池导出",
                         "{\"poolIds\":[1,2,3,4],\"exportEmptyPool\":true,\"exportPoolWithoutHsName\":false,"
-                                + "\"initialStartTime\":\"2026-08-01 00:00:00\"}"));
+                                + "\"lookbackDays\":-999,\"initialStartTime\":\"2026-08-01 00:00:00\"}"));
                 when(exportMapper.queryExportPoolList(poolIds)).thenReturn(Arrays.asList(
                         pool(1L, null), pool(2L, ""), pool(3L, "  "), pool(4L, "已命名空池")));
 
@@ -381,7 +383,7 @@ public class HsPoolExcelExportServiceTest {
                 ).doesNotContain("投资池 4-池4：恒生池名称为空，已跳过导出");
                 verify(exportMapper).queryExportPoolList(poolIds);
                 if (service.isIncrement()) {
-                    verify(exportMapper).queryIncrementExportRowList(eq(4L), eq(initialTime), any(Date.class));
+                    verify(exportMapper).queryIncrementExportRowList(eq(4L), eq(initialTime), any(Date.class), eq(false));
                 } else {
                     verify(exportMapper).queryFullExportRowList(4L, service.includeExpiredForFullExport());
                 }
@@ -426,20 +428,94 @@ public class HsPoolExcelExportServiceTest {
             Date watermark = new Date(System.currentTimeMillis() - 60000L);
             inject(service, exportMapper, taskMapper, outputDir);
             when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
-                    .thenReturn(task("恒生池增量数据导出", null));
+                    .thenReturn(task("恒生池增量数据导出", "{\"lookbackDays\":-1}"));
             when(taskMapper.queryLastSuccessStartTime(HsPoolIncrementExcelExportService.TASK_CODE))
                     .thenReturn(watermark);
             when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(pool(1L, "恒生债池")));
-            when(exportMapper.queryIncrementExportRowList(eq(1L), eq(watermark), any(Date.class)))
+            when(exportMapper.queryIncrementExportRowList(eq(1L), eq(watermark), any(Date.class), eq(false)))
                     .thenReturn(Collections.singletonList(row()));
 
             ScheduledTaskResult result = service.execute();
 
             assertThat(result.isSuccess()).isTrue();
-            verify(exportMapper).queryIncrementExportRowList(eq(1L), eq(watermark), any(Date.class));
+            verify(exportMapper).queryIncrementExportRowList(eq(1L), eq(watermark), any(Date.class), eq(false));
         } finally {
             deleteDirectory(outputDir);
         }
+    }
+
+    /** 验证未配置 lookbackDays 时默认按 14 天前自然日 00:00:00 闭区间回溯，无需 initialStartTime */
+    @Test
+    public void incrementExportShouldDefaultToFourteenLookbackDaysAtMidnight() throws Exception {
+        HsPoolExcelExportMapper exportMapper = mock(HsPoolExcelExportMapper.class);
+        ScheduledTaskMapper taskMapper = mock(ScheduledTaskMapper.class);
+        HsPoolIncrementExcelExportService service = new HsPoolIncrementExcelExportService();
+        Path outputDir = Files.createTempDirectory("hs-pool-lookback-default-test");
+        try {
+            inject(service, exportMapper, taskMapper, outputDir);
+            when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
+                    .thenReturn(task("恒生池增量数据导出", null));
+            when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(pool(1L, "恒生债池")));
+            ZoneId shanghai = ZoneId.of("Asia/Shanghai");
+            Date expectedStart = Date.from(LocalDate.now(shanghai).minusDays(14).atStartOfDay(shanghai).toInstant());
+            when(exportMapper.queryIncrementExportRowList(eq(1L), eq(expectedStart), any(Date.class), eq(true)))
+                    .thenReturn(Collections.singletonList(row()));
+
+            ScheduledTaskResult result = service.execute();
+
+            assertThat(result.isSuccess()).isTrue();
+            assertThat(result.getDetailLog()).contains("（近14天）");
+            verify(exportMapper).queryIncrementExportRowList(eq(1L), eq(expectedStart), any(Date.class), eq(true));
+            verify(taskMapper, never()).queryLastSuccessStartTime(any());
+        } finally {
+            deleteDirectory(outputDir);
+        }
+    }
+
+    /** 验证 lookbackDays 支持 0（当天 00:00:00）与正整数（如 1 表示昨天 00:00:00） */
+    @Test
+    public void incrementExportShouldSupportZeroAndCustomLookbackDays() throws Exception {
+        HsPoolExcelExportMapper exportMapper = mock(HsPoolExcelExportMapper.class);
+        ScheduledTaskMapper taskMapper = mock(ScheduledTaskMapper.class);
+        HsPoolIncrementExcelExportService service = new HsPoolIncrementExcelExportService();
+        Path outputDir = Files.createTempDirectory("hs-pool-lookback-custom-test");
+        try {
+            inject(service, exportMapper, taskMapper, outputDir);
+            ZoneId shanghai = ZoneId.of("Asia/Shanghai");
+            when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(pool(1L, "恒生债池")));
+            for (int days : new int[]{0, 1}) {
+                Date expectedStart = Date.from(LocalDate.now(shanghai).minusDays(days).atStartOfDay(shanghai).toInstant());
+                when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
+                        .thenReturn(task("恒生池增量数据导出", "{\"lookbackDays\":" + days + "}"));
+                when(exportMapper.queryIncrementExportRowList(eq(1L), eq(expectedStart), any(Date.class), eq(true)))
+                        .thenReturn(Collections.emptyList());
+
+                ScheduledTaskResult result = service.execute();
+
+                assertThat(result.isSuccess()).isTrue();
+                assertThat(result.getDetailLog()).contains("（近" + days + "天）");
+                verify(exportMapper).queryIncrementExportRowList(eq(1L), eq(expectedStart), any(Date.class), eq(true));
+            }
+        } finally {
+            deleteDirectory(outputDir);
+        }
+    }
+
+    /** 验证 lookbackDays 非整数时直接报错拦截 */
+    @Test
+    public void incrementExportShouldRejectNonIntegerLookbackDays() {
+        HsPoolExcelExportMapper exportMapper = mock(HsPoolExcelExportMapper.class);
+        ScheduledTaskMapper taskMapper = mock(ScheduledTaskMapper.class);
+        HsPoolIncrementExcelExportService service = new HsPoolIncrementExcelExportService();
+        inject(service, exportMapper, taskMapper, Paths.get("target"));
+        when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
+                .thenReturn(task("恒生池增量数据导出", "{\"lookbackDays\":\"14\"}"));
+
+        ScheduledTaskResult result = service.execute();
+
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getMessage()).contains("lookbackDays 必须为整数");
+        verifyNoInteractions(exportMapper);
     }
 
     /** 验证手动导出直接返回可下载的 Base64 工作簿，不写服务器目录。 */

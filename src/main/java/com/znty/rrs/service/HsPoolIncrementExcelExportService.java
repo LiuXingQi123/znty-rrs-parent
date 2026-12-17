@@ -6,7 +6,7 @@ import org.springframework.stereotype.Service;
  * 恒生池增量数据导出
  *
  * 执行顺序：
- * 1. 首次用配置的起始时间，后续用上次成功执行开始时间确定增量范围
+ * 1. 按 lookbackDays 确定增量起点：非负整数按自然日零点回推，负数沿用上次成功执行开始时间（首次用 initialStartTime）
  * 2. 读取窗口内审批通过的调入调出事件，证券已出池时仍保留对应的有效事件
  * 3. 由 {@link AbstractHsPoolExcelExportService} 按池生成恒生格式工作簿并归档旧版
  */
@@ -38,11 +38,12 @@ public class HsPoolIncrementExcelExportService extends AbstractHsPoolExcelExport
      */
     @Override
     public String getParamHelp() {
-        return "参数格式：JSON 对象，例如 <code>{\"poolIds\":[15,16],\"exportEmptyPool\":true,\"exportPoolWithoutHsName\":false,\"initialStartTime\":\"2026-08-01 00:00:00\",\"outputDir\":\"D:/exports\"}</code>。\n"
+        return "参数格式：JSON 对象，例如 <code>{\"poolIds\":[15,16],\"exportEmptyPool\":true,\"exportPoolWithoutHsName\":false,\"lookbackDays\":14,\"initialStartTime\":\"2026-08-01 00:00:00\",\"outputDir\":\"D:/exports\"}</code>。\n"
                 + "poolIds（导出池范围）：可选；仅填写叶子池 ID 数组，未填写或空数组时导出全部叶子池。\n"
                 + "exportEmptyPool（是否生成空池 Sheet）：可选；默认 true，false 时跳过没有数据的池。\n"
                 + "exportPoolWithoutHsName（是否导出恒生池名称为空的池）：可选布尔值，默认 false，跳过这些池；设为 true 时使用投资池完整名称生成 Sheet。\n"
-                + "initialStartTime（首次时间下界）：未配置时显示 null，首次执行前须按 yyyy-MM-dd HH:mm:ss 填写，后续改用上次成功执行开始时间。\n"
+                + "lookbackDays（回溯天数）：可选整数，默认 14。填 >= 0 时按自然日 00:00:00 回推（如 0=今天 00:00:00，1=昨天 00:00:00，14=14天前 00:00:00）；填任意负数（如 -999）时走水位模式（有上次成功时间用上次，首次用 initialStartTime）。\n"
+                + "initialStartTime（首次时间下界）：仅 lookbackDays 为负数且首次执行时必填，按 yyyy-MM-dd HH:mm:ss 填写，后续改用上次成功执行开始时间。\n"
                 + "outputDir（导出根目录）：可选，默认 null，使用 rrs.hs-pool-export.storage-path。主文件写入 yyyyMMdd 目录，同日覆盖时旧版归档至 bak。\n"
                 + "导出内容：导出时间窗口内审批通过的调入和调出事件；调出记录的操作类型为“删除”，不要求证券当前仍在池。交易日列表入口已预留，当前列表为空，因此交易日和非交易日均正常执行。";
     }

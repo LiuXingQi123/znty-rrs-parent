@@ -37,10 +37,12 @@ public interface HsPoolExcelExportMapper {
      * @param poolId 投资池 ID
      * @param startTime 时间窗口下界
      * @param endTime 时间窗口上界
+     * @param startInclusive true=下界闭区间（>=），false=下界开区间（>）
      * @return 增量调库事件
      */
     List<HsPoolExportRowDto> queryIncrementExportRowList(@Param("poolId") Long poolId,
                                                          @Param("startTime") Date startTime,
-                                                         @Param("endTime") Date endTime);
+                                                         @Param("endTime") Date endTime,
+                                                         @Param("startInclusive") boolean startInclusive);
 
 }
