@@ -58,8 +58,8 @@ public class ScheduledTaskService {
     /** MySQL 命名锁前缀 */
     private static final String LOCK_NAME_PREFIX = "rrs_scheduled_";
 
-    /** 长任务每隔 30 秒打印一次已用时间 */
-    private static final long RUN_LOG_INTERVAL_MS = TimeUnit.SECONDS.toMillis(30);
+    /** 长任务每隔 10 秒打印一次已用时间 */
+    private static final long RUN_LOG_INTERVAL_MS = TimeUnit.SECONDS.toMillis(10);
 
     /** taskCode → 业务实现 */
     private final Map<String, RrsScheduledTask> taskMap;

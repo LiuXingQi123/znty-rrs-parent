@@ -48,7 +48,7 @@ public class ScheduledTaskServiceTest {
     /** 本次测试打印的日志 */
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
 
-    /** 手动触发定期日志回调，测试无需等待 30 秒 */
+    /** 手动触发定期日志回调，测试无需等待 10 秒 */
     private final TaskScheduler taskScheduler = mock(TaskScheduler.class);
 
     /** 用于验证执行结束后取消定期日志 */
@@ -57,7 +57,7 @@ public class ScheduledTaskServiceTest {
     /** 模拟日志调度并收集服务器输出 */
     @Before
     public void captureRunLogs() {
-        when(taskScheduler.scheduleWithFixedDelay(any(Runnable.class), any(Date.class), eq(30000L)))
+        when(taskScheduler.scheduleWithFixedDelay(any(Runnable.class), any(Date.class), eq(10000L)))
                 .thenAnswer(invocation -> heartbeat);
         logs.start();
         logger.addAppender(logs);
@@ -379,8 +379,8 @@ public class ScheduledTaskServiceTest {
         when(task.execute()).thenAnswer(invocation -> {
             ArgumentCaptor<Runnable> callback = ArgumentCaptor.forClass(Runnable.class);
             ArgumentCaptor<Date> firstRun = ArgumentCaptor.forClass(Date.class);
-            verify(taskScheduler).scheduleWithFixedDelay(callback.capture(), firstRun.capture(), eq(30000L));
-            assertThat(firstRun.getValue().getTime()).isBetween(before + 30000L, System.currentTimeMillis() + 30000L);
+            verify(taskScheduler).scheduleWithFixedDelay(callback.capture(), firstRun.capture(), eq(10000L));
+            assertThat(firstRun.getValue().getTime()).isBetween(before + 10000L, System.currentTimeMillis() + 10000L);
             verify(heartbeat, never()).cancel(false);
             callback.getValue().run();
             callback.getValue().run();
@@ -452,7 +452,7 @@ public class ScheduledTaskServiceTest {
         verify(task, never()).execute();
         verify(mapper, never()).addRunLog(any());
         verify(mapper, never()).editTaskLastRun(any(SysScheduledTaskBo.class));
-        verify(taskScheduler, never()).scheduleWithFixedDelay(any(Runnable.class), any(Date.class), eq(30000L));
+        verify(taskScheduler, never()).scheduleWithFixedDelay(any(Runnable.class), any(Date.class), eq(10000L));
 
         callback.getValue().run();
         verify(task).execute();

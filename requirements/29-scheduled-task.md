@@ -184,7 +184,7 @@ Demo 的「任务说明」保存在 `sys_scheduled_task.description`，最多 50
 手动执行和 Cron 触发共用 `ScheduledTaskService`。前端超时时，先在服务器应用日志中搜索任务编码，按触发方式（`trigger=manual` 或 `trigger=cron`）和时间找到本次执行，避免重复点击执行。
 
 - 实际开始执行时打印任务名称、编码和触发方式。跳过的任务不会启动定期打印。
-- 每隔 30 秒打印一次“定时任务仍在执行”和已用秒数。它只表示本次执行尚未结束，等待数据库返回也会计时。
+- 每隔 10 秒打印一次“定时任务仍在执行”和已用秒数。它只表示本次执行尚未结束，等待数据库返回也会计时。
 - 结束时打印“定时任务执行成功”或“定时任务执行失败”、总耗时（毫秒，含保存执行结果）和影响条数。新增的服务器日志不逐条打印业务数据，详细原因可在执行历史中查看。
 
 观察名单同步相关代码：`CompanyObserverPoolSyncService`、`CompanyObserverMapper` / `.xml`、`CompanyObserverDto`、`CompanyObserverType`；名单表复用 `ais_inv_analysis_schema.sql` / `ais_inv_analysis_demo_data.sql`。
