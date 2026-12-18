@@ -39,6 +39,86 @@ public class TempSecurityCodeBo {
     /** 临时关联主体名称快照 */
     private String tempCompanyNameSnapshot;
 
+    /** 临时 ABS 实际发行人代码（仅临时证券类型为 abs 时有值） */
+    private String tempAbsIssuerCode;
+
+    /** 临时 ABS 实际发行人名称快照（仅临时证券类型为 abs 时有值） */
+    private String tempAbsIssuer;
+
+    /** 临时 ABS 权益人代码（仅临时证券类型为 abs 时有值） */
+    private String tempRightsHolderCode;
+
+    /** 临时 ABS 权益人名称快照（仅临时证券类型为 abs 时有值） */
+    private String tempRightsHolder;
+
+    /** 临时发行日期 */
+    private Date tempIssueDate;
+
+    /** 临时到期日期 */
+    private Date tempMaturityDate;
+
+    /**
+     * 是否担保
+     *
+     * 0=否、1=是
+     */
+    private Integer guarantFlag;
+
+    /** 担保人主体代码 */
+    private String guarantorId;
+
+    /** 担保人名称快照 */
+    private String guarantor;
+
+    /**
+     * 是否永续
+     *
+     * 0=否、1=是
+     */
+    private Integer yxFlag;
+
+    /**
+     * 是否次级
+     *
+     * 0=否、1=是
+     */
+    private Integer cjFlag;
+
+    /**
+     * 是否私募
+     *
+     * 0=否、1=是
+     */
+    private Integer privateFlag;
+
+    /**
+     * 是否含权
+     *
+     * 0=否、1=是
+     */
+    private Integer inrightFlag;
+
+    /**
+     * 是否回售
+     *
+     * 0=否、1=是
+     */
+    private Integer repurchaseFlag;
+
+    /**
+     * 是否赎回
+     *
+     * 0=否、1=是
+     */
+    private Integer redemptionFlag;
+
+    /**
+     * 是否标准信用债
+     *
+     * 0=否、1=是
+     */
+    private Integer stdCreditFlag;
+
     /** 发行人 / ABS 权益人名称（用于写入临时证券占位主档 issuer） */
     private String issuer;
 
@@ -54,20 +134,8 @@ public class TempSecurityCodeBo {
     /** 主体内评分（用于写入临时证券占位主档） */
     private String innerIssuerRating;
 
-    /** 担保人名称（用于写入临时证券占位主档） */
-    private String guarantor;
-
-    /** 担保人主体代码（用于写入临时证券占位主档） */
-    private String guarantorId;
-
     /** 担保人主体内评分（用于写入临时证券占位主档） */
     private String innerGuarantorRating;
-
-    /** 临时发行日期 */
-    private Date tempIssueDate;
-
-    /** 临时到期日期 */
-    private Date tempMaturityDate;
 
     /** 证券期限（展示串，写入临时证券占位主档 date_exists_str） */
     private String dateExistsStr;

@@ -43,7 +43,7 @@
 - SQL 行为：`FROM rrs_temp_security_code t`，`LEFT JOIN dict_security_type dst_temp ON dst_temp.security_type = t.temp_security_type AND dst_temp.is_deleted = 0`（取 `tempSecurityTypeName`），`LEFT JOIN dict_security_type dst ON dst.security_type = t.security_type AND dst.is_deleted = 0`（取正式 `security_type_name`）；`<where>` 固定 `t.is_deleted=0`，再拼 `temp_security_code LIKE`、`temp_security_full_name LIKE`、`temp_security_short_name LIKE`、可选 `status IN`、可选 `oprt_source IN`；排序按状态优先级 + `update_time`/`crte_time`/`id`。
 - 列表和详情统一按 `is_deleted=0` 查询有效登记，兼容过滤历史软删数据。
 - 分页：前端 `page-sizes=[10,20,50,100]`，默认 `pageSize=10`；`PageRequest` 后端 pageSize 上限 4000。
-- 表格列：序号、临时证券全称/简称/代码/市场(el-tag)/类型(el-tag `tempSecurityTypeName`)、临时关联主体(`tempCompanyNameSnapshot`)、临时发行/到期日期、状态(el-tag)、**操作来源(el-tag `oprtSource`)**、证券名称/代码/市场(el-tag)/类型(el-tag `securityTypeName`)、更新时间(`updateTime`)、操作（更新/取消发行/删除）。（`tempMitigationCode` 前端隐藏但接口仍照常透传）
+- 表格列：序号、临时证券全称/简称/代码/市场(el-tag)/类型(el-tag `tempSecurityTypeName`)、临时关联主体(`tempCompanyNameSnapshot`)、权益人(`tempRightsHolder`)、临时发行/到期日期、担保人(`guarantor`)、状态(el-tag)、**操作来源(el-tag `oprtSource`)**、证券名称/代码/市场(el-tag)/类型(el-tag `securityTypeName`)、更新时间(`updateTime`)、是否担保(el-tag)、是否永续(el-tag)、是否次级(el-tag)、是否私募(el-tag)、是否含权(el-tag)、是否回售(el-tag)、是否赎回(el-tag)、是否标准信用债(el-tag)、操作（更新/取消发行/删除）。（`tempMitigationCode` 前端隐藏但接口仍照常透传）
 
 ### 2.3 下拉选项查询
 
@@ -75,7 +75,7 @@
 
 新增时，表单填写的到期日同时以 `yyyyMMdd` 写入占位主档的 `maturity_date` 和 `delist_date`，并按北京时间当天与到期日计算自然日差（同日 `0天`，到期日早于当天带负号如 `-5天`，到期日为空则为 `NULL`）写入 `date_exists_str`。修改到期日时同步重算 `date_exists_str`；取消发行时改写摘牌日并清空 `date_exists_str` 为 `NULL`。后续调库、校验及快照均直接读取主档 `date_exists_str`，不再实时兜底计算。
 
-新增弹窗提供是否担保、是否永续、是否次级、是否私募、是否含权、是否标准信用债，每次打开均默认「否」。新增接口接收六个可选字段，取值为 `0=否 / 1=是`，未传或传空按「否」处理。占位主档写入 `guarant_flag`、`yx_flag`、`cj_flag`、`inright_flag` 和 `std_credit_flag`；私募选「是」时 `issue_type` 写「私募」，选「否」时留空，沿用现有非私募识别规则。
+新增弹窗提供是否担保、是否永续、是否次级、是否私募、是否含权、是否回售、是否赎回、是否标准信用债共 8 个标志，每次打开均默认「否」。新增接口接收这些可选字段，取值为 `0=否 / 1=是`，未传或传空按「否」处理，同时持久化到 `rrs_temp_security_code` 表（含 ABS 发行人 `temp_abs_issuer_code`/`temp_abs_issuer`、ABS 权益人 `temp_rights_holder_code`/`temp_rights_holder`、担保人 `guarantor_id`/`guarantor` 及 8 个标志字段）与 `rrs_securityinfo` 占位主档；列表查询与更新弹窗直接从 `rrs_temp_security_code` 读取展示（更新弹窗中 8 个标志以禁用单选框只读回显，是否担保为「是」时一并只读展示担保人）。占位主档写入 `guarant_flag`、`yx_flag`、`cj_flag`、`private_flag`、`inright_flag`、`repurchase_flag`、`redemption_flag` 和 `std_credit_flag`；私募选「是」时 `issue_type` 写「私募」，选「否」时留空，沿用现有非私募识别规则。
 
 提交新增时，后端按主体代码单独查询一次 `ais_inv_analysis.v_inv_grade_result`，取 `ts` 最新记录的 `total_score`，写入占位主档的 `inner_issuer_rating`。无评分时写 `NULL`，仍可新增。
 
@@ -175,7 +175,7 @@ CRMW 按凭证、标的和日志分别留痕；重复扫描已完成事件不再
 
 | 表 | 用途 | 关键字段/枚举 |
 |---|---|---|
-| `rrs_temp_security_code`（主表） | 临时代码 | `id, sec_id VARCHAR(100) DEFAULT NULL, temp_security_full_name, temp_security_short_name, temp_security_code, temp_security_market, temp_security_type, temp_mitigation_code, temp_company_code, temp_company_name_snapshot, temp_issue_date DATE, temp_maturity_date DATE, security_name, security_code, security_market, security_type, update_time, status, is_deleted, oprt_source, memo, crte_time, updt_time`；`oprt_source`：manual=人工 / job=定时任务 / other=其他（仅记最近一次）；仅主键，无二级索引 |
+| `rrs_temp_security_code`（主表） | 临时代码 | `id, sec_id VARCHAR(100) DEFAULT NULL, temp_security_full_name, temp_security_short_name, temp_security_code, temp_security_market, temp_security_type, temp_mitigation_code, temp_company_code, temp_company_name_snapshot, temp_abs_issuer_code, temp_abs_issuer, temp_rights_holder_code, temp_rights_holder, temp_issue_date DATE, temp_maturity_date DATE, guarant_flag, guarantor_id, guarantor, yx_flag, cj_flag, private_flag, inright_flag, repurchase_flag, redemption_flag, std_credit_flag, security_name, security_code, security_market, security_type, update_time, status, is_deleted, oprt_source, memo, crte_time, updt_time`；`oprt_source`：manual=人工 / job=定时任务 / other=其他（仅记最近一次）；仅主键，无二级索引 |
 | `rrs_temp_security_code_update_log`（日志表） | 替换日志 | 记录临时代码、正式代码、被替换表名、被替换记录 ID、替换状态、替换时间 |
 | `dict_security_type`（只读+校验） | 证券类型字典 | `security_type, security_type_name, category_type(bond/stock/fund/company), category_type_name, sort_order, is_deleted`；`querySecurityTypeList` 过滤 `category_type != 'company'`，`querySecurityTypeCount` 校验类型存在 |
 | `ais_inv_ods.wind_compintroduction`（跨库只读） | 发行主体 | `COMP_ID, COMP_NAME, COMP_SNAME, REGISTERNUMBER`；`queryIssuerOptionList` 最多取 100 条，`queryCompanyOptionList` 最多取 50 条，`queryCompanyByCode` 按主体代码取单条 |

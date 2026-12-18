@@ -20,12 +20,22 @@
                , t.temp_mitigation_code
                , t.temp_company_code
                , t.temp_company_name_snapshot
-               , si.abs_issuer_code AS tempAbsIssuerCode
-               , si.abs_issuer AS tempAbsIssuer
-               , si.issuer_code AS tempRightsHolderCode
-               , si.issuer AS tempRightsHolder
+               , t.temp_abs_issuer_code
+               , t.temp_abs_issuer
+               , t.temp_rights_holder_code
+               , t.temp_rights_holder
                , t.temp_issue_date
                , t.temp_maturity_date
+               , t.guarant_flag
+               , t.guarantor_id
+               , t.guarantor
+               , t.yx_flag
+               , t.cj_flag
+               , t.private_flag
+               , t.inright_flag
+               , t.repurchase_flag
+               , t.redemption_flag
+               , t.std_credit_flag
                , t.security_name
                , t.security_code
                , t.security_market
@@ -38,7 +48,6 @@
                , t.crte_time
                , t.updt_time
         FROM rrs_temp_security_code t
-        LEFT JOIN rrs_securityinfo si ON si.wind_code = t.temp_security_code
         LEFT JOIN dict_security_type dst_temp ON dst_temp.security_type = t.temp_security_type
                                              AND dst_temp.is_deleted = 0
         LEFT JOIN dict_security_type dst ON dst.security_type = t.security_type
@@ -92,8 +101,22 @@
                , temp_mitigation_code
                , temp_company_code
                , temp_company_name_snapshot
+               , temp_abs_issuer_code
+               , temp_abs_issuer
+               , temp_rights_holder_code
+               , temp_rights_holder
                , temp_issue_date
                , temp_maturity_date
+               , guarant_flag
+               , guarantor_id
+               , guarantor
+               , yx_flag
+               , cj_flag
+               , private_flag
+               , inright_flag
+               , repurchase_flag
+               , redemption_flag
+               , std_credit_flag
                , security_name
                , security_code
                , security_market
@@ -122,12 +145,22 @@
                , t.temp_mitigation_code
                , t.temp_company_code
                , t.temp_company_name_snapshot
-               , si.abs_issuer_code AS tempAbsIssuerCode
-               , si.abs_issuer AS tempAbsIssuer
-               , si.issuer_code AS tempRightsHolderCode
-               , si.issuer AS tempRightsHolder
+               , t.temp_abs_issuer_code
+               , t.temp_abs_issuer
+               , t.temp_rights_holder_code
+               , t.temp_rights_holder
                , t.temp_issue_date
                , t.temp_maturity_date
+               , t.guarant_flag
+               , t.guarantor_id
+               , t.guarantor
+               , t.yx_flag
+               , t.cj_flag
+               , t.private_flag
+               , t.inright_flag
+               , t.repurchase_flag
+               , t.redemption_flag
+               , t.std_credit_flag
                , t.security_name
                , t.security_code
                , t.security_market
@@ -140,7 +173,6 @@
                , t.crte_time
                , t.updt_time
         FROM rrs_temp_security_code t
-        LEFT JOIN rrs_securityinfo si ON si.wind_code = t.temp_security_code
         LEFT JOIN dict_security_type dst_temp ON dst_temp.security_type = t.temp_security_type
                                              AND dst_temp.is_deleted = 0
         LEFT JOIN dict_security_type dst ON dst.security_type = t.security_type
@@ -427,12 +459,18 @@
     <insert id="addTempSecurityCode" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO rrs_temp_security_code (
             temp_security_full_name, temp_security_short_name, sec_id, temp_security_code, temp_security_market, temp_security_type
-            , temp_mitigation_code, temp_company_code, temp_company_name_snapshot, temp_issue_date, temp_maturity_date, status
-            , is_deleted, oprt_source, memo, crte_time, updt_time
+            , temp_mitigation_code, temp_company_code, temp_company_name_snapshot, temp_abs_issuer_code, temp_abs_issuer, temp_rights_holder_code
+            , temp_rights_holder, temp_issue_date, temp_maturity_date, guarant_flag, guarantor_id, guarantor
+            , yx_flag, cj_flag, private_flag, inright_flag, repurchase_flag, redemption_flag
+            , std_credit_flag, status, is_deleted, oprt_source, memo, crte_time
+            , updt_time
         ) VALUES (
             #{tempSecurityFullName}, #{tempSecurityShortName}, #{secId}, #{tempSecurityCode}, #{tempSecurityMarket}, #{tempSecurityType}
-            , #{tempMitigationCode}, #{tempCompanyCode}, #{tempCompanyNameSnapshot}, #{tempIssueDate}, #{tempMaturityDate}, #{status}
-            , #{isDeleted}, #{oprtSource}, #{memo}, #{crteTime}, #{updtTime}
+            , #{tempMitigationCode}, #{tempCompanyCode}, #{tempCompanyNameSnapshot}, #{tempAbsIssuerCode}, #{tempAbsIssuer}, #{tempRightsHolderCode}
+            , #{tempRightsHolder}, #{tempIssueDate}, #{tempMaturityDate}, #{guarantFlag}, #{guarantorId}, #{guarantor}
+            , #{yxFlag}, #{cjFlag}, #{privateFlag}, #{inrightFlag}, #{repurchaseFlag}, #{redemptionFlag}
+            , #{stdCreditFlag}, #{status}, #{isDeleted}, #{oprtSource}, #{memo}, #{crteTime}
+            , #{updtTime}
         )
     </insert>
 

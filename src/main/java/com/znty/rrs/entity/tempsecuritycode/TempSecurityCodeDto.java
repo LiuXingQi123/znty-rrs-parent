@@ -42,16 +42,16 @@ public class TempSecurityCodeDto {
     /** 临时关联主体名称快照 */
     private String tempCompanyNameSnapshot;
 
-    /** 临时 ABS 实际发行人代码（来自临时占位主档 abs_issuer_code） */
+    /** 临时 ABS 实际发行人代码 */
     private String tempAbsIssuerCode;
 
-    /** 临时 ABS 实际发行人名称（来自临时占位主档 abs_issuer） */
+    /** 临时 ABS 实际发行人名称快照 */
     private String tempAbsIssuer;
 
-    /** 临时 ABS 权益人代码（来自临时占位主档 issuer_code） */
+    /** 临时 ABS 权益人代码 */
     private String tempRightsHolderCode;
 
-    /** 临时 ABS 权益人名称（来自临时占位主档 issuer） */
+    /** 临时 ABS 权益人名称快照 */
     private String tempRightsHolder;
 
     /** 临时发行日期 */
@@ -61,6 +61,68 @@ public class TempSecurityCodeDto {
     /** 临时到期日期 */
     @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
     private Date tempMaturityDate;
+
+    /**
+     * 是否担保
+     *
+     * 0=否、1=是
+     */
+    private Integer guarantFlag;
+
+    /** 担保人主体代码 */
+    private String guarantorId;
+
+    /** 担保人名称快照 */
+    private String guarantor;
+
+    /**
+     * 是否永续
+     *
+     * 0=否、1=是
+     */
+    private Integer yxFlag;
+
+    /**
+     * 是否次级
+     *
+     * 0=否、1=是
+     */
+    private Integer cjFlag;
+
+    /**
+     * 是否私募
+     *
+     * 0=否、1=是
+     */
+    private Integer privateFlag;
+
+    /**
+     * 是否含权
+     *
+     * 0=否、1=是
+     */
+    private Integer inrightFlag;
+
+    /**
+     * 是否回售
+     *
+     * 0=否、1=是
+     */
+    private Integer repurchaseFlag;
+
+    /**
+     * 是否赎回
+     *
+     * 0=否、1=是
+     */
+    private Integer redemptionFlag;
+
+    /**
+     * 是否标准信用债
+     *
+     * 0=否、1=是
+     */
+    private Integer stdCreditFlag;
 
     /** 正式证券名称 */
     private String securityName;

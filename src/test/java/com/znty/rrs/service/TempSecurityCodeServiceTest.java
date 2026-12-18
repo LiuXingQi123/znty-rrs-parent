@@ -110,6 +110,13 @@ public class TempSecurityCodeServiceTest {
         req.setRightsHolderCode("C10008");
         service.addTempSecurityCode(req);
 
+        ArgumentCaptor<TempSecurityCodeBo> tempCaptor = ArgumentCaptor.forClass(TempSecurityCodeBo.class);
+        verify(mapper).addTempSecurityCode(tempCaptor.capture());
+        assertThat(tempCaptor.getValue().getTempAbsIssuerCode()).isEqualTo("SPV10001");
+        assertThat(tempCaptor.getValue().getTempAbsIssuer()).isEqualTo("某信托计划管理人有限公司");
+        assertThat(tempCaptor.getValue().getTempRightsHolderCode()).isEqualTo("C10008");
+        assertThat(tempCaptor.getValue().getTempRightsHolder()).isEqualTo("某资产管理股份有限公司");
+
         ArgumentCaptor<TempSecurityCodeBo> secCaptor = ArgumentCaptor.forClass(TempSecurityCodeBo.class);
         verify(mapper).addSecurityInfo(secCaptor.capture(), eq(req));
         assertThat(secCaptor.getValue().getAbsIssuerCode()).isEqualTo("SPV10001");
@@ -159,6 +166,53 @@ public class TempSecurityCodeServiceTest {
         assertThat(captor.getValue().getTempSecurityFullName()).isNull();
         assertThat(captor.getValue().getTempSecurityShortName()).isEmpty();
         assertThat(captor.getValue().getTempIssueDate()).isNull();
+    }
+
+    /** 验证新增临时代码时将担保人及八个债券标志持久化写入临时代码表 */
+    @Test
+    public void addTempSecurityCodeShouldPersistGuarantorAndBondFlagsToTempTable() throws Exception {
+        TempSecurityCodeMapper mapper = mock(TempSecurityCodeMapper.class);
+        SecurityPoolAdjustMapper adjustMapper = mock(SecurityPoolAdjustMapper.class);
+        TempSecurityCodeService service = buildService(mapper, adjustMapper);
+        when(mapper.querySecurityTypeCount("mtn")).thenReturn(1);
+        when(mapper.queryTempSecurityCodeCount("TMP_FLAG_1", null)).thenReturn(0);
+        when(mapper.querySecurityInfoCount("TMP_FLAG_1")).thenReturn(0);
+
+        TempSecurityCodeDto.CompanyOption issuer = new TempSecurityCodeDto.CompanyOption();
+        issuer.setCompanyCode("C10001");
+        issuer.setFullName("某省交通投资集团有限公司");
+        TempSecurityCodeDto.CompanyOption guarantor = new TempSecurityCodeDto.CompanyOption();
+        guarantor.setCompanyCode("C10002");
+        guarantor.setFullName("某城市投资开发建设有限公司");
+        when(mapper.queryCompanyByCode("C10001")).thenReturn(issuer);
+        when(mapper.queryCompanyByCode("C10002")).thenReturn(guarantor);
+
+        TempSecurityCodeReq req = buildAddReq();
+        req.setTempSecurityCode("TMP_FLAG_1");
+        req.setGuarantFlag(1);
+        req.setGuarantorId("C10002");
+        req.setYxFlag(1);
+        req.setCjFlag(0);
+        req.setPrivateFlag(1);
+        req.setInrightFlag(null);
+        req.setRepurchaseFlag(1);
+        req.setRedemptionFlag(0);
+        req.setStdCreditFlag(1);
+        service.addTempSecurityCode(req);
+
+        ArgumentCaptor<TempSecurityCodeBo> tempCaptor = ArgumentCaptor.forClass(TempSecurityCodeBo.class);
+        verify(mapper).addTempSecurityCode(tempCaptor.capture());
+        TempSecurityCodeBo saved = tempCaptor.getValue();
+        assertThat(saved.getGuarantFlag()).isEqualTo(1);
+        assertThat(saved.getGuarantorId()).isEqualTo("C10002");
+        assertThat(saved.getGuarantor()).isEqualTo("某城市投资开发建设有限公司");
+        assertThat(saved.getYxFlag()).isEqualTo(1);
+        assertThat(saved.getCjFlag()).isEqualTo(0);
+        assertThat(saved.getPrivateFlag()).isEqualTo(1);
+        assertThat(saved.getInrightFlag()).isEqualTo(0);
+        assertThat(saved.getRepurchaseFlag()).isEqualTo(1);
+        assertThat(saved.getRedemptionFlag()).isEqualTo(0);
+        assertThat(saved.getStdCreditFlag()).isEqualTo(1);
     }
 
     /** 验证 CRMW 仅有流程中申请时换码并补快照，不立即出入池。 */
