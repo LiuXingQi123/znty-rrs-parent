@@ -3361,6 +3361,7 @@ public class ScriptToolService {
     private List<String> querySqlFilesExcludedFromRegistration() {
         return Arrays.asList("tool_table_row_counts.sql", "tool_report_source_upgrade.sql",
                 "tool_abs_issuer_column_upgrade.sql", "upgrade/tool_20261210_1215_schema_upgrade.sql",
+                "upgrade/tool_20261215_1200_schema_upgrade.sql",
                 "tool_asset_excel_clear_flow_upgrade.sql",
                 "tool_bond_indexes.sql", "fund/tool_fund_indexes.sql", "stock/tool_stock_indexes.sql");
     }
