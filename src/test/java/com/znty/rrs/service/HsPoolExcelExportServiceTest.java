@@ -557,8 +557,8 @@ public class HsPoolExcelExportServiceTest {
                 assertThat(workbook.getSheet("恒生债池").getRow(1).getCell(3).getStringCellValue()).isEqualTo("1");
                 assertThat(workbook.getSheet("恒生债池").getRow(2).getCell(3).getStringCellValue()).isEqualTo("2");
                 assertThat(workbook.getSheet("恒生债池").getRow(3).getCell(3).getStringCellValue()).isEqualTo("5");
-                assertThat(workbook.getSheet("恒生债池").getRow(4).getCell(3).getStringCellValue()).isEqualTo("j");
-                assertThat(workbook.getSheet("恒生债池").getRow(5).getCell(3).getStringCellValue()).isEqualTo("H");
+                assertThat(workbook.getSheet("恒生债池").getRow(4).getCell(3).getStringCellValue()).isEqualTo("r");
+                assertThat(workbook.getSheet("恒生债池").getRow(5).getCell(3).getStringCellValue()).isEqualTo("o");
                 assertThat(workbook.getSheet("恒生债池").getRow(6).getCell(3).getStringCellValue()).isEqualTo("6");
                 assertThat(workbook.getSheet("恒生债池").getRow(7).getCell(3).getStringCellValue()).isEqualTo("400");
                 assertThat(workbook.getSheet("恒生债池").getRow(8).getCell(1).getStringCellValue()).isEqualTo("US0001");

@@ -780,7 +780,8 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
     /**
      * 将恒生基础市场枚举转为恒生 Excel 实际写入的市场编码
      *
-     * 沿用老系统恒生导出的二次转换口径：港交所写 H、银行间由 4 转为 5、场外由 5 转为 6、北交所写 j，其余原样输出
+     * 沿用老系统恒生导出的二次转换口径：3 --> o（港交所）、4 --> 5（银行间）、5 --> 6（场外）、6 --> r（北交所），其余原样输出
+     * TODO: j 是 nq 新三板，r 北交所，o 港股
      *
      * @param marketCode 恒生基础市场枚举
      * @return 写入 Excel 市场名称列的最终值
@@ -788,13 +789,17 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
     private String toHsExportMarketCode(HsMarketCode marketCode) {
         switch (marketCode) {
             case HONG_KONG_STOCK_EXCHANGE:
-                return "H";
+                // 3 --> o
+                return "o";
             case INTERBANK_MARKET:
+                // 4 --> 5
                 return "5";
             case OTC_MARKET:
+                // 5 --> 6
                 return "6";
             case BEIJING_STOCK_EXCHANGE:
-                return "j";
+                // 6 --> r
+                return "r";
             default:
                 return marketCode.getCode();
         }
