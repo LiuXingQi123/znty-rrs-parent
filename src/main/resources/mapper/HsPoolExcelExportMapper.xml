@@ -56,18 +56,18 @@
                , export_row.security_code
                , export_row.operationType
         FROM (
-            <!-- 普通证券当前状态：仅查询债券类（含 ip_pool_status 中的 crmw 凭证跟债记录） -->
-            SELECT si.short_name AS securityShortName
+            <!-- 普通证券当前状态：排除主体，使用 LEFT JOIN 关联主档与类型字典（主档缺失时仍保留并回退池状态简称） -->
+            SELECT COALESCE(si.short_name, ips.security_short_name) AS securityShortName
                    , ips.security_code
                    , '' AS operationType
             FROM ip_pool_status ips
-            INNER JOIN rrs_securityinfo si ON si.wind_code = ips.security_code
-            INNER JOIN dict_security_type dst ON dst.security_type = ips.security_type
-                                                 AND dst.is_deleted = 0
+            LEFT JOIN rrs_securityinfo si ON si.wind_code = ips.security_code
+            LEFT JOIN dict_security_type dst ON dst.security_type = ips.security_type
+                                                AND dst.is_deleted = 0
             WHERE ips.target_pool_id = #{poolId}
               AND ips.is_deleted = 0
               AND ips.audit_status = '20'
-              AND dst.category_type = 'bond'
+              AND dst.category_type != 'company'
               <if test="!includeExpired">
                   AND si.security_status != 'D'
               </if>

@@ -587,7 +587,12 @@ public class HsPoolExcelExportServiceTest {
         params.put("poolId", 15L);
         params.put("includeExpired", false);
         String excludingExpiredSql = configuration.getMappedStatement(statement).getBoundSql(params).getSql();
-        assertThat(excludingExpiredSql).contains("si.security_status != 'D'").doesNotContain("delist_date", "maturity_date");
+        assertThat(excludingExpiredSql)
+                .contains("LEFT JOIN rrs_securityinfo si")
+                .contains("LEFT JOIN dict_security_type dst")
+                .contains("dst.category_type != 'company'")
+                .contains("si.security_status != 'D'")
+                .doesNotContain("dst.category_type = 'bond'", "IS NULL", "delist_date", "maturity_date");
         assertThat(excludingExpiredSql.substring(excludingExpiredSql.indexOf("UNION ALL")))
                 .doesNotContain("security_status");
 
