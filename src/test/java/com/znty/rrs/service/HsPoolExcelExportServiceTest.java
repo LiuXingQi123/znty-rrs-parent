@@ -35,6 +35,7 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -61,15 +62,15 @@ public class HsPoolExcelExportServiceTest {
             HsPoolExportPoolDto emptyPool = pool(2L, "恒生空池");
             when(exportMapper.queryExportPoolList(null))
                     .thenReturn(Arrays.asList(bondPool, emptyPool, pool(3L, null)));
-            HsPoolExportRowDto exportRow = row();
-            when(exportMapper.queryFullExportRowList(1L, false)).thenReturn(Collections.singletonList(exportRow));
-            when(exportMapper.queryFullExportRowList(2L, false)).thenReturn(Collections.emptyList());
+            HsPoolExportRowDto exportRow = row(1L);
+            when(exportMapper.queryFullExportRowList(Arrays.asList(1L, 2L), false))
+                    .thenReturn(Collections.singletonList(exportRow));
 
             ScheduledTaskResult result = service.execute();
 
             assertThat(result.isSuccess()).isTrue();
             assertThat(result.getAffectedCount()).isEqualTo(1);
-            verify(exportMapper, never()).queryFullExportRowList(3L, false);
+            verify(exportMapper).queryFullExportRowList(Arrays.asList(1L, 2L), false);
             String filePath = result.getMessage().substring(result.getMessage().indexOf('：') + 1);
             assertThat(Paths.get(filePath).isAbsolute()).isTrue();
             assertThat(Paths.get(filePath).getFileName().toString()).isEqualTo("hs_pool_full.xlsx");
@@ -106,8 +107,8 @@ public class HsPoolExcelExportServiceTest {
             secondRow.setSecurityShortName("第二版测试债");
             HsPoolExportRowDto thirdRow = row();
             thirdRow.setSecurityShortName("第三版测试债");
-            when(exportMapper.queryFullExportRowList(1L, false))
-                    .thenReturn(Collections.singletonList(row()))
+            when(exportMapper.queryFullExportRowList(Collections.singletonList(1L), false))
+                    .thenReturn(Collections.singletonList(row(1L)))
                     .thenReturn(Collections.singletonList(secondRow))
                     .thenReturn(Collections.singletonList(thirdRow));
 
@@ -179,13 +180,13 @@ public class HsPoolExcelExportServiceTest {
                     .thenReturn(task("恒生池全量数据导出（含已到期）", null));
             when(exportMapper.queryExportPoolList(null))
                     .thenReturn(Collections.singletonList(pool(1L, "恒生债池")));
-            when(exportMapper.queryFullExportRowList(1L, true))
-                    .thenReturn(Collections.singletonList(row()));
+            when(exportMapper.queryFullExportRowList(Collections.singletonList(1L), true))
+                    .thenReturn(Collections.singletonList(row(1L)));
 
             ScheduledTaskResult result = service.execute();
 
             assertThat(result.isSuccess()).isTrue();
-            verify(exportMapper).queryFullExportRowList(1L, true);
+            verify(exportMapper).queryFullExportRowList(Collections.singletonList(1L), true);
             String filePath = result.getMessage().substring(result.getMessage().indexOf('：') + 1);
             assertThat(Paths.get(filePath).getFileName().toString())
                     .isEqualTo("hs_pool_full_including_expired.xlsx");
@@ -212,15 +213,15 @@ public class HsPoolExcelExportServiceTest {
             when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(bondPool));
             HsPoolExportRowDto exportRow = row();
             exportRow.setOperationType("删除");
-            when(exportMapper.queryIncrementExportRowList(eq(1L), eq(initialTime), any(Date.class), eq(false)))
+            when(exportMapper.queryIncrementExportRowList(eq(Collections.singletonList(1L)), eq(initialTime), any(Date.class), eq(false)))
                     .thenReturn(Collections.singletonList(exportRow));
 
             ScheduledTaskResult result = service.execute();
 
             assertThat(result.isSuccess()).isTrue();
             assertThat(result.getMessage()).contains("首次增量");
-            verify(exportMapper).queryIncrementExportRowList(eq(1L), eq(initialTime), any(Date.class), eq(false));
-            verify(exportMapper, never()).queryFullExportRowList(any(Long.class), eq(false));
+            verify(exportMapper).queryIncrementExportRowList(eq(Collections.singletonList(1L)), eq(initialTime), any(Date.class), eq(false));
+            verify(exportMapper, never()).queryFullExportRowList(anyList(), eq(false));
             String filePath = result.getMessage().substring(result.getMessage().indexOf('：') + 1);
             assertThat(Paths.get(filePath).getFileName().toString()).isEqualTo("hs_pool_increment.xlsx");
             try (XSSFWorkbook workbook = new XSSFWorkbook(new FileInputStream(filePath))) {
@@ -248,7 +249,7 @@ public class HsPoolExcelExportServiceTest {
             fallbackPool.setPoolFullName("投资池/债券池");
             HsPoolExportPoolDto multiNamePool = pool(2L, "恒生池A|恒生池B");
             when(exportMapper.queryExportPoolList(null)).thenReturn(Arrays.asList(fallbackPool, multiNamePool));
-            when(exportMapper.queryFullExportRowList(any(Long.class), eq(false))).thenReturn(Collections.emptyList());
+            when(exportMapper.queryFullExportRowList(anyList(), eq(false))).thenReturn(Collections.emptyList());
 
             ScheduledTaskResult result = service.execute();
 
@@ -280,11 +281,11 @@ public class HsPoolExcelExportServiceTest {
             HsPoolExportPoolDto secondPool = pool(2L, "恒生债池");
             secondPool.setPoolName("债券池二");
             when(exportMapper.queryExportPoolList(null)).thenReturn(Arrays.asList(firstPool, secondPool));
-            when(exportMapper.queryFullExportRowList(1L, false)).thenReturn(Collections.singletonList(row()));
-            HsPoolExportRowDto secondRow = row();
+            HsPoolExportRowDto secondRow = row(2L);
             secondRow.setSecurityShortName("测试债二");
             secondRow.setSecurityCode("110002.SH");
-            when(exportMapper.queryFullExportRowList(2L, false)).thenReturn(Collections.singletonList(secondRow));
+            when(exportMapper.queryFullExportRowList(Arrays.asList(1L, 2L), false))
+                    .thenReturn(Arrays.asList(row(1L), secondRow));
 
             ScheduledTaskResult result = service.execute();
 
@@ -316,13 +317,13 @@ public class HsPoolExcelExportServiceTest {
                     .thenReturn(watermark);
             HsPoolExportPoolDto bondPool = pool(1L, "恒生债池");
             when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(bondPool));
-            when(exportMapper.queryIncrementExportRowList(eq(1L), eq(watermark), any(Date.class), eq(false)))
-                    .thenReturn(Collections.singletonList(row()));
+            when(exportMapper.queryIncrementExportRowList(eq(Collections.singletonList(1L)), eq(watermark), any(Date.class), eq(false)))
+                    .thenReturn(Collections.singletonList(row(1L)));
 
             ScheduledTaskResult result = service.execute();
 
             assertThat(result.isSuccess()).isTrue();
-            verify(exportMapper).queryIncrementExportRowList(eq(1L), eq(watermark), any(Date.class), eq(false));
+            verify(exportMapper).queryIncrementExportRowList(eq(Collections.singletonList(1L)), eq(watermark), any(Date.class), eq(false));
         } finally {
             deleteDirectory(outputDir);
         }
@@ -342,7 +343,8 @@ public class HsPoolExcelExportServiceTest {
             HsPoolExportPoolDto emptyPool = pool(15L, "空池");
             when(exportMapper.queryExportPoolList(Arrays.asList(15L, 16L)))
                     .thenReturn(Collections.singletonList(emptyPool));
-            when(exportMapper.queryFullExportRowList(15L, false)).thenReturn(Collections.emptyList());
+            when(exportMapper.queryFullExportRowList(Collections.singletonList(15L), false))
+                    .thenReturn(Collections.emptyList());
 
             ScheduledTaskResult result = service.execute();
 
@@ -383,9 +385,11 @@ public class HsPoolExcelExportServiceTest {
                 ).doesNotContain("投资池 4-池4：恒生池名称为空，已跳过导出");
                 verify(exportMapper).queryExportPoolList(poolIds);
                 if (service.isIncrement()) {
-                    verify(exportMapper).queryIncrementExportRowList(eq(4L), eq(initialTime), any(Date.class), eq(false));
+                    verify(exportMapper).queryIncrementExportRowList(
+                            eq(Collections.singletonList(4L)), eq(initialTime), any(Date.class), eq(false));
                 } else {
-                    verify(exportMapper).queryFullExportRowList(4L, service.includeExpiredForFullExport());
+                    verify(exportMapper).queryFullExportRowList(
+                            Collections.singletonList(4L), service.includeExpiredForFullExport());
                 }
                 verifyNoMoreInteractions(exportMapper);
                 String filePath = result.getMessage().substring(result.getMessage().indexOf('：') + 1);
@@ -432,13 +436,13 @@ public class HsPoolExcelExportServiceTest {
             when(taskMapper.queryLastSuccessStartTime(HsPoolIncrementExcelExportService.TASK_CODE))
                     .thenReturn(watermark);
             when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(pool(1L, "恒生债池")));
-            when(exportMapper.queryIncrementExportRowList(eq(1L), eq(watermark), any(Date.class), eq(false)))
-                    .thenReturn(Collections.singletonList(row()));
+            when(exportMapper.queryIncrementExportRowList(eq(Collections.singletonList(1L)), eq(watermark), any(Date.class), eq(false)))
+                    .thenReturn(Collections.singletonList(row(1L)));
 
             ScheduledTaskResult result = service.execute();
 
             assertThat(result.isSuccess()).isTrue();
-            verify(exportMapper).queryIncrementExportRowList(eq(1L), eq(watermark), any(Date.class), eq(false));
+            verify(exportMapper).queryIncrementExportRowList(eq(Collections.singletonList(1L)), eq(watermark), any(Date.class), eq(false));
         } finally {
             deleteDirectory(outputDir);
         }
@@ -458,14 +462,16 @@ public class HsPoolExcelExportServiceTest {
             when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(pool(1L, "恒生债池")));
             ZoneId shanghai = ZoneId.of("Asia/Shanghai");
             Date expectedStart = Date.from(LocalDate.now(shanghai).minusDays(14).atStartOfDay(shanghai).toInstant());
-            when(exportMapper.queryIncrementExportRowList(eq(1L), eq(expectedStart), any(Date.class), eq(true)))
-                    .thenReturn(Collections.singletonList(row()));
+            when(exportMapper.queryIncrementExportRowList(
+                    eq(Collections.singletonList(1L)), eq(expectedStart), any(Date.class), eq(true)))
+                    .thenReturn(Collections.singletonList(row(1L)));
 
             ScheduledTaskResult result = service.execute();
 
             assertThat(result.isSuccess()).isTrue();
             assertThat(result.getDetailLog()).contains("（近14天）");
-            verify(exportMapper).queryIncrementExportRowList(eq(1L), eq(expectedStart), any(Date.class), eq(true));
+            verify(exportMapper).queryIncrementExportRowList(
+                    eq(Collections.singletonList(1L)), eq(expectedStart), any(Date.class), eq(true));
             verify(taskMapper, never()).queryLastSuccessStartTime(any());
         } finally {
             deleteDirectory(outputDir);
@@ -487,14 +493,16 @@ public class HsPoolExcelExportServiceTest {
                 Date expectedStart = Date.from(LocalDate.now(shanghai).minusDays(days).atStartOfDay(shanghai).toInstant());
                 when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
                         .thenReturn(task("恒生池增量数据导出", "{\"lookbackDays\":" + days + "}"));
-                when(exportMapper.queryIncrementExportRowList(eq(1L), eq(expectedStart), any(Date.class), eq(true)))
+                when(exportMapper.queryIncrementExportRowList(
+                        eq(Collections.singletonList(1L)), eq(expectedStart), any(Date.class), eq(true)))
                         .thenReturn(Collections.emptyList());
 
                 ScheduledTaskResult result = service.execute();
 
                 assertThat(result.isSuccess()).isTrue();
                 assertThat(result.getDetailLog()).contains("（近" + days + "天）");
-                verify(exportMapper).queryIncrementExportRowList(eq(1L), eq(expectedStart), any(Date.class), eq(true));
+                verify(exportMapper).queryIncrementExportRowList(
+                        eq(Collections.singletonList(1L)), eq(expectedStart), any(Date.class), eq(true));
             }
         } finally {
             deleteDirectory(outputDir);
@@ -529,17 +537,17 @@ public class HsPoolExcelExportServiceTest {
             inject(service, exportMapper, taskMapper, outputDir);
             when(exportMapper.queryExportPoolList(Collections.singletonList(15L)))
                     .thenReturn(Collections.singletonList(pool(15L, "恒生债池")));
-            HsPoolExportRowDto exportRow = row();
-            HsPoolExportRowDto sz = row(); sz.setSecurityCode("220001.SZ");
-            HsPoolExportRowDto ib = row(); ib.setSecurityCode("112001.IB");
-            HsPoolExportRowDto bj = row(); bj.setSecurityCode("830001.BJ");
-            HsPoolExportRowDto hk = row(); hk.setSecurityCode("00700.HK");
-            HsPoolExportRowDto otc = row(); otc.setSecurityCode("OTC001.OTC");
-            HsPoolExportRowDto jwcw = row(); jwcw.setSecurityCode("JW0001.JW");
-            HsPoolExportRowDto other = row(); other.setSecurityCode("US0001.N");
-            HsPoolExportRowDto unknown = row(); unknown.setSecurityCode("UNK001.XX");
-            HsPoolExportRowDto missing = row(); missing.setSecurityCode("MISS01.XX");
-            when(exportMapper.queryFullExportRowList(15L, false))
+            HsPoolExportRowDto exportRow = row(15L);
+            HsPoolExportRowDto sz = row(15L); sz.setSecurityCode("220001.SZ");
+            HsPoolExportRowDto ib = row(15L); ib.setSecurityCode("112001.IB");
+            HsPoolExportRowDto bj = row(15L); bj.setSecurityCode("830001.BJ");
+            HsPoolExportRowDto hk = row(15L); hk.setSecurityCode("00700.HK");
+            HsPoolExportRowDto otc = row(15L); otc.setSecurityCode("OTC001.OTC");
+            HsPoolExportRowDto jwcw = row(15L); jwcw.setSecurityCode("JW0001.JW");
+            HsPoolExportRowDto other = row(15L); other.setSecurityCode("US0001.N");
+            HsPoolExportRowDto unknown = row(15L); unknown.setSecurityCode("UNK001.XX");
+            HsPoolExportRowDto missing = row(15L); missing.setSecurityCode("MISS01.XX");
+            when(exportMapper.queryFullExportRowList(Collections.singletonList(15L), false))
                     .thenReturn(Arrays.asList(exportRow, sz, ib, bj, hk, otc, jwcw, other, unknown, missing));
             Date endTime = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").parse("2026-08-31 10:30:00");
 
@@ -584,10 +592,12 @@ public class HsPoolExcelExportServiceTest {
         }
         String statement = HsPoolExcelExportMapper.class.getName() + ".queryFullExportRowList";
         Map<String, Object> params = new HashMap<>();
-        params.put("poolId", 15L);
+        params.put("poolIds", Arrays.asList(15L, 16L));
         params.put("includeExpired", false);
         String excludingExpiredSql = configuration.getMappedStatement(statement).getBoundSql(params).getSql();
         assertThat(excludingExpiredSql)
+                .contains("target_pool_id AS poolId")
+                .contains("ips.target_pool_id IN")
                 .contains("LEFT JOIN rrs_securityinfo si")
                 .contains("LEFT JOIN dict_security_type dst")
                 .contains("dst.category_type != 'company'")
@@ -658,7 +668,13 @@ public class HsPoolExcelExportServiceTest {
 
     /** 构造一条实际沪市在池证券。 */
     private HsPoolExportRowDto row() {
+        return row(1L);
+    }
+
+    /** 构造指定投资池的实际沪市在池证券。 */
+    private HsPoolExportRowDto row(Long poolId) {
         HsPoolExportRowDto row = new HsPoolExportRowDto();
+        row.setPoolId(poolId);
         row.setSecurityShortName("测试债");
         row.setSecurityCode("110001.SH");
         return row;

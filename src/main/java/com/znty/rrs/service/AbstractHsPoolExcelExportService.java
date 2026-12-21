@@ -344,30 +344,45 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
     }
 
     /**
-     * 查询指定投资池本次应导出的证券或调库事件
+     * 一次性批量查询多个投资池本次应导出的证券或调库事件，并按投资池分组
      *
      * 执行顺序：
-     * 1. 批量查询当前代码市场，避免列表与导出逐行查询
+     * 1. 目标池列表为空时直接返回空映射，避免无意义查询
+     * 2. 一次性查出全部目标池的导出记录
+     * 3. 一次性批量查询所有涉及证券的原始市场并回填，避免逐池重复查询
+     * 4. 按所属投资池 ID 分组返回，保留 SQL 排序顺序
      *
-     * @param poolId 投资池 ID
+     * @param poolIds 目标投资池 ID 列表
      * @param windowStart 增量时间窗口下界
      * @param endTime 增量时间窗口上界
      * @param startInclusive true=下界闭区间（>=），false=下界开区间（>）
-     * @return 待导出数据
+     * @return 按投资池 ID 分组的待导出数据
      */
-    private List<HsPoolExportRowDto> queryRows(Long poolId, Date windowStart, Date endTime, boolean startInclusive) {
+    private Map<Long, List<HsPoolExportRowDto>> queryRowsByPoolIds(List<Long> poolIds, Date windowStart,
+                                                                   Date endTime, boolean startInclusive) {
+        if (poolIds == null || poolIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        // 1. 一次性查出全部目标池的导出记录
         List<HsPoolExportRowDto> rows = !isIncrement()
-                ? hsPoolExcelExportMapper.queryFullExportRowList(poolId, includeExpiredForFullExport())
-                : hsPoolExcelExportMapper.queryIncrementExportRowList(poolId, windowStart, endTime, startInclusive);
-        List<String> codes = new ArrayList<>();
+                ? hsPoolExcelExportMapper.queryFullExportRowList(poolIds, includeExpiredForFullExport())
+                : hsPoolExcelExportMapper.queryIncrementExportRowList(poolIds, windowStart, endTime, startInclusive);
+        if (rows == null || rows.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        // 2. 一次性批量查询所有涉及证券的原始市场并回填
+        List<String> codes = new ArrayList<>(rows.size());
         for (HsPoolExportRowDto row : rows) {
             codes.add(row.getSecurityCode());
         }
         Map<String, String> markets = securityMarketService.queryRawMarketCodeMap(codes);
+        // 3. 按所属投资池 ID 分组
+        Map<Long, List<HsPoolExportRowDto>> rowsByPoolId = new HashMap<>();
         for (HsPoolExportRowDto row : rows) {
             row.setMarketCode(markets.get(row.getSecurityCode()));
+            rowsByPoolId.computeIfAbsent(row.getPoolId(), key -> new ArrayList<>()).add(row);
         }
-        return rows;
+        return rowsByPoolId;
     }
 
     /**
@@ -559,9 +574,9 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
      * 查询各投资池并写入工作簿
      *
      * 执行顺序：
-     * 1. 按导出设置跳过未配置恒生池名称的投资池
-     * 2. 逐池查询本次导出记录，按设置跳过空池
-     * 3. 解析工作表名称，新建工作表时写入固定表头并设置列宽，同名工作表合并数据
+     * 1. 按导出设置先过滤掉未配置恒生池名称的投资池并收集目标池 ID
+     * 2. 一次性批量查询全部目标池的导出记录与市场并按池分组
+     * 3. 遍历目标池按设置跳过空池，解析工作表名称，新建工作表时写入固定表头并设置列宽，同名工作表合并数据
      * 4. 写入记录并累计行数，全量去重，增量保留同一证券的多次调库事件
      * 5. 没有生成任何工作表时创建带表头的空池工作表
      *
@@ -582,15 +597,23 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
         int rowCount = 0;
         Map<String, Sheet> sheets = new HashMap<>();
         Map<String, String> sheetOwners = new HashMap<>();
+        // 1. 先过滤出本次需要导出的投资池并收集池 ID
+        List<HsPoolExportPoolDto> targetPools = new ArrayList<>();
+        List<Long> targetPoolIds = new ArrayList<>();
         for (HsPoolExportPoolDto pool : pools) {
-            // 1. 按导出设置跳过未配置恒生池名称的投资池
             if (!exportPoolWithoutHsName && !StringUtils.hasText(pool.getHsPoolName())) {
                 detail.line("INFO", "投资池 " + pool.getPoolId() + "-" + pool.getPoolName()
                         + "：恒生池名称为空，已跳过导出");
                 continue;
             }
-            // 2. 逐池查询本次导出记录，按设置跳过空池
-            List<HsPoolExportRowDto> poolRows = queryRows(pool.getPoolId(), windowStart, endTime, startInclusive);
+            targetPools.add(pool);
+            targetPoolIds.add(pool.getPoolId());
+        }
+        // 2. 一次性批量查询全部目标池的导出记录和市场，避免逐池循环查库
+        Map<Long, List<HsPoolExportRowDto>> rowsByPoolId = queryRowsByPoolIds(
+                targetPoolIds, windowStart, endTime, startInclusive);
+        for (HsPoolExportPoolDto pool : targetPools) {
+            List<HsPoolExportRowDto> poolRows = rowsByPoolId.get(pool.getPoolId());
             if (!exportEmptyPool && (poolRows == null || poolRows.isEmpty())) {
                 detail.line("INFO", "投资池 " + pool.getPoolId() + "-" + pool.getPoolName() + " 为空，已跳过 Sheet");
                 continue;

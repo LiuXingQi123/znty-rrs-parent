@@ -52,19 +52,24 @@
 
     <!-- 合并普通池状态与独立 CRMW 状态：普通证券按主档状态判断到期，独立 CRMW 组合按在池状态导出 -->
     <select id="queryFullExportRowList" resultType="com.znty.rrs.entity.schedule.HsPoolExportRowDto">
-        SELECT export_row.securityShortName
+        SELECT export_row.target_pool_id AS poolId
+               , export_row.securityShortName
                , export_row.security_code
                , export_row.operationType
         FROM (
             <!-- 普通证券当前状态：排除主体，使用 LEFT JOIN 关联主档与类型字典（主档缺失时仍保留并回退池状态简称） -->
-            SELECT COALESCE(si.short_name, ips.security_short_name) AS securityShortName
+            SELECT ips.target_pool_id
+                   , COALESCE(si.short_name, ips.security_short_name) AS securityShortName
                    , ips.security_code
                    , '' AS operationType
             FROM ip_pool_status ips
             LEFT JOIN rrs_securityinfo si ON si.wind_code = ips.security_code
             LEFT JOIN dict_security_type dst ON dst.security_type = ips.security_type
                                                 AND dst.is_deleted = 0
-            WHERE ips.target_pool_id = #{poolId}
+            WHERE ips.target_pool_id IN
+            <foreach collection="poolIds" item="poolId" open="(" separator="," close=")">
+                #{poolId}
+            </foreach>
               AND ips.is_deleted = 0
               AND ips.audit_status = '20'
               AND dst.category_type != 'company'
@@ -73,33 +78,41 @@
               </if>
             UNION ALL
             <!-- CRMW 当前状态：导出凭证本身，按状态表中的凭证代码输出，名称保留原回显口径 -->
-            SELECT COALESCE(crmw_si.short_name, ips.crmw_name) AS securityShortName
+            SELECT ips.target_pool_id
+                   , COALESCE(crmw_si.short_name, ips.crmw_name) AS securityShortName
                    , ips.crmw_scode AS security_code
                    , '' AS operationType
             FROM ip_pool_status_crmw ips
             LEFT JOIN rrs_securityinfo crmw_si ON crmw_si.wind_code = ips.crmw_scode
-            WHERE ips.target_pool_id = #{poolId}
+            WHERE ips.target_pool_id IN
+            <foreach collection="poolIds" item="poolId" open="(" separator="," close=")">
+                #{poolId}
+            </foreach>
               AND ips.is_deleted = 0
               AND ips.audit_status = '20'
         ) export_row
-        ORDER BY export_row.securityShortName ASC
     </select>
 
     <!-- 合并普通调库日志与 CRMW 调库日志，查询时间窗口内审批通过的调入、调出事件 -->
     <select id="queryIncrementExportRowList" resultType="com.znty.rrs.entity.schedule.HsPoolExportRowDto">
-        SELECT export_row.securityShortName
+        SELECT export_row.target_pool_id AS poolId
+               , export_row.securityShortName
                , export_row.security_code
                , export_row.operationType
         FROM (
             <!-- 普通证券增量：含 ip_pool_status 中 crmw 跟债日志；不校验当前仍在池，按主档排除失效临时代码 -->
-            SELECT COALESCE(si.short_name, al.security_short_name) AS securityShortName
+            SELECT al.target_pool_id
+                   , COALESCE(si.short_name, al.security_short_name) AS securityShortName
                    , al.security_code
                    , CASE WHEN al.adjust_mode = '调出' THEN '删除' ELSE '' END AS operationType
             FROM ip_adjust_log al
             INNER JOIN rrs_securityinfo si ON si.wind_code = al.security_code
             INNER JOIN dict_security_type dst ON dst.security_type = al.security_type
                                                  AND dst.is_deleted = 0
-            WHERE al.target_pool_id = #{poolId}
+            WHERE al.target_pool_id IN
+            <foreach collection="poolIds" item="poolId" open="(" separator="," close=")">
+                #{poolId}
+            </foreach>
               AND al.is_deleted = 0
               AND al.audit_status = '20'
               AND al.adjust_mode IN ('调入', '调出')
@@ -116,12 +129,16 @@
               AND NOT (si.security_source = 'temporary' AND si.security_status = 'D')
             UNION ALL
             <!-- CRMW 增量：同一调库日志按凭证信息生成调入或删除记录，按主档排除失效临时代码 -->
-            SELECT COALESCE(crmw_si.short_name, al.crmw_name) AS securityShortName
+            SELECT al.target_pool_id
+                   , COALESCE(crmw_si.short_name, al.crmw_name) AS securityShortName
                    , al.crmw_scode AS security_code
                    , CASE WHEN al.adjust_mode = '调出' THEN '删除' ELSE '' END AS operationType
             FROM ip_adjust_log al
             INNER JOIN rrs_securityinfo crmw_si ON crmw_si.wind_code = al.crmw_scode
-            WHERE al.target_pool_id = #{poolId}
+            WHERE al.target_pool_id IN
+            <foreach collection="poolIds" item="poolId" open="(" separator="," close=")">
+                #{poolId}
+            </foreach>
               AND al.is_deleted = 0
               AND al.audit_status = '20'
               AND al.adjust_mode IN ('调入', '调出')
@@ -137,6 +154,5 @@
               AND al.crmw_scode IS NOT NULL
               AND NOT (crmw_si.security_source = 'temporary' AND crmw_si.security_status = 'D')
         ) export_row
-        ORDER BY export_row.securityShortName ASC
     </select>
 </mapper>

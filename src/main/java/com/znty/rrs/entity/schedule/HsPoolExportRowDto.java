@@ -8,6 +8,9 @@ import lombok.Data;
 @Data
 public class HsPoolExportRowDto {
 
+    /** 所属目标投资池 ID */
+    private Long poolId;
+
     /** 证券简称 */
     private String securityShortName;
 
