@@ -119,6 +119,9 @@ public class TempSecurityCodeReq extends PageRequest {
     /** 操作人 ID */
     private String operatorId;
 
+    /** 操作人名称 */
+    private String operatorName;
+
     /**
      * 发行主体弹窗查询条件
      */

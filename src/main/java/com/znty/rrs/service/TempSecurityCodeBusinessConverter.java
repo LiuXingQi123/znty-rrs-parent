@@ -711,6 +711,8 @@ public class TempSecurityCodeBusinessConverter {
             group.crmw = true;
             group.singleCode = plan.singleCode;
             group.taskLabel = plan.taskLabel;
+            group.adjusterId = plan.adjusterId;
+            group.adjusterName = plan.adjusterName;
             group.crmwScode = code;
             group.crmwStype = type;
             group.active = new ArrayList<>();
@@ -748,8 +750,8 @@ public class TempSecurityCodeBusinessConverter {
             out.setAdjustLogId(null);
             out.setAdjustMode(AdjustMode.OUT.getCode());
             out.setAdjustType(plan.singleCode ? AdjustType.WIND_CODE_CHANGE_OUT.getCode() : ADJUST_TYPE_TEMP_OUT);
-            out.setAdjusterId(SYSTEM_ADJUSTER_ID);
-            out.setAdjusterName(SYSTEM_ADJUSTER_NAME);
+            out.setAdjusterId(plan.adjusterId);
+            out.setAdjusterName(plan.adjusterName);
             out.setAdjustBatchNo(plan.batchNo);
             out.setFlowId(null);
             out.setFlowKey(null);
@@ -791,8 +793,8 @@ public class TempSecurityCodeBusinessConverter {
                     in = RelatedMarketAdjustHelper.buildRelatedLog(in, member.getWindCode(), member.getShortName(), member.getSecurityType());
                 }
                 in.setAdjustBatchNo(plan.batchNo);
-                in.setAdjusterId(SYSTEM_ADJUSTER_ID);
-                in.setAdjusterName(SYSTEM_ADJUSTER_NAME);
+                in.setAdjusterId(plan.adjusterId);
+                in.setAdjusterName(plan.adjusterName);
                 in.setFlowId(null);
                 in.setFlowKey(null);
                 in.setFlowType(null);
@@ -978,8 +980,8 @@ public class TempSecurityCodeBusinessConverter {
             out.setAdjustType(mapping.getSecurityCode().equals(state.getSecurityCode())
                     ? ADJUST_TYPE_MUTEX : RelatedMarketAdjustHelper.ADJUST_TYPE);
             out.setAdjustBatchNo(plan.batchNo);
-            out.setAdjusterId(SYSTEM_ADJUSTER_ID);
-            out.setAdjusterName(SYSTEM_ADJUSTER_NAME);
+            out.setAdjusterId(plan.adjusterId);
+            out.setAdjusterName(plan.adjusterName);
             out.setFlowId(null);
             out.setFlowKey(null);
             out.setFlowType(null);
@@ -1218,8 +1220,8 @@ public class TempSecurityCodeBusinessConverter {
             BeanUtils.copyProperties(state, out, "id", "adjustLogId", "flowId", "flowKey", "flowType");
             out.setAdjustMode(AdjustMode.OUT.getCode());
             out.setAdjustType(ADJUST_TYPE_TEMP_OUT);
-            out.setAdjusterId(SYSTEM_ADJUSTER_ID);
-            out.setAdjusterName(SYSTEM_ADJUSTER_NAME);
+            out.setAdjusterId(plan.adjusterId);
+            out.setAdjusterName(plan.adjusterName);
             out.setAdjustBatchNo(plan.batchNo);
             out.setSubmitTime(mapping.getUpdateTime());
             out.setAuditStatus(AuditStatus.APPROVED.getCode());
@@ -1497,6 +1499,26 @@ public class TempSecurityCodeBusinessConverter {
 
         /** 本次即时转换共用批次，不影响流程中审批批次 */
         private String batchNo = UUID.randomUUID().toString().replace("-", "");
+
+        /** 即时转换调库日志的调整人 ID，默认系统 */
+        private String adjusterId = SYSTEM_ADJUSTER_ID;
+
+        /** 即时转换调库日志的调整人名称，默认系统 */
+        private String adjusterName = SYSTEM_ADJUSTER_NAME;
+
+        /**
+         * 设置本次即时转换调库日志的调整人，未传 ID 时保留系统默认
+         *
+         * @param adjusterId 当前登录用户 ID
+         * @param adjusterName 当前登录用户名称
+         */
+        public void setAdjuster(String adjusterId, String adjusterName) {
+            if (StringUtils.hasText(adjusterId)) {
+                String trimmedId = adjusterId.trim();
+                this.adjusterId = trimmedId;
+                this.adjusterName = StringUtils.hasText(adjusterName) ? adjusterName.trim() : trimmedId;
+            }
+        }
 
         /**
          * 给换码调库原因加上任务来源

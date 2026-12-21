@@ -208,8 +208,10 @@ public class TempFundCodeServiceTest {
         assertThat(in.getAdjustReason()).isEqualTo("原原因（临时代码：TMP001；正式代码：FORMAL001）");
         assertThat(in.getAdjustAdvice()).isEqualTo("原意见");
         assertThat(in.getAuditStatus()).isEqualTo("20");
-        assertThat(in.getAdjusterId()).isEqualTo("0");
-        assertThat(in.getAdjusterName()).isEqualTo("系统");
+        assertThat(in.getAdjusterId()).isEqualTo("1");
+        assertThat(in.getAdjusterName()).isEqualTo("张三");
+        assertThat(out.getAdjusterId()).isEqualTo("1");
+        assertThat(out.getAdjusterName()).isEqualTo("张三");
         assertThat(in.getFlowId()).isNull();
         assertThat(in.getFlowKey()).isNull();
         assertThat(in.getFlowType()).isNull();
@@ -326,6 +328,7 @@ public class TempFundCodeServiceTest {
         req.setId(1L);
         req.setFundCode(code);
         req.setOperatorId("1");
+        req.setOperatorName("张三");
         return req;
     }
 

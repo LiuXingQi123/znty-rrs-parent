@@ -197,8 +197,10 @@ public class TempFundCodeService {
         validateIdReq(req);
         // 2. 规范正式基金代码，不接受客户端提供的正式信息
         String formalCode = requireText(req.getFundCode(), "正式基金代码", 100);
-        // 3. 以人工来源执行统一的临时基金转正流程
-        return convertToUpdated(req.getId(), formalCode, req.getOperatorId(), TempOprtSource.MANUAL.getCode());
+        // 3. 以人工来源执行统一的临时基金转正流程，即时调库日志调整人取当前登录用户
+        String operatorName = req.getOperatorName() != null && !req.getOperatorName().trim().isEmpty()
+                ? req.getOperatorName().trim() : req.getOperatorId();
+        return convertToUpdated(req.getId(), formalCode, req.getOperatorId(), operatorName, TempOprtSource.MANUAL.getCode());
     }
 
     /**
@@ -223,7 +225,7 @@ public class TempFundCodeService {
         // 1. 规范化外部补齐的正式基金代码并检查长度上限
         String formalCode = requireText(initial.getFundCode(), "正式基金代码", 100);
         // 2. 以系统身份和定时任务来源执行统一转正流程
-        return convertToUpdated(id, formalCode, SYSTEM_USER_ID, TempOprtSource.JOB.getCode());
+        return convertToUpdated(id, formalCode, SYSTEM_USER_ID, SYSTEM_USER_NAME, TempOprtSource.JOB.getCode());
     }
 
     /**
@@ -242,7 +244,8 @@ public class TempFundCodeService {
      * @param oprtSource 操作来源（manual 或 job）
      * @return 转正后的登记详情
      */
-    private TempFundCodeDto convertToUpdated(Long id, String formalCode, String operatorId, String oprtSource) {
+    private TempFundCodeDto convertToUpdated(Long id, String formalCode, String operatorId, String operatorName,
+                                             String oprtSource) {
         TempFundCodeBo initial = tempFundCodeMapper.queryTempFundCodeById(id);
         if (initial == null) {
             throw new BizException("基金临时代码不存在或已删除，id=" + id);
@@ -285,7 +288,7 @@ public class TempFundCodeService {
         // 无论是否存在在途或在池业务，均写入主登记的旧新代码映射记录（对齐债券）
         saveReplacement(bo, "rrs_temp_fund_code", bo.getId(), operatorId, now);
         // 4. 校验并转换在途基金申请和在池记录
-        convertBusinessReferences(bo, operatorId, now);
+        convertBusinessReferences(bo, operatorId, operatorName, now);
         // 5. 禁用旧占位主档，正式主档保持已有信息
         disableTemporaryMaster(bo, now);
         // 6. 记录转正后的完整登记快照
@@ -631,7 +634,7 @@ public class TempFundCodeService {
      * @param operatorId 人工或任务操作人
      * @param now 转正时间
      */
-    private void convertBusinessReferences(TempFundCodeBo bo, String operatorId, Date now) {
+    private void convertBusinessReferences(TempFundCodeBo bo, String operatorId, String operatorName, Date now) {
         List<FundAdjustLogBo> pending = tempFundCodeMapper.queryPendingAdjustLogList(bo.getTempFundCode());
         List<TempFundCodeDto.PoolStatusReference> tempActive =
                 tempFundCodeMapper.queryActivePoolStatusList(bo.getTempFundCode());
@@ -663,12 +666,12 @@ public class TempFundCodeService {
         String conversionBatchNo = "FUND" + UUID.randomUUID().toString().replace("-", "");
         for (TempFundCodeDto.PoolStatusReference pool : tempActive) {
             // 将单条在池临时记录转为正式基金在池状态并继承附件
-            convertPoolStatus(pool, bo, operatorId, now, conversionBatchNo, taskLabel,
+            convertPoolStatus(pool, bo, operatorId, operatorName, now, conversionBatchNo, taskLabel,
                     formalActiveMap.containsKey(pool.getTargetPoolId()));
         }
         for (TempFundCodeDto.PoolStatusReference mutexPool : activeMutexOut) {
             // 执行转正触发的在池互斥配套调出
-            executeActiveMutexOut(mutexPool, bo, operatorId, now, conversionBatchNo, taskLabel);
+            executeActiveMutexOut(mutexPool, bo, operatorId, operatorName, now, conversionBatchNo, taskLabel);
         }
 
         // 3. 替换在途申请的基金信息并记录替换明细，同时补充在途互斥配套调出
@@ -1040,8 +1043,8 @@ public class TempFundCodeService {
      * @param formalAlreadyInPool 正式基金是否已在同一投资池
      */
     private void convertPoolStatus(TempFundCodeDto.PoolStatusReference pool, TempFundCodeBo bo,
-                                   String operatorId, Date now, String conversionBatchNo, String taskLabel,
-                                   boolean formalAlreadyInPool) {
+                                   String operatorId, String operatorName, Date now, String conversionBatchNo,
+                                   String taskLabel, boolean formalAlreadyInPool) {
         // 1. 核对原记录是否具备生成出入池日志所需的信息
         if (pool.getPoolStatusId() == null || pool.getSourceAdjustLogId() == null
                 || pool.getFundScore() == null || !FundInvestmentType.isValid(pool.getFundInvestmentType())
@@ -1049,8 +1052,8 @@ public class TempFundCodeService {
                 || (pool.getNeedRiskLeaderApproval() != 0 && pool.getNeedRiskLeaderApproval() != 1)) {
             throw new BizException("原基金在池业务数据不完整，poolStatusId=" + pool.getPoolStatusId());
         }
-        // 2. 写入系统临时代码调出日志（共用换码批次号，调整人为系统，清空流程字段）
-        FundAdjustLogBo out = buildDirectLog(pool, now, conversionBatchNo);
+        // 2. 写入临时代码调出日志（共用换码批次号，人工记当前登录人、定时任务记系统，清空流程字段）
+        FundAdjustLogBo out = buildDirectLog(pool, now, conversionBatchNo, operatorId, operatorName);
         out.setAdjustType(TEMP_OUT_TYPE);
         out.setAdjustMode(AdjustMode.OUT.getCode());
         out.setAdjustReason(taskLabel + ScheduledAdjustLogHelper.appendDetails("基金临时代码调出",
@@ -1067,8 +1070,8 @@ public class TempFundCodeService {
         if (formalAlreadyInPool || tempFundCodeMapper.queryFormalPoolStatusCount(bo.getFundCode(), pool.getTargetPoolId()) > 0) {
             return;
         }
-        // 5. 正式入池统一由系统直通记账，共用换码批次号，清空流程字段并追加换码明细
-        FundAdjustLogBo in = buildDirectLog(pool, now, conversionBatchNo);
+        // 5. 正式入池共用换码批次号，人工记当前登录人、定时任务记系统，清空流程字段并追加换码明细
+        FundAdjustLogBo in = buildDirectLog(pool, now, conversionBatchNo, operatorId, operatorName);
         in.setFundCode(bo.getFundCode());
         in.setFundName(bo.getFundName());
         in.setFundShortName(bo.getFundShortName());
@@ -1105,9 +1108,10 @@ public class TempFundCodeService {
      * @param taskLabel 定时任务名称前缀，人工转正时为空串
      */
     private void executeActiveMutexOut(TempFundCodeDto.PoolStatusReference mutexPool, TempFundCodeBo bo,
-                                       String operatorId, Date now, String conversionBatchNo, String taskLabel) {
-        // 1. 构造系统已通过直通日志并写入互斥配套调出原因
-        FundAdjustLogBo out = buildDirectLog(mutexPool, now, conversionBatchNo);
+                                       String operatorId, String operatorName, Date now, String conversionBatchNo,
+                                       String taskLabel) {
+        // 1. 构造已通过直通日志（人工记当前登录人、定时任务记系统）并写入互斥配套调出原因
+        FundAdjustLogBo out = buildDirectLog(mutexPool, now, conversionBatchNo, operatorId, operatorName);
         out.setAdjustType(MUTEX_OUT_TYPE);
         out.setAdjustMode(AdjustMode.OUT.getCode());
         out.setAdjustReason(taskLabel + ScheduledAdjustLogHelper.appendDetails("基金临时代码转正互斥配套调出",
@@ -1137,13 +1141,13 @@ public class TempFundCodeService {
      * @return 尚未插入的新基金日志
      */
     private FundAdjustLogBo buildDirectLog(TempFundCodeDto.PoolStatusReference pool, Date now,
-                                           String conversionBatchNo) {
+                                           String conversionBatchNo, String adjusterId, String adjusterName) {
         FundAdjustLogBo log = new FundAdjustLogBo();
         BeanUtils.copyProperties(pool, log);
         log.setId(null);
         log.setAdjustBatchNo(conversionBatchNo);
-        log.setAdjusterId(SYSTEM_USER_ID);
-        log.setAdjusterName(SYSTEM_USER_NAME);
+        log.setAdjusterId(adjusterId);
+        log.setAdjusterName(adjusterName);
         log.setFlowId(null);
         log.setFlowKey(null);
         log.setFlowType(null);

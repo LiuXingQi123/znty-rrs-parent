@@ -55,4 +55,7 @@ public class TempFundCodeReq extends PageRequest {
 
     /** 当前登录操作人 ID */
     private String operatorId;
+
+    /** 当前登录操作人名称 */
+    private String operatorName;
 }

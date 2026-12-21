@@ -280,8 +280,9 @@ public class TempSecurityCodeService {
         if (formalSecurity.getSecurityCode().equals(oldBo.getTempSecurityCode())) {
             throw new BizException("正式证券代码不能与临时代码相同");
         }
-        // 4. 使用人工来源执行转正时的各项处理
-        return editTempSecurityCodeToUpdated(oldBo, formalSecurity, TempOprtSource.MANUAL.getCode());
+        // 4. 使用人工来源执行转正时的各项处理，即时调库日志调整人取当前登录用户
+        return editTempSecurityCodeToUpdated(oldBo, formalSecurity, TempOprtSource.MANUAL.getCode(),
+                req.getOperatorId(), req.getOperatorName());
     }
 
     /**
@@ -426,7 +427,7 @@ public class TempSecurityCodeService {
         // 10. 读取换码后的主档和市场，退市状态仍可同步代码
         TempSecurityCodeDto.FormalSecurityOption formal = queryRequiredFormalSecurity(change.getNewWindCode(), true);
         // 11. 更新临时代码记录及相关调库记录，只处理本次旧新代码，其他市场代码不处理
-        editTempSecurityCodeToUpdated(registration, formal, TempOprtSource.JOB.getCode(), true);
+        editTempSecurityCodeToUpdated(registration, formal, TempOprtSource.JOB.getCode(), true, null, null);
         return WindCodeChangeResult.UPDATED;
     }
 
@@ -572,6 +573,31 @@ public class TempSecurityCodeService {
             TempSecurityCodeBo oldBo,
             TempSecurityCodeDto.FormalSecurityOption formalSecurity,
             String oprtSource) {
+        return editTempSecurityCodeToUpdated(oldBo, formalSecurity, oprtSource, null, null);
+    }
+
+    /**
+     * 按人工或定时任务来源执行临时代码转正
+     *
+     * 执行顺序：
+     * 1. 检查临时 CRMW 是否选择了正式 CRMW
+     * 2. 查询正式代码是否已被其他临时代码关联
+     * 3. 检查正式代码的调库日志及正式 CRMW 凭证的在途申请
+     * 4. 按凭证单码或普通证券同券整组转换
+     *
+     * @param oldBo 原临时代码记录
+     * @param formalSecurity 已查询并校验通过的目标正式证券
+     * @param oprtSource 操作来源，manual 为人工、job 为定时任务
+     * @param adjusterId 人工转正时的当前登录用户 ID，定时任务为空
+     * @param adjusterName 人工转正时的当前登录用户名称，定时任务为空
+     * @return 转正后的临时代码记录详情
+     */
+    private TempSecurityCodeDto editTempSecurityCodeToUpdated(
+            TempSecurityCodeBo oldBo,
+            TempSecurityCodeDto.FormalSecurityOption formalSecurity,
+            String oprtSource,
+            String adjusterId,
+            String adjusterName) {
         // 1. 检查临时 CRMW 是否选择了正式 CRMW
         boolean crmwCredential = "crmw".equals(oldBo.getTempSecurityType());
         if (crmwCredential && !"crmw".equals(formalSecurity.getSecurityType())) {
@@ -582,7 +608,7 @@ public class TempSecurityCodeService {
         // 3. 检查正式代码的调库日志及正式 CRMW 凭证的在途申请
         validateFormalSecurityAdjustHistory(formalSecurity.getSecurityCode(), crmwCredential);
         // 4. 按凭证单码或普通证券同券整组转换
-        return editTempSecurityCodeToUpdated(oldBo, formalSecurity, oprtSource, false);
+        return editTempSecurityCodeToUpdated(oldBo, formalSecurity, oprtSource, false, adjusterId, adjusterName);
     }
 
     /**
@@ -658,7 +684,8 @@ public class TempSecurityCodeService {
      * @return 转换完成后的临时代码记录详情
      */
     private TempSecurityCodeDto editTempSecurityCodeToUpdated(TempSecurityCodeBo oldBo,
-            TempSecurityCodeDto.FormalSecurityOption formalSecurity, String oprtSource, boolean windCodeChange) {
+            TempSecurityCodeDto.FormalSecurityOption formalSecurity, String oprtSource, boolean windCodeChange,
+            String adjusterId, String adjusterName) {
         // 1. 准备要保存的临时代码记录，保留原记录 ID、备注和旧证券信息
         Date now = new Date();
         TempSecurityCodeBo bo = new TempSecurityCodeBo();
@@ -687,7 +714,7 @@ public class TempSecurityCodeService {
         bo.setUpdtTime(now);
         Long tempCodeId = oldBo.getId();
         // 3. 更新临时代码记录、普通池和 CRMW 中的旧代码及相关调库记录
-        convertTempSecurityBusinessData(oldBo, bo, windCodeChange);
+        convertTempSecurityBusinessData(oldBo, bo, windCodeChange, adjusterId, adjusterName);
         // 4. 临时代码转正时禁用原来的临时证券；Wind 换码后保留同一条证券
         if (!windCodeChange) {
             // 禁用原临时证券，避免它继续被选中调库
@@ -1062,7 +1089,8 @@ public class TempSecurityCodeService {
      * @param newBo 本次选中的正式证券及操作来源
      * @param windCodeChange true 仅更新 Wind 事件的旧新码；false 处理目标正式券的全部市场代码
      */
-    private void convertTempSecurityBusinessData(TempSecurityCodeBo oldBo, TempSecurityCodeBo newBo, boolean windCodeChange) {
+    private void convertTempSecurityBusinessData(TempSecurityCodeBo oldBo, TempSecurityCodeBo newBo,
+            boolean windCodeChange, String adjusterId, String adjusterName) {
         // 1. 整理旧代码、新代码、修改时间和操作来源，供后面的换码和替换日志使用
         TempSecurityCodeBo replaceBo = buildReplaceBo(oldBo, newBo);
 
@@ -1070,6 +1098,8 @@ public class TempSecurityCodeService {
         TempSecurityCodeBusinessConverter.ConversionPlan conversionPlan = windCodeChange
                 ? businessConverter.prepareWindCodeConversion(replaceBo)
                 : businessConverter.prepareOrdinaryPoolConversion(replaceBo);
+        // 人工转正时即时调库日志调整人取当前登录用户，定时任务保留系统默认
+        conversionPlan.setAdjuster(adjusterId, adjusterName);
         // 3. 查 CRMW 中使用旧代码的在池记录和待审批申请，检查新代码能否接着使用
         businessConverter.prepareCrmwConversion(replaceBo, conversionPlan);
         // 4. 检查通过后，把临时代码记录改为已更新并保存备注；后面失败时一起撤销
