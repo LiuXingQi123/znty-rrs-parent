@@ -30,4 +30,7 @@ public class CommonReq {
 
     /** 权限类型，不传时不按权限过滤 */
     private String permissionType;
+
+    /** 是否按当前用户业务域过滤投资池大类，true 时使用 currentUserId 校验（管理员查看全部） */
+    private Boolean filterByBusinessDomain;
 }

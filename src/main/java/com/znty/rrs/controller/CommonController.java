@@ -37,7 +37,7 @@ public class CommonController {
     }
 
     /**
-     * 查询投资池树节点列表
+     * 查询投资池树节点列表，支持按 filterByBusinessDomain 做业务域过滤（管理员看全部），或按 permissionType 做池级权限裁剪
      *
      * @param req 公共查询请求
      * @return 投资池树节点列表，包含节点名称和全路径名称

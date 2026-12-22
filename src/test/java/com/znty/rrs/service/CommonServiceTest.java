@@ -1,17 +1,21 @@
 package com.znty.rrs.service;
 
+import com.znty.rrs.entity.common.CommonReq;
 import com.znty.rrs.entity.common.GuarantorGradeDto;
 import com.znty.rrs.common.enums.MarketCode;
 import com.znty.rrs.entity.common.GuarantorGradeReq;
+import com.znty.rrs.entity.common.PoolTreeDto;
 import com.znty.rrs.mapper.CommonMapper;
 import org.junit.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -85,5 +89,55 @@ public class CommonServiceTest {
         assertThat(result).isSameAs(guarantor);
         assertThat(result.getTotalScore()).isNull();
         verify(mapper).queryGuarantorGradeList(Collections.singletonList("DBB002.IB"));
+    }
+
+    /** 验证开启业务域过滤时按当前用户业务域筛选池树，管理员返回全部，无权限返回空 */
+    @Test
+    public void queryPoolTreeListShouldFilterByBusinessDomain() {
+        CommonMapper mapper = mock(CommonMapper.class);
+        InvestmentPoolService poolService = mock(InvestmentPoolService.class);
+        CommonService service = new CommonService();
+        ReflectionTestUtils.setField(service, "commonMapper", mapper);
+        ReflectionTestUtils.setField(service, "investmentPoolService", poolService);
+
+        PoolTreeDto bondNode = poolNode(1L, "bond");
+        PoolTreeDto stockNode = poolNode(2L, "stock");
+        PoolTreeDto fundNode = poolNode(3L, "fund");
+        when(mapper.queryPoolTreeList(any(CommonReq.class)))
+                .thenReturn(Arrays.asList(bondNode, stockNode, fundNode));
+
+        // 管理员返回全部大类
+        when(poolService.resolveAllowedPoolCategories("1"))
+                .thenReturn(new HashSet<>(Arrays.asList("bond", "stock", "fund")));
+        CommonReq adminReq = new CommonReq();
+        adminReq.setCurrentUserId("1");
+        adminReq.setFilterByBusinessDomain(true);
+        assertThat(service.queryPoolTreeList(adminReq))
+                .extracting(PoolTreeDto::getId).containsExactly(1L, 2L, 3L);
+
+        // 普通用户仅保留授权大类
+        when(poolService.resolveAllowedPoolCategories("10"))
+                .thenReturn(Collections.singleton("bond"));
+        CommonReq userReq = new CommonReq();
+        userReq.setCurrentUserId("10");
+        userReq.setFilterByBusinessDomain(true);
+        assertThat(service.queryPoolTreeList(userReq))
+                .extracting(PoolTreeDto::getId).containsExactly(1L);
+
+        // 无业务域权限返回空列表
+        when(poolService.resolveAllowedPoolCategories("20"))
+                .thenReturn(Collections.emptySet());
+        CommonReq emptyReq = new CommonReq();
+        emptyReq.setCurrentUserId("20");
+        emptyReq.setFilterByBusinessDomain(true);
+        assertThat(service.queryPoolTreeList(emptyReq)).isEmpty();
+    }
+
+    /** 构建投资池树测试节点 */
+    private PoolTreeDto poolNode(Long id, String poolCategory) {
+        PoolTreeDto node = new PoolTreeDto();
+        node.setId(id);
+        node.setPoolCategory(poolCategory);
+        return node;
     }
 }

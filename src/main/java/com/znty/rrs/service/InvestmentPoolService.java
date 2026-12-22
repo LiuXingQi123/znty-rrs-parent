@@ -252,7 +252,7 @@ public class InvestmentPoolService {
      * @param currentUserId 当前登录用户 ID
      * @return 允许查看的投资池大类编码集合，无权限时为空集合
      */
-    private Set<String> resolveAllowedPoolCategories(String currentUserId) {
+    public Set<String> resolveAllowedPoolCategories(String currentUserId) {
         // 1. 校验并解析当前用户 ID
         if (currentUserId == null || !currentUserId.matches("[1-9][0-9]*")) {
             throw new BizException("当前用户 ID 无效");

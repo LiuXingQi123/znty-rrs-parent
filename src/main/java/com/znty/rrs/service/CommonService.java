@@ -54,9 +54,12 @@ public class CommonService {
     /**
      * 查询投资池树节点列表
      *
+     * 当 filterByBusinessDomain 为 true 时，先按当前用户业务域过滤投资池大类（管理员查看全部）
+     *
      * 执行顺序：
-     * 1. 查询当前用户拥有的指定类型投资池权限
-     * 2. 权限裁剪后再按投资池大类、品种或池编码收窄，祖先只从仍可见的节点里补
+     * 1. 如开启业务域过滤，按当前用户可见业务域筛选节点，无权限时直接返回空列表
+     * 2. 如指定 permissionType，查询当前用户拥有的对应投资池权限并补齐祖先
+     * 3. 权限裁剪后再按投资池大类、品种或池编码收窄，祖先只从仍可见的节点里补
      *
      * @param req 公共查询请求
      * @return 投资池树节点列表，poolName 为节点名称，poolFullName 为全路径名称
@@ -66,11 +69,25 @@ public class CommonService {
             req = new CommonReq();
         }
         List<PoolTreeDto> nodes = commonMapper.queryPoolTreeList(req);
+        // 1. 如开启业务域过滤，按当前用户可见的业务域筛选投资池大类
+        if (Boolean.TRUE.equals(req.getFilterByBusinessDomain())) {
+            Set<String> allowedCategories = investmentPoolService.resolveAllowedPoolCategories(req.getCurrentUserId());
+            if (allowedCategories.isEmpty()) {
+                return new ArrayList<>();
+            }
+            List<PoolTreeDto> domainFiltered = new ArrayList<>();
+            for (PoolTreeDto node : nodes) {
+                if (allowedCategories.contains(node.getPoolCategory())) {
+                    domainFiltered.add(node);
+                }
+            }
+            nodes = domainFiltered;
+        }
         if (req.getPermissionType() == null || req.getPermissionType().trim().isEmpty()) {
             // 按投资池大类、投资品种或投资池编码收窄可选树，并保留命中节点的祖先
             return retainRequestedPools(nodes, req);
         }
-        // 1. 查询当前用户拥有的指定类型投资池权限
+        // 2. 查询当前用户拥有的指定类型投资池权限
         Set<Long> permittedIds = investmentPoolService.queryPermittedPoolIdsByUser(
                 req.getCurrentUserId(), req.getPermissionType());
         if (permittedIds == null) {
@@ -94,7 +111,7 @@ public class CommonService {
                 filtered.add(node);
             }
         }
-        // 2. 权限裁剪后再按投资池大类、品种或池编码收窄，祖先只从仍可见的节点里补
+        // 3. 权限裁剪后再按投资池大类、品种或池编码收窄，祖先只从仍可见的节点里补
         return retainRequestedPools(filtered, req);
     }
 
