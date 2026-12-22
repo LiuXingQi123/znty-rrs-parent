@@ -106,9 +106,9 @@
                    , al.security_code
                    , CASE WHEN al.adjust_mode = '调出' THEN '删除' ELSE '' END AS operationType
             FROM ip_adjust_log al
-            INNER JOIN rrs_securityinfo si ON si.wind_code = al.security_code
-            INNER JOIN dict_security_type dst ON dst.security_type = al.security_type
-                                                 AND dst.is_deleted = 0
+            LEFT JOIN rrs_securityinfo si ON si.wind_code = al.security_code
+            LEFT JOIN dict_security_type dst ON dst.security_type = al.security_type
+                                                AND dst.is_deleted = 0
             WHERE al.target_pool_id IN
             <foreach collection="poolIds" item="poolId" open="(" separator="," close=")">
                 #{poolId}
@@ -134,7 +134,7 @@
                    , al.crmw_scode AS security_code
                    , CASE WHEN al.adjust_mode = '调出' THEN '删除' ELSE '' END AS operationType
             FROM ip_adjust_log al
-            INNER JOIN rrs_securityinfo crmw_si ON crmw_si.wind_code = al.crmw_scode
+            LEFT JOIN rrs_securityinfo crmw_si ON crmw_si.wind_code = al.crmw_scode
             WHERE al.target_pool_id IN
             <foreach collection="poolIds" item="poolId" open="(" separator="," close=")">
                 #{poolId}
