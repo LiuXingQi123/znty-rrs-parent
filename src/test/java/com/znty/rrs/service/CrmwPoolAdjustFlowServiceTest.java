@@ -250,8 +250,8 @@ public class CrmwPoolAdjustFlowServiceTest {
 
         service.submitAdjustAudit(req);
 
-        verify(mapper).editAdjustLogAuditStatus(1L, "BATCH001", "00");
-        verify(mapper, never()).editAdjustLogAuditStatus(1L, "BATCH001", "20");
+        verify(mapper).editAdjustLogAuditStatus(eq(1L), eq("BATCH001"), eq("00"), any());
+        verify(mapper, never()).editAdjustLogAuditStatus(eq(1L), eq("BATCH001"), eq("20"), any());
     }
 
     /** 推进下一审批节点时排除本批次已参与处理人。 */

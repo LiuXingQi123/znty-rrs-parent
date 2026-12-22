@@ -21,6 +21,7 @@ import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -116,6 +117,15 @@ public class BatchCompanyAdjustSubmitService {
         List<IpAdjustLogBo> logs = rows.stream().map(row -> row.log).collect(Collectors.toList());
         for (int start = 0; start < logs.size(); start += BATCH_SIZE) {
             List<IpAdjustLogBo> chunk = logs.subList(start, Math.min(start + BATCH_SIZE, logs.size()));
+            Date now = new Date();
+            for (IpAdjustLogBo log : chunk) {
+                if (log.getSubmitTime() == null) {
+                    log.setSubmitTime(now);
+                }
+                if (AuditStatus.APPROVED.getCode().equals(log.getAuditStatus()) && log.getAuditTime() == null) {
+                    log.setAuditTime(now);
+                }
+            }
             if (batchCompanyAdjustSubmitMapper.addAdjustLogs(chunk) != chunk.size()) {
                 throw new BizException("主体调库日志批量写入失败");
             }

@@ -454,8 +454,8 @@ public class StockPoolAdjustFlowService {
             // 依据原状态判断终止驳回是撤回还是审批驳回
             String auditStatus = result.finished ? resolveTerminalRejectAuditStatus(queryCurrentAuditStatus(step))
                     : AuditStatus.REJECT_MODIFY.getCode();
-            // 更新同批调库记录的审核状态
-            editBatchAuditStatus(step, auditStatus);
+            // 更新同批调库记录的审核状态（撤回时不修改 audit_time）
+            editBatchAuditStatus(step, auditStatus, !AuditStatus.REVOKED.getCode().equals(auditStatus));
             // 返回驳回后的流程处理结果
             return buildAuditDto(step, auditStatus, result.finished, result.nextStepCreated,
                     result.finished ? "审批流程已结束" : "审批已驳回，已流转到修改步骤");
@@ -466,8 +466,8 @@ public class StockPoolAdjustFlowService {
             // 返回调库生效的审批结果
             return buildAuditDto(step, AuditStatus.APPROVED.getCode(), true, false, "审批已通过，调库结果已生效");
         }
-        // 6. 下一审批步骤已创建，保持批次为流程中
-        editBatchAuditStatus(step, AuditStatus.SUBMITTED.getCode());
+        // 6. 下一审批步骤已创建，保持批次为流程中（重新提交不修改 audit_time）
+        editBatchAuditStatus(step, AuditStatus.SUBMITTED.getCode(), !"resubmit".equals(routeAction));
         // 7. 返回继续流转的审批结果
         return buildAuditDto(step, AuditStatus.SUBMITTED.getCode(), false, result.nextStepCreated,
                 "审批已处理，已流转到下一步骤");
@@ -1097,9 +1097,10 @@ public class StockPoolAdjustFlowService {
      * @param step 当前步骤，用于取得调库批次号
      * @param auditStatus 目标批次审核状态
      */
-    private void editBatchAuditStatus(StockAdjustStepBo step, String auditStatus) {
+    private void editBatchAuditStatus(StockAdjustStepBo step, String auditStatus, boolean updateAuditTime) {
         // 1. 按调库批次更新日志审批状态
-        int updated = stockPoolAdjustMapper.editAdjustLogAuditStatus(step.getAdjustBatchNo(), auditStatus);
+        int updated = stockPoolAdjustMapper.editAdjustLogAuditStatus(
+                step.getAdjustBatchNo(), auditStatus, updateAuditTime ? new Date() : null);
         // 2. 更新行数为零时，回查当前批次，只有存在日志且全部已是目标状态才继续
         if (updated == 0) {
             // 更新数量为零时复查同批日志是否已处于目标状态

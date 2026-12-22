@@ -1696,6 +1696,7 @@ public class CrmwPoolAdjustService {
                 IpAdjustLogBo logBo = buildAdjustLog(req, item, manualItem, shared);
                 logBo.setAdjustBatchNo(adjustBatchNo);
                 logBo.setAuditStatus(AuditStatus.APPROVED.getCode());
+                logBo.setAuditTime(new Date());
                 crmwPoolAdjustMapper.addAdjustLog(logBo);
                 generatedIds.add(logBo.getId());
                 shared.submittedLogs.put(logBo.getId(), logBo);
@@ -1727,7 +1728,7 @@ public class CrmwPoolAdjustService {
                     boolean flowFinished = createInitialSteps(bo.getId(), adjustBatchNo, snapshot, req.getAdjusterId(), req.getAdjusterName());
                     if (flowFinished) {
                         bo.setAuditStatus(AuditStatus.APPROVED.getCode());
-                        crmwPoolAdjustMapper.editAdjustLogAuditStatus(bo.getId(), adjustBatchNo, AuditStatus.APPROVED.getCode());
+                        crmwPoolAdjustMapper.editAdjustLogAuditStatus(bo.getId(), adjustBatchNo, AuditStatus.APPROVED.getCode(), new Date());
                         bo.setAdjustLogId(bo.getId());
                         directApplyLogs.add(bo);
                     }
@@ -1817,6 +1818,7 @@ public class CrmwPoolAdjustService {
                 IpAdjustLogBo bo = buildAdjustLog(req, item, manualItem, shared);
                 bo.setAdjustBatchNo(adjustBatchNo);
                 bo.setAuditStatus(AuditStatus.APPROVED.getCode());
+                bo.setAuditTime(new Date());
                 crmwPoolAdjustMapper.addAdjustLog(bo);
                 generatedIds.add(bo.getId());
                 shared.submittedLogs.put(bo.getId(), bo);
@@ -1846,7 +1848,7 @@ public class CrmwPoolAdjustService {
                     // 记录开始、发起和自动步骤，遇到首个人工审批节点时创建待办
                     boolean flowFinished = createInitialSteps(bo.getId(), adjustBatchNo, snapshot, req.getAdjusterId(), req.getAdjusterName());
                     if (flowFinished) {
-                        crmwPoolAdjustMapper.editAdjustLogAuditStatus(bo.getId(), adjustBatchNo, AuditStatus.APPROVED.getCode());
+                        crmwPoolAdjustMapper.editAdjustLogAuditStatus(bo.getId(), adjustBatchNo, AuditStatus.APPROVED.getCode(), new Date());
                         directApplyLogs.add(bo);
                     }
                 }

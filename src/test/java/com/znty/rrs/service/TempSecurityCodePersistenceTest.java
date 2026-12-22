@@ -1888,7 +1888,7 @@ public class TempSecurityCodePersistenceTest {
         assertThat(crmwMapper.queryAdjustStepById(1001L)).isNull();
         assertThat(crmwMapper.queryAdjustLogListForAudit(ordinary.getId(), "ORIGINAL")).isEmpty();
         assertThat(crmwMapper.editAdjustLogReasonAdvice(ordinary.getId(), "ORIGINAL", "原因", "意见")).isZero();
-        assertThat(crmwMapper.editAdjustLogAuditStatus(ordinary.getId(), "ORIGINAL", "20")).isZero();
+        assertThat(crmwMapper.editAdjustLogAuditStatus(ordinary.getId(), "ORIGINAL", "20", null)).isZero();
         assertThat(crmwMapper.editActiveAdjustLogAuditStatus(ordinary.getId(), "ORIGINAL", "20")).isZero();
 
         IpAdjustLogBo combo = baseLog("FORMAL.IB", 200L);

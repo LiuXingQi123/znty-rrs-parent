@@ -1592,6 +1592,7 @@ public class ForbiddenAbsPoolAdjustService {
                 IpAdjustLogBo logBo = buildAdjustLog(req, item, manualItem, shared);
                 logBo.setAdjustBatchNo(adjustBatchNo);
                 logBo.setAuditStatus(AuditStatus.APPROVED.getCode());
+                logBo.setAuditTime(new Date());
                 forbiddenAbsPoolAdjustMapper.addAdjustLog(logBo);
                 // ABS 直通调入也要登记到提交日志集合，供主体快照按日志 ID 保存
                 shared.submittedLogs.put(logBo.getId(), logBo);
@@ -1686,6 +1687,7 @@ public class ForbiddenAbsPoolAdjustService {
                 IpAdjustLogBo bo = buildAdjustLog(req, item, manualItem, shared);
                 bo.setAdjustBatchNo(adjustBatchNo);
                 bo.setAuditStatus(AuditStatus.APPROVED.getCode());
+                bo.setAuditTime(new Date());
                 forbiddenAbsPoolAdjustMapper.addAdjustLog(bo);
                 shared.submittedLogs.put(bo.getId(), bo);
                 generatedIds.add(bo.getId());

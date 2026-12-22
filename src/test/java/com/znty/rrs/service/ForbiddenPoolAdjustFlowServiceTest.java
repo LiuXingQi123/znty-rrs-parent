@@ -19,6 +19,7 @@ import java.util.Collections;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -122,8 +123,8 @@ public class ForbiddenPoolAdjustFlowServiceTest {
 
         service.submitAdjustAudit(req);
 
-        verify(mapper).editAdjustLogAuditStatus(1L, "BATCH001", "00");
-        verify(mapper, never()).editAdjustLogAuditStatus(1L, "BATCH001", "20");
+        verify(mapper).editAdjustLogAuditStatus(eq(1L), eq("BATCH001"), eq("00"), any());
+        verify(mapper, never()).editAdjustLogAuditStatus(eq(1L), eq("BATCH001"), eq("20"), any());
     }
 
     /** 验证修改节点提交时按 resubmit 连线重新进入流程。 */
@@ -164,7 +165,7 @@ public class ForbiddenPoolAdjustFlowServiceTest {
         verify(mapper).editAdjustLogReasonAdvice(1L, "BATCH001", "补充后的调整原因", "");
 
         verify(mapper).editAdjustStepProcess(10L, "submit", "submit", "已修改");
-        verify(mapper).editAdjustLogAuditStatus(1L, "BATCH001", "00");
+        verify(mapper).editAdjustLogAuditStatus(eq(1L), eq("BATCH001"), eq("00"), any());
     }
 
     /** 验证驳回修改重新提交时按目标池要求校验内部报告来源。 */

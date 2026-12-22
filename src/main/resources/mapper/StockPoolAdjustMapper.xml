@@ -385,7 +385,9 @@
     <update id="editAdjustLogAuditStatus">
         UPDATE ip_adjust_log_stock
         SET audit_status = #{auditStatus}
-           , audit_time = NOW()
+           <if test="auditTime != null">
+           , audit_time = #{auditTime}
+           </if>
            , updt_time = NOW()
         WHERE adjust_batch_no = #{adjustBatchNo}
           AND is_deleted = 0
@@ -571,8 +573,7 @@
             , #{latestRating}, #{previousRating}, #{adjustType}, #{adjustMode}, #{adjustBatchNo}, #{targetPoolId}
             , #{targetPoolName}, #{poolType}, #{flowId}, #{flowKey}, #{flowType}, #{auditStatus}
             , #{adjusterId}, #{adjusterName}, #{adjustReason}, #{adjustAdvice}, #{submitTime}
-            <!-- 直通写入已通过日志时同步审批时间，待审批申请保持为空 -->
-            , CASE WHEN #{auditStatus} = '20' THEN NOW() ELSE NULL END, 0, NOW(), NOW()
+            , #{auditTime}, 0, NOW(), NOW()
         )
     </insert>
 
@@ -591,8 +592,7 @@
                 , #{item.latestRating}, #{item.previousRating}, #{item.adjustType}, #{item.adjustMode}, #{item.adjustBatchNo}, #{item.targetPoolId}
                 , #{item.targetPoolName}, #{item.poolType}, #{item.flowId}, #{item.flowKey}, #{item.flowType}, #{item.auditStatus}
                 , #{item.adjusterId}, #{item.adjusterName}, #{item.adjustReason}, #{item.adjustAdvice}, #{item.submitTime}
-                <!-- 直通组写入审批通过时间，待审批组保留空值 -->
-                , CASE WHEN #{item.auditStatus} = '20' THEN NOW() ELSE NULL END, 0, NOW(), NOW()
+                , #{item.auditTime}, 0, NOW(), NOW()
             )
         </foreach>
     </insert>

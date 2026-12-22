@@ -501,7 +501,8 @@ public class CrmwPoolAdjustFlowService {
             // 根据终止前状态解析驳回终态
             String auditStatus = advanceResult.finished ? resolveTerminalRejectAuditStatus(currentAuditStatus)
                     : AuditStatus.REJECT_MODIFY.getCode();
-            crmwPoolAdjustMapper.editAdjustLogAuditStatus(step.getAdjustLogId(), step.getAdjustBatchNo(), auditStatus);
+            Date auditTime = AuditStatus.REVOKED.getCode().equals(auditStatus) ? null : new Date();
+            crmwPoolAdjustMapper.editAdjustLogAuditStatus(step.getAdjustLogId(), step.getAdjustBatchNo(), auditStatus, auditTime);
             // 构建驳回处理返回对象
             return buildAuditDto(step, auditStatus, advanceResult.finished, advanceResult.nextStepCreated,
                     advanceResult.finished ? "审批流程已结束" : "审批已驳回，已流转到修改步骤");
@@ -514,7 +515,8 @@ public class CrmwPoolAdjustFlowService {
             return buildAuditDto(step, AuditStatus.APPROVED.getCode(), true, advanceResult.nextStepCreated, "审批已通过，调库结果已生效");
         }
 
-        crmwPoolAdjustMapper.editAdjustLogAuditStatus(step.getAdjustLogId(), step.getAdjustBatchNo(), AuditStatus.SUBMITTED.getCode());
+        Date auditTime = "resubmit".equals(routeAction) ? null : new Date();
+        crmwPoolAdjustMapper.editAdjustLogAuditStatus(step.getAdjustLogId(), step.getAdjustBatchNo(), AuditStatus.SUBMITTED.getCode(), auditTime);
         // 7. 构建审批处理返回对象
         return buildAuditDto(step, AuditStatus.SUBMITTED.getCode(), false, advanceResult.nextStepCreated, "审批已处理，已流转到下一步骤");
     }

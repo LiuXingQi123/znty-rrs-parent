@@ -1,6 +1,7 @@
 package com.znty.rrs.service;
 
 import com.znty.rrs.common.enums.AdjustMode;
+import com.znty.rrs.common.enums.AuditStatus;
 import com.znty.rrs.entity.bo.AdjustSecuritySnapshotBo;
 import com.znty.rrs.entity.bo.IpAdjustLogBo;
 import com.znty.rrs.entity.bo.IpAdjustStepBo;
@@ -18,6 +19,7 @@ import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -116,6 +118,15 @@ public class BatchSecurityAdjustSubmitService {
         Set<Long> insertedIds = new HashSet<>();
         for (int offset = 0; offset < logs.size(); offset += BATCH_SIZE) {
             List<IpAdjustLogBo> chunk = logs.subList(offset, Math.min(offset + BATCH_SIZE, logs.size()));
+            Date now = new Date();
+            for (IpAdjustLogBo log : chunk) {
+                if (log.getSubmitTime() == null) {
+                    log.setSubmitTime(now);
+                }
+                if (AuditStatus.APPROVED.getCode().equals(log.getAuditStatus()) && log.getAuditTime() == null) {
+                    log.setAuditTime(now);
+                }
+            }
             if (batchSecurityAdjustSubmitMapper.addAdjustLogs(chunk) != chunk.size()) {
                 throw new BizException("证券调库日志批量写入失败");
             }

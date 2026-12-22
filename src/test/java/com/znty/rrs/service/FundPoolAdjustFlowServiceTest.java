@@ -23,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -210,7 +211,7 @@ public class FundPoolAdjustFlowServiceTest {
 
         verify(mapper, never()).editAdjustLogReasonAdvice(any(), any(), any());
         verify(mapper, never()).editAdjustStepProcess(any(), any(), any(), any());
-        verify(mapper, never()).editAdjustLogAuditStatus(any(), any());
+        verify(mapper, never()).editAdjustLogAuditStatus(any(), any(), any());
         verify(mapper, never()).addFundPoolStatus(any());
     }
 
@@ -353,7 +354,7 @@ public class FundPoolAdjustFlowServiceTest {
         fund.setFundCode("FUND001.SH");
         when(mapper.queryFundListForUpdate(anyList())).thenReturn(Collections.singletonList(fund));
         when(mapper.editAdjustStepProcess(any(), any(), any(), any())).thenReturn(1);
-        when(mapper.editAdjustLogAuditStatus("FUND001", "00")).thenReturn(1);
+        when(mapper.editAdjustLogAuditStatus(eq("FUND001"), eq("00"), any())).thenReturn(1);
         when(flowMapper.queryFlowNodeById(101L)).thenReturn(modify);
         when(flowMapper.queryFlowNodeListByVersionId(1L)).thenReturn(Arrays.asList(modify, review));
         when(flowMapper.queryFlowEdgeListByVersionId(1L)).thenReturn(Collections.singletonList(edge));

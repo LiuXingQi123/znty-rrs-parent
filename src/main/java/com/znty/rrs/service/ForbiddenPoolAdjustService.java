@@ -1984,6 +1984,7 @@ public class ForbiddenPoolAdjustService {
                 IpAdjustLogBo logBo = buildAdjustLog(req, item, manualItem, shared);
                 logBo.setAdjustBatchNo(adjustBatchNo);
                 logBo.setAuditStatus(AuditStatus.APPROVED.getCode());
+                logBo.setAuditTime(new Date());
                 forbiddenPoolAdjustMapper.addAdjustLog(logBo);
                 generatedIds.add(logBo.getId());
                 // 将提交附件绑定到新建调库日志
@@ -2013,7 +2014,7 @@ public class ForbiddenPoolAdjustService {
                     boolean flowFinished = createInitialSteps(bo.getId(), adjustBatchNo, snapshot, req.getAdjusterId(), req.getAdjusterName());
                     if (flowFinished) {
                         bo.setAuditStatus(AuditStatus.APPROVED.getCode());
-                        forbiddenPoolAdjustMapper.editAdjustLogAuditStatus(bo.getId(), adjustBatchNo, AuditStatus.APPROVED.getCode());
+                        forbiddenPoolAdjustMapper.editAdjustLogAuditStatus(bo.getId(), adjustBatchNo, AuditStatus.APPROVED.getCode(), new Date());
                         bo.setAdjustLogId(bo.getId());
                         directApplyLogs.add(bo);
                     }
@@ -2093,6 +2094,7 @@ public class ForbiddenPoolAdjustService {
                 IpAdjustLogBo bo = buildAdjustLog(req, item, manualItem, shared);
                 bo.setAdjustBatchNo(adjustBatchNo);
                 bo.setAuditStatus(AuditStatus.APPROVED.getCode());
+                bo.setAuditTime(new Date());
                 forbiddenPoolAdjustMapper.addAdjustLog(bo);
                 generatedIds.add(bo.getId());
                 // 将提交附件绑定到新建调库日志
@@ -2120,7 +2122,7 @@ public class ForbiddenPoolAdjustService {
                     // 为新建的调库记录创建初始流程步骤（懒创建）  仅创建前 3 步：开始节点→提交人节点→下一审批节点（待处理）， 后续节点在审批动作执行时按需创建，因为流程走向不确定（可能通过也可能驳回）
                     boolean flowFinished = createInitialSteps(bo.getId(), adjustBatchNo, snapshot, req.getAdjusterId(), req.getAdjusterName());
                     if (flowFinished) {
-                        forbiddenPoolAdjustMapper.editAdjustLogAuditStatus(bo.getId(), adjustBatchNo, AuditStatus.APPROVED.getCode());
+                        forbiddenPoolAdjustMapper.editAdjustLogAuditStatus(bo.getId(), adjustBatchNo, AuditStatus.APPROVED.getCode(), new Date());
                         bo.setAuditStatus(AuditStatus.APPROVED.getCode());
                         directApplyLogs.add(bo);
                     }

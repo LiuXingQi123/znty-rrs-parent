@@ -2746,6 +2746,7 @@ public class SecurityPoolAdjustService {
                 IpAdjustLogBo logBo = buildAdjustLog(req, item, manualItem, shared);
                 logBo.setAdjustBatchNo(adjustBatchNo);
                 logBo.setAuditStatus(AuditStatus.APPROVED.getCode());
+                logBo.setAuditTime(new Date());
                 securityPoolAdjustMapper.addAdjustLog(logBo);
                 // 直通调入也要登记到提交日志集合，供 ABS 主体快照按日志 ID 保存
                 shared.submittedLogs.put(logBo.getId(), logBo);
@@ -2778,7 +2779,7 @@ public class SecurityPoolAdjustService {
                     boolean flowFinished = createInitialSteps(bo.getId(), adjustBatchNo, snapshot, req.getAdjusterId(), req.getAdjusterName());
                     if (flowFinished) {
                         bo.setAuditStatus(AuditStatus.APPROVED.getCode());
-                        securityPoolAdjustMapper.editAdjustLogAuditStatus(bo.getId(), adjustBatchNo, AuditStatus.APPROVED.getCode());
+                        securityPoolAdjustMapper.editAdjustLogAuditStatus(bo.getId(), adjustBatchNo, AuditStatus.APPROVED.getCode(), new Date());
                         bo.setAdjustLogId(bo.getId());
                         directApplyLogs.add(bo);
                     }
@@ -2850,6 +2851,7 @@ public class SecurityPoolAdjustService {
                 IpAdjustLogBo bo = buildAdjustLog(req, item, manualItem, shared);
                 bo.setAdjustBatchNo(adjustBatchNo);
                 bo.setAuditStatus(AuditStatus.APPROVED.getCode());
+                bo.setAuditTime(new Date());
                 securityPoolAdjustMapper.addAdjustLog(bo);
                 shared.submittedLogs.put(bo.getId(), bo);
                 generatedIds.add(bo.getId());
@@ -2879,7 +2881,7 @@ public class SecurityPoolAdjustService {
                     // 为新建的调库记录创建初始流程步骤（懒创建）  仅创建前 3 步：开始节点→提交人节点→下一审批节点（待处理）， 后续节点在审批动作执行时按需创建，因为流程走向不确定（可能通过也可能驳回）
                     boolean flowFinished = createInitialSteps(bo.getId(), adjustBatchNo, snapshot, req.getAdjusterId(), req.getAdjusterName());
                     if (flowFinished) {
-                        securityPoolAdjustMapper.editAdjustLogAuditStatus(bo.getId(), adjustBatchNo, AuditStatus.APPROVED.getCode());
+                        securityPoolAdjustMapper.editAdjustLogAuditStatus(bo.getId(), adjustBatchNo, AuditStatus.APPROVED.getCode(), new Date());
                         directApplyLogs.add(bo);
                     }
                 }

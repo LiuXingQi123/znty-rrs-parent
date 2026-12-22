@@ -283,6 +283,7 @@ public class CompanyOuterRatingAaMinusAutoInService implements RrsScheduledTask 
                         company.getSecurityCode(), poolId, AdjustMode.IN.getCode());
                 company.setAdjustBatchNo(batchNo);
                 company.setSubmitTime(submitTime);
+                company.setAuditTime(new Date());
                 // 写主体入池日志并更新池状态
                 if (securityPoolAdjustMapper.addAdjustLog(company) != 1) {
                     throw new BizException("主体[" + company.getSecurityCode() + "]自动调入日志写入失败");

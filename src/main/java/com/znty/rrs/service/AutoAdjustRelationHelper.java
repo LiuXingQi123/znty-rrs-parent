@@ -10,6 +10,7 @@ import com.znty.rrs.exception.BizException;
 import com.znty.rrs.mapper.SecurityPoolAdjustMapper;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -142,6 +143,7 @@ final class AutoAdjustRelationHelper {
                 "池关系触发：调入" + inboundLog.getTargetPoolName() + "后自动调出" + outPool.getPoolName());
         autoOutLog.setAdjustReason(reason);
         autoOutLog.setSubmitTime(inboundLog.getSubmitTime());
+        autoOutLog.setAuditTime(new Date());
         return autoOutLog;
     }
 }

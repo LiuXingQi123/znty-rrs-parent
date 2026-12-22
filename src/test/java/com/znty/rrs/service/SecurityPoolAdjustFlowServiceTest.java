@@ -259,8 +259,8 @@ public class SecurityPoolAdjustFlowServiceTest {
 
         service.submitAdjustAudit(req);
 
-        verify(mapper).editAdjustLogAuditStatus(1L, "BATCH001", "00");
-        verify(mapper, never()).editAdjustLogAuditStatus(1L, "BATCH001", "20");
+        verify(mapper).editAdjustLogAuditStatus(eq(1L), eq("BATCH001"), eq("00"), any());
+        verify(mapper, never()).editAdjustLogAuditStatus(eq(1L), eq("BATCH001"), eq("20"), any());
     }
 
     /** 验证发起人驳回后重新提交时将分析内容和转换价值写入本批快照 */

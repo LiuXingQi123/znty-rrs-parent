@@ -197,7 +197,8 @@ public interface StockPoolAdjustMapper {
      * @return 受影响的行数
      */
     int editAdjustLogAuditStatus(@Param("adjustBatchNo") String adjustBatchNo,
-                                 @Param("auditStatus") String auditStatus);
+                                 @Param("auditStatus") String auditStatus,
+                                 @Param("auditTime") Date auditTime);
 
     /**
      * 更新驳回待修改批次的调整原因和意见

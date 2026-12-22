@@ -452,7 +452,7 @@ public class StockPoolAdjustService {
         List<StockAdjustLogBo> logs = stockPoolAdjustMapper.queryAdjustLogListForAudit(batchNo);
         // 1. 落池前复核当前主档、投资池规则与容量，来源只读取已通过状态
         recheckBeforeFinalApproval(logs);
-        if (stockPoolAdjustMapper.editAdjustLogAuditStatus(batchNo, AuditStatus.APPROVED.getCode()) != logs.size()) {
+        if (stockPoolAdjustMapper.editAdjustLogAuditStatus(batchNo, AuditStatus.APPROVED.getCode(), new Date()) != logs.size()) {
             throw new BizException("股票调库申请状态已发生变化，请刷新后重试");
         }
         for (StockAdjustLogBo log : logs) {
@@ -1993,7 +1993,10 @@ public class StockPoolAdjustService {
         if (requireDirect && directLogs.size() != logs.size()) {
             throw new BizException("股票清空流程必须在发起后直接结束");
         }
-        directLogs.forEach(log -> log.setAuditStatus(AuditStatus.APPROVED.getCode()));
+        directLogs.forEach(log -> {
+            log.setAuditStatus(AuditStatus.APPROVED.getCode());
+            log.setAuditTime(new Date());
+        });
         // 2. 批量插入日志并取得数据库回填的 ID
         for (int offset = 0; offset < logs.size(); offset += 1000) {
             List<StockAdjustLogBo> chunk = logs.subList(offset, Math.min(offset + 1000, logs.size()));

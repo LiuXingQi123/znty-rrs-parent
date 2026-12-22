@@ -694,7 +694,8 @@ public interface SecurityPoolAdjustMapper {
      */
     int editAdjustLogAuditStatus(@Param("adjustLogId") Long adjustLogId,
                                  @Param("adjustBatchNo") String adjustBatchNo,
-                                 @Param("auditStatus") String auditStatus);
+                                 @Param("auditStatus") String auditStatus,
+                                 @Param("auditTime") Date auditTime);
 
     /**
      * 将流程中或驳回待修改的调库记录更新为最终状态

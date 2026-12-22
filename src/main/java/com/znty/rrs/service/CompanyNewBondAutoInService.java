@@ -467,6 +467,7 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
                     "池关系触发：调入" + mapping.targetPool.getPoolName() + "后自动调出" + item.getPoolName()));
             log.setAdjustBatchNo(batchNo);
             log.setSubmitTime(batchContext.getSubmitTime());
+            log.setAuditTime(new Date());
             if (securityPoolAdjustMapper.addAdjustLog(log) != 1) {
                 throw new BizException("证券[" + item.getSecurityCode() + "]自动调库日志写入失败");
             }

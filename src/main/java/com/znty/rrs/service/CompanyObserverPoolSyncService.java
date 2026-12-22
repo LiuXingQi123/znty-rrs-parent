@@ -715,6 +715,7 @@ public class CompanyObserverPoolSyncService implements RrsScheduledTask {
         adjustLog.setAdjustReason(reason);
         adjustLog.setAdjustBatchNo(batchNo);
         adjustLog.setSubmitTime(context.batches.getSubmitTime());
+        adjustLog.setAuditTime(new Date());
         if (securityPoolAdjustMapper.addAdjustLog(adjustLog) != 1) {
             throw new BizException("主体[" + item.getSecurityCode() + "]" + mode + "日志写入失败");
         }

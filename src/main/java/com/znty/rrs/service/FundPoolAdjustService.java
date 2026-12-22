@@ -1586,7 +1586,10 @@ public class FundPoolAdjustService {
         if (requireDirect && directLogs.size() != logs.size()) {
             throw new BizException("基金清空流程必须在发起后直接结束");
         }
-        directLogs.forEach(log -> log.setAuditStatus(AuditStatus.APPROVED.getCode()));
+        directLogs.forEach(log -> {
+            log.setAuditStatus(AuditStatus.APPROVED.getCode());
+            log.setAuditTime(new Date());
+        });
         // 2. 批量插入日志并取得数据库回填的 ID
         for (int offset = 0; offset < logs.size(); offset += 1000) {
             List<FundAdjustLogBo> chunk = logs.subList(offset, Math.min(offset + 1000, logs.size()));

@@ -359,6 +359,7 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
                         bond.getSecurityCode(), bondPoolId, AdjustMode.OUT.getCode());
                 bond.setAdjustBatchNo(batchNo);
                 bond.setSubmitTime(submitTime);
+                bond.setAuditTime(new Date());
                 if (securityPoolAdjustMapper.addAdjustLog(bond) != 1) {
                     throw new BizException("债券[" + bond.getSecurityCode() + "]自动调出日志写入失败");
                 }

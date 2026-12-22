@@ -269,6 +269,7 @@ public class CrmwExpiredAutoOutService implements RrsScheduledTask {
                         item.getCrmwScode(), item.getSecurityCode(), poolId, AdjustMode.OUT.getCode());
                 item.setAdjustBatchNo(batchNo);
                 item.setSubmitTime(submitTime);
+                item.setAuditTime(new Date());
                 crmwPoolAdjustMapper.addAdjustLog(item);
                 poolCount++;
             }

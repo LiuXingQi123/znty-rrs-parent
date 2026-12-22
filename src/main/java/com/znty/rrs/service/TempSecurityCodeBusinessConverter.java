@@ -23,6 +23,7 @@ import com.znty.rrs.mapper.CrmwPoolAdjustMapper;
 import com.znty.rrs.mapper.TempSecurityCodeMapper;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -757,6 +758,7 @@ public class TempSecurityCodeBusinessConverter {
             out.setFlowKey(null);
             out.setFlowType(null);
             out.setSubmitTime(mapping.getUpdateTime());
+            out.setAuditTime(new Date());
             out.setAdjustReason(ScheduledAdjustLogHelper.appendDetails(
                     plan.labelReason(plan.singleCode ? AdjustType.WIND_CODE_CHANGE_OUT.getCode() : REASON_TEMP_OUT),
                     (plan.singleCode ? "旧代码：" : "临时代码：") + mapping.getTempSecurityCode(),
@@ -800,6 +802,7 @@ public class TempSecurityCodeBusinessConverter {
                 in.setFlowType(null);
                 in.setSubmitTime(mapping.getUpdateTime());
                 in.setAuditStatus(AuditStatus.APPROVED.getCode());
+                in.setAuditTime(new Date());
                 in.setAdjustReason(ScheduledAdjustLogHelper.appendDetails(plan.labelReason(active.getAdjustReason() == null
                         ? REASON_FORMAL_IN : active.getAdjustReason()), "代码替换：" + mapping.getTempSecurityCode()
                         + "→" + mapping.getSecurityCode(), "本条正式代码：" + member.getWindCode()));
@@ -986,6 +989,7 @@ public class TempSecurityCodeBusinessConverter {
             out.setFlowKey(null);
             out.setFlowType(null);
             out.setSubmitTime(mapping.getUpdateTime());
+            out.setAuditTime(new Date());
             out.setAdjustReason(ScheduledAdjustLogHelper.appendDetails(plan.labelReason("临时代码转正互斥配套调出"),
                     "代码替换：" + mapping.getTempSecurityCode() + "→" + mapping.getSecurityCode(),
                     "本条正式代码：" + state.getSecurityCode(), "互斥配套调出池：" + state.getTargetPoolName()));
@@ -1225,6 +1229,7 @@ public class TempSecurityCodeBusinessConverter {
             out.setAdjustBatchNo(plan.batchNo);
             out.setSubmitTime(mapping.getUpdateTime());
             out.setAuditStatus(AuditStatus.APPROVED.getCode());
+            out.setAuditTime(new Date());
             String replacement = "CRMW凭证：" + mapping.getTempSecurityCode() + "→" + mapping.getSecurityCode();
             out.setAdjustReason(ScheduledAdjustLogHelper.appendDetails(plan.labelReason("CRMW临时凭证调出"), replacement));
             out.setAdjustAdvice(TempOprtSource.JOB.getCode().equals(mapping.getOprtSource()) ? null : out.getAdjustReason());
