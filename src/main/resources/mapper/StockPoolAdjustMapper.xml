@@ -388,6 +388,9 @@
            <if test="auditTime != null">
            , audit_time = #{auditTime}
            </if>
+           <if test="auditStatus == '20'">
+           , entry_time = NOW()
+           </if>
            , updt_time = NOW()
         WHERE adjust_batch_no = #{adjustBatchNo}
           AND is_deleted = 0
@@ -567,13 +570,13 @@
             , latest_rating, previous_rating, adjust_type, adjust_mode, adjust_batch_no, target_pool_id
             , target_pool_name, pool_type, flow_id, flow_key, flow_type, audit_status
             , adjuster_id, adjuster_name, adjust_reason, adjust_advice, submit_time
-            , audit_time, is_deleted, crte_time, updt_time
+            , audit_time, entry_time, is_deleted, crte_time, updt_time
         ) VALUES (
             #{stockCode}, #{stockName}, #{stockShortName}, #{securityType}, #{industryCode}, #{industryName}
             , #{latestRating}, #{previousRating}, #{adjustType}, #{adjustMode}, #{adjustBatchNo}, #{targetPoolId}
             , #{targetPoolName}, #{poolType}, #{flowId}, #{flowKey}, #{flowType}, #{auditStatus}
             , #{adjusterId}, #{adjusterName}, #{adjustReason}, #{adjustAdvice}, #{submitTime}
-            , #{auditTime}, 0, NOW(), NOW()
+            , #{auditTime}, #{entryTime}, 0, NOW(), NOW()
         )
     </insert>
 
@@ -584,7 +587,7 @@
             , latest_rating, previous_rating, adjust_type, adjust_mode, adjust_batch_no, target_pool_id
             , target_pool_name, pool_type, flow_id, flow_key, flow_type, audit_status
             , adjuster_id, adjuster_name, adjust_reason, adjust_advice, submit_time
-            , audit_time, is_deleted, crte_time, updt_time
+            , audit_time, entry_time, is_deleted, crte_time, updt_time
         ) VALUES
         <foreach collection="items" item="item" separator=",">
             (
@@ -592,7 +595,7 @@
                 , #{item.latestRating}, #{item.previousRating}, #{item.adjustType}, #{item.adjustMode}, #{item.adjustBatchNo}, #{item.targetPoolId}
                 , #{item.targetPoolName}, #{item.poolType}, #{item.flowId}, #{item.flowKey}, #{item.flowType}, #{item.auditStatus}
                 , #{item.adjusterId}, #{item.adjusterName}, #{item.adjustReason}, #{item.adjustAdvice}, #{item.submitTime}
-                , #{item.auditTime}, 0, NOW(), NOW()
+                , #{item.auditTime}, #{item.entryTime}, 0, NOW(), NOW()
             )
         </foreach>
     </insert>

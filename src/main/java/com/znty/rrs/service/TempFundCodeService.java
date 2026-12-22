@@ -1154,6 +1154,7 @@ public class TempFundCodeService {
         log.setAuditStatus(AuditStatus.APPROVED.getCode());
         log.setSubmitTime(now);
         log.setAuditTime(now);
+        log.setEntryTime(now);
         return log;
     }
 

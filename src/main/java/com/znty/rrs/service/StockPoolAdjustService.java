@@ -1994,8 +1994,10 @@ public class StockPoolAdjustService {
             throw new BizException("股票清空流程必须在发起后直接结束");
         }
         directLogs.forEach(log -> {
+            Date now = new Date();
             log.setAuditStatus(AuditStatus.APPROVED.getCode());
-            log.setAuditTime(new Date());
+            log.setAuditTime(now);
+            log.setEntryTime(now);
         });
         // 2. 批量插入日志并取得数据库回填的 ID
         for (int offset = 0; offset < logs.size(); offset += 1000) {
