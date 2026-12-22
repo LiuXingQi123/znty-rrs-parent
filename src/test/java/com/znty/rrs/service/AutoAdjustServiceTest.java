@@ -149,7 +149,7 @@ public class AutoAdjustServiceTest {
         assertThat(result.getMessage()).contains("任务完成：扫描候选 1 条，实际出池 1 条，未处理 0 条")
                 .contains("信用债大库（10）：扫描 1 条，出池 1 条，未处理 0 条");
         assertThat(result.getDetailLog()).contains("任务开始：到期证券自动出池（排除crmw类型）")
-                .contains("扫描条件：扫描 ip_pool_status 中已生效且未删除的债券（含 ABS，默认排除 crmw 类型）")
+                .contains("扫描条件：扫描 ip_pool_status 中已生效且未删除的债券（含 ABS）")
                 .contains("最终出池范围：不区分入池来源")
                 .contains("扫描结果：池【信用债大库】到期命中 1 条")
                 .doesNotContain("Excel 保护跳过")
@@ -346,7 +346,7 @@ public class AutoAdjustServiceTest {
         assertThatThrownBy(() -> service.parsePoolIds("{\"poolIds\":[]}")).isInstanceOf(BizException.class);
         assertThatThrownBy(() -> service.parsePoolIds(null)).isInstanceOf(BizException.class);
         assertThatThrownBy(() -> service.parsePoolIds("{\"poolIds\":'123'}")).isInstanceOf(BizException.class);
-        assertThat(service.getParamHelp()).contains("poolIds", "扫描 ip_pool_status", "默认排除 crmw 类型", "不区分入池来源");
+        assertThat(service.getParamHelp()).contains("poolIds", "扫描 ip_pool_status", "配置页默认预填", "未传或传 <code>[]</code> 时后端不排除", "不区分入池来源");
         assertThat(service.getParamDefaults()).containsEntry("excludeSecurityTypes", Collections.singletonList("crmw"));
     }
 
@@ -518,9 +518,9 @@ public class AutoAdjustServiceTest {
         verify(securityPoolAdjustMapper, never()).deletePoolStatusSoft("TB_18", 18L);
     }
 
-    /** 未配置 excludeSecurityTypes 时默认排除 crmw，但 crmw 池仍保留 crmw 类型 */
+    /** 未配置 excludeSecurityTypes 时后端不默认排除 crmw（默认值仅用于前端配置页预填） */
     @Test
-    public void autoOutExpiredShouldExcludeCrmwByDefaultExceptInCrmwPool() {
+    public void autoOutExpiredShouldNotExcludeCrmwWhenParamOmitted() {
         AutoAdjustMapper autoAdjustMapper = mock(AutoAdjustMapper.class);
         SecurityPoolAdjustMapper securityPoolAdjustMapper = mock(SecurityPoolAdjustMapper.class);
         InvestmentPoolMapper investmentPoolMapper = mock(InvestmentPoolMapper.class);
@@ -566,6 +566,7 @@ public class AutoAdjustServiceTest {
         when(autoAdjustMapper.queryPoolSecurityByExpired(18L, null, Collections.emptyList()))
                 .thenReturn(Collections.singletonList(p18Crmw));
 
+        when(securityPoolAdjustMapper.deletePoolStatusSoft("CRMW_15", 15L)).thenReturn(1);
         when(securityPoolAdjustMapper.deletePoolStatusSoft("MTN_15", 15L)).thenReturn(1);
         when(securityPoolAdjustMapper.deletePoolStatusSoft("CRMW_18", 18L)).thenReturn(1);
 
@@ -573,9 +574,9 @@ public class AutoAdjustServiceTest {
 
         assertThat(result.isSuccess()).isTrue();
         assertThat(result.getTaskName()).isEqualTo("到期证券自动出池（排除crmw类型）");
-        assertThat(result.getAffectedCount()).isEqualTo(2);
+        assertThat(result.getAffectedCount()).isEqualTo(3);
+        verify(securityPoolAdjustMapper).deletePoolStatusSoft("CRMW_15", 15L);
         verify(securityPoolAdjustMapper).deletePoolStatusSoft("MTN_15", 15L);
         verify(securityPoolAdjustMapper).deletePoolStatusSoft("CRMW_18", 18L);
-        verify(securityPoolAdjustMapper, never()).deletePoolStatusSoft("CRMW_15", 15L);
     }
 }

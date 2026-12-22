@@ -67,9 +67,6 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
     /** 数据库未提供名称时使用的任务名称 */
     private static final String DEFAULT_TASK_NAME = "出池主体旗下债券自动出池（仅债券）";
 
-    /** 未配置 excludeSecurityTypes 时默认排除的证券类型 */
-    private static final Set<String> DEFAULT_EXCLUDE_SECURITY_TYPES = Collections.singleton("crmw");
-
     /** 解析同池和跨池的扫描范围参数 */
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
@@ -89,7 +86,7 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
                     + PARAM_HELP_TOOLTIP_PREFIX + "bondPoolId（债券当前所在池）：扫描该池内的债券；命中条件后，债券从该池出库\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "companyPoolId（主体应在池）：用于检查债券发行主体是否仍在该池；主体不在该池时，债券才出库\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "excludePoolIds（排除池 ID）：可选数字数组，例如 <code>{\"excludePoolIds\":[16,23]}</code>；命中的目标债券池即使在参数、关系配置或自动并入范围内也会跳过\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "excludeSecurityTypes（排除证券类型）：可选字符串数组，未配置时默认排除 <code>[\"crmw\"]</code>；例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型；显式传 <code>[]</code> 可取消默认排除\n"
+                    + PARAM_HELP_TOOLTIP_PREFIX + "excludeSecurityTypes（排除证券类型）：可选字符串数组，配置页默认预填 <code>[\"crmw\"]</code>；例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型；未传或传 <code>[]</code> 时后端不排除\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "关系配置：在投资池「自动调出规则」中绑定本任务的池，会按同池映射并入扫描范围\n"
                     + "扫描范围：扩展参数 poolIds/mappings 与投资池关系配置绑定本任务的池（按同池映射）取并集；并集为空时本轮失败\n"
                     + "处理规则：对可识别的主体跟随入池记录，目标池有生效的主体 Excel 调出或所有映射依据均失效时撤销\n"
@@ -157,10 +154,10 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
     }
 
     /**
-     * 向配置页提供本任务默认预填的扩展参数
+     * 向配置页提供本任务默认预填的扩展参数（仅用于前端预填，不影响后端解析）
      *
      * 执行顺序：
-     * 1. 预填空的排除池 ID 和排除证券类型数组，保留已保存的字段和值
+     * 1. 预填空的排除池 ID 和排除 crmw 类型数组，保留已保存的字段和值
      *
      * @return 默认扩展参数
      */
@@ -246,8 +243,7 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
         // 记录原始扩展参数，便于核对本轮扫描范围
         infoDetail(detail, "扩展参数 param_json=" + (paramJson == null ? "" : paramJson));
         Set<Long> excludePoolIds = AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds(paramJson);
-        Set<String> excludeSecurityTypes = AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
-                paramJson, DEFAULT_EXCLUDE_SECURITY_TYPES);
+        Set<String> excludeSecurityTypes = AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(paramJson);
         // 将扩展参数转换为债券池到主体依据池的映射
         List<long[]> outboundMappings = new ArrayList<>(parseParamMappings(paramJson, taskName));
         for (Long poolId : autoAdjustMapper.queryCompanyHistoricalPoolIds()) {

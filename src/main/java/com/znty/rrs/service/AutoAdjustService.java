@@ -36,7 +36,7 @@ import java.util.Set;
  *
  * 执行顺序：
  * 1. 合并扩展参数和关系配置中的扫描池，并应用 excludePoolIds 排除池
- * 2. 扫描 ip_pool_status 内已生效且状态为 D 或摘牌日早于截止日的债券（默认排除 crmw，crmw 池自动豁免）
+ * 2. 扫描 ip_pool_status 内已生效且状态为 D 或摘牌日早于截止日的债券（按扩展参数排除指定证券类型，crmw 池自动豁免 crmw）
  * 3. 按到期任务的开关处理 Excel 保护，跳过命中调出限制池或已提前出池的记录
  * 4. 软删除池状态成功后写入自动出池日志并统计实际出池数量
  * 5. 返回本轮扫描、出池和未处理数量
@@ -57,9 +57,6 @@ public class AutoAdjustService implements RrsScheduledTask {
     /** 任务默认展示名称 */
     private static final String DEFAULT_TASK_NAME = "到期证券自动出池（排除crmw类型）";
 
-    /** 未配置 excludeSecurityTypes 时默认排除的证券类型 */
-    private static final Set<String> DEFAULT_EXCLUDE_SECURITY_TYPES = Collections.singleton("crmw");
-
     /** 配置页和运行日志共用同一条到期出池说明 */
     private static final String EXPIRY_SOURCE_RULE = ExcelPoolExclusionService.PROTECT_EXCEL_ON_EXPIRY
             ? "先按在池记录 ID 剔除 Excel 保护项，再" : "不区分入池来源，";
@@ -75,11 +72,11 @@ public class AutoAdjustService implements RrsScheduledTask {
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：分别扫描 15（债券禁止库）、16（观察池）中的到期债券候选\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "poolIds（到期出池扫描池）：可选；与投资池「关系配置 → 自动调出规则」中绑定本任务的池取并集后扫描\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "excludePoolIds（排除池 ID）：可选数字数组，例如 <code>{\"excludePoolIds\":[16,23]}</code>；命中的目标池即使在 poolIds 或关系配置中也会跳过\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "excludeSecurityTypes（排除证券类型）：可选字符串数组，未配置时默认排除 <code>[\"crmw\"]</code>；例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型；显式传 <code>[]</code> 可取消默认排除\n"
+                    + PARAM_HELP_TOOLTIP_PREFIX + "excludeSecurityTypes（排除证券类型）：可选字符串数组，配置页默认预填 <code>[\"crmw\"]</code>；例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型；未传或传 <code>[]</code> 时后端不排除\n"
                     + "maturityOffsetDays（到期日期偏移天数）：可选，不配置时仅按证券状态为 D 判定；配置时须为 int 范围内的整数，允许 0 和负数\n"
                     + "天数含义：配置后按数据库当前日期减去该天数比较摘牌日（不含截止当天）。1=早于昨天（T-2），0=早于今天，3=早于三天前，-1=早于明天\n"
                     + "扫描范围：扩展参数 poolIds 与投资池关系配置绑定本任务的池取并集；并集为空时本轮失败\n"
-                    + "候选查询：扫描 ip_pool_status 中已生效且未删除的债券（默认排除 crmw 类型，含 ABS；pool_type=crmw 的池豁免 crmw）。证券状态为 D 时进入候选；配置 maturityOffsetDays 后，摘牌日早于截止日也会进入候选\n"
+                    + "候选查询：扫描 ip_pool_status 中已生效且未删除的债券（含 ABS；按 excludeSecurityTypes 排除指定类型，pool_type=crmw 的池豁免 crmw）。证券状态为 D 时进入候选；配置 maturityOffsetDays 后，摘牌日早于截止日也会进入候选\n"
                     + "CRMW 组合池：ip_pool_status_crmw 中的凭证与标的组合由“CRMW到期自动出池”任务处理\n"
                     + "最终出池：" + EXPIRY_SOURCE_RULE + "跳过缺少证券编码或命中调出限制池的记录\n"
                     + "执行方式：直接生效，不走审批；仅软删除成功才写日志并计入影响条数\n"
@@ -136,10 +133,10 @@ public class AutoAdjustService implements RrsScheduledTask {
     }
 
     /**
-     * 向配置页提供本任务默认预填的扩展参数
+     * 向配置页提供本任务默认预填的扩展参数（仅用于前端预填，不影响后端解析）
      *
      * 执行顺序：
-     * 1. 返回默认排除池空数组和默认排除 crmw 类型的扩展参数映射
+     * 1. 返回预填的排除池空数组和排除 crmw 类型的扩展参数映射
      *
      * @return 默认扩展参数
      */
@@ -228,8 +225,7 @@ public class AutoAdjustService implements RrsScheduledTask {
         String paramJson = resolveParamJson(detail);
         Integer maturityOffsetDays = AutoAdjustPoolScopeHelper.parseMaturityOffsetDays(paramJson);
         Set<Long> excludePoolIds = AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds(paramJson);
-        Set<String> excludeSecurityTypes = AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
-                paramJson, DEFAULT_EXCLUDE_SECURITY_TYPES);
+        Set<String> excludeSecurityTypes = AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(paramJson);
         String maturityRule = maturityOffsetDays == null
                 ? null : "摘牌日早于当前日期减去 " + maturityOffsetDays + " 天";
         // 查池配置和到期候选之前，先说明从哪张表查和哪些记录能出池
@@ -401,7 +397,7 @@ public class AutoAdjustService implements RrsScheduledTask {
         String condition = maturityOffsetDays == null
                 ? "证券状态为 D（未配置 maturityOffsetDays，不按摘牌日兜底）"
                 : "证券状态为 D 或" + maturityRule + "（数据库日期，maturityOffsetDays=" + maturityOffsetDays + "）";
-        infoDetail(detail, "扫描条件：扫描 ip_pool_status 中已生效且未删除的债券（含 ABS，默认排除 crmw 类型），"
+        infoDetail(detail, "扫描条件：扫描 ip_pool_status 中已生效且未删除的债券（含 ABS），"
                 + "按证券代码匹配 rrs_securityinfo，" + condition
                 + (excludeSecurityTypes.isEmpty() ? ""
                 : "；排除证券类型 excludeSecurityTypes=" + excludeSecurityTypes + "（pool_type=crmw 的池豁免 crmw）"));

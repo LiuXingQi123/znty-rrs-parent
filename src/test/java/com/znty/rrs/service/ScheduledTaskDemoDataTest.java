@@ -27,10 +27,10 @@ public class ScheduledTaskDemoDataTest {
             String row = Arrays.stream(sql.split("\\R"))
                     .filter(line -> line.contains("'" + taskCode + "'"))
                     .findFirst().orElse("");
-            assertThat(row).contains("\"poolIds\":[]", "\"exportEmptyPool\":true", "\"exportPoolWithoutHsName\":false",
-                    "\"outputDir\":null", "exportPoolWithoutHsName 默认 false");
+            assertThat(row).contains("\"poolIds\": []", "\"exportEmptyPool\": true", "\"exportPoolWithoutHsName\": false",
+                    "\"outputDir\": null", "exportPoolWithoutHsName 默认 false");
             if (HsPoolIncrementExcelExportService.TASK_CODE.equals(taskCode)) {
-                assertThat(row).contains("\"lookbackDays\":14", "\"initialStartTime\":\"2026-01-01 00:00:00\"");
+                assertThat(row).contains("\"lookbackDays\": 14", "\"initialStartTime\": \"2026-01-01 00:00:00\"");
             }
         }
     }
@@ -152,7 +152,7 @@ public class ScheduledTaskDemoDataTest {
         String row = Arrays.stream(sql.split("\\R"))
                 .filter(line -> line.startsWith("(17, 'company_observer_pool_sync'"))
                 .findFirst().orElse("");
-        assertThat(row).contains("'0 0 6 * * ?', 0, '{\"observePoolId\":16,\"keyObservePoolId\":23}'");
+        assertThat(row).contains("'0 0 6 * * ?', 0, '{\\n  \"observePoolId\": 16,\\n  \"keyObservePoolId\": 23\\n}'");
     }
 
     /** 校验全部 Demo 定时任务的执行实现均输出扫描条件。 */

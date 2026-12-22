@@ -78,9 +78,6 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
     /** 任务默认展示名称（名称即口径提示：ABS 债已整体移出本任务） */
     private static final String DEFAULT_TASK_NAME = "在池主体旗下债券自动入池（已排除ABS债）（仅债券）";
 
-    /** 未配置 excludeSecurityTypes 时默认排除的证券类型 */
-    private static final Set<String> DEFAULT_EXCLUDE_SECURITY_TYPES = Collections.singleton("crmw");
-
     /** 解析 param_json 用 */
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
@@ -106,7 +103,7 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
                     + PARAM_HELP_TOOLTIP_PREFIX + "bondTargetPoolId（债券入池目标池）：上述主体旗下符合条件的债券将自动写入该池\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "minDaysToMaturity：距摘牌日最少天数，须为非负整数；省略或填 0 时摘牌当天可入，填 1 时摘牌当天不入\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "excludePoolIds（排除池 ID）：可选数字数组，例如 <code>{\"excludePoolIds\":[16,23]}</code>；命中的目标债券池即使在参数、关系配置或自动并入范围内也会跳过\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "excludeSecurityTypes（排除证券类型）：可选字符串数组，未配置时默认排除 <code>[\"crmw\"]</code>；例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型；显式传 <code>[]</code> 可取消默认排除\n"
+                    + PARAM_HELP_TOOLTIP_PREFIX + "excludeSecurityTypes（排除证券类型）：可选字符串数组，配置页默认预填 <code>[\"crmw\"]</code>；例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型；未传或传 <code>[]</code> 时后端不排除\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "关系配置：在投资池「自动调入规则」中绑定本任务的池，会按同池映射并入扫描范围\n"
                     + "扫描范围：所有已有生效主体的普通池自动追加同池映射，再与参数及关系绑定池取并集；无映射时本轮无调整\n"
                     + "处理规则：主体已在主体池且生效时，将其旗下未退市、未到期且未在债券目标池的债券自动入池\n"
@@ -174,10 +171,10 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
     }
 
     /**
-     * 向配置页提供本任务默认预填的扩展参数
+     * 向配置页提供本任务默认预填的扩展参数（仅用于前端预填，不影响后端解析）
      *
      * 执行顺序：
-     * 1. 预填空的排除池 ID 和排除证券类型数组，保留已保存的字段和值
+     * 1. 预填空的排除池 ID 和排除 crmw 类型数组，保留已保存的字段和值
      *
      * @return 默认扩展参数
      */
@@ -266,8 +263,7 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
         infoDetail(detail, "扩展参数 param_json=" + (paramJson == null ? "" : paramJson));
         JsonNode params = parseParamObject(paramJson, TASK_CODE);
         Set<Long> excludePoolIds = AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds(paramJson);
-        Set<String> excludeSecurityTypes = AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
-                paramJson, DEFAULT_EXCLUDE_SECURITY_TYPES);
+        Set<String> excludeSecurityTypes = AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(paramJson);
         JsonNode minDays = params.get("minDaysToMaturity");
         int minDaysToMaturity = 0;
         if (minDays != null && !minDays.isNull()) {

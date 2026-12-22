@@ -46,13 +46,13 @@
 |---|---|---|---|
 | `bond_temp_code_replace` | 债券临时代码替换（仅债券） | `0 40 4,8,9,13,18,22 * * ?` | 每天 04:40、08:40、09:40、13:40、18:40、22:40 执行。无需参数；扫描 `rrs_temp_security_code.status=temporary` 且已由外部数据补齐 `security_code` 的记录，复用临时代码人工转正的完整分叉逻辑，操作来源记为 `job` |
 | `bond_security_type_change` | 债券类型变更（仅债券） | `0 0 22 * * ?` | 每天 22:00 执行。无需参数。以 `rrs_securityinfo.security_type` 为准，同步普通池、CRMW 池标的证券及已审批通过的调入调出流水中的债券类型 |
-| `security_expired_auto_out` | 到期证券自动出池（排除crmw类型） | `0 0 23 * * ?` | 每天 23:00 执行。`{"poolIds":[15],"excludeSecurityTypes":["crmw"]}`；`poolIds` 可选，Demo 为 `[15]`（债券禁止库），与投资池关系配置绑定本任务的池取并集，可选 `excludePoolIds` 排除指定池；扫描 `ip_pool_status` 中已生效且未删除的债券（含 ABS，默认排除 `crmw` 类型，`pool_type='crmw'` 的池自动豁免 `crmw`，显式传 `excludeSecurityTypes:[]` 可取消默认排除），默认仅按主档状态为 D 判为到期。可选配置 `maturityOffsetDays`（如 `1`）启用摘牌日早于截止日兜底；不区分入池来源，跳过命中调出限制池、已提前出池或缺少证券编码的记录 |
+| `security_expired_auto_out` | 到期证券自动出池（排除crmw类型） | `0 0 23 * * ?` | 每天 23:00 执行。`{"poolIds":[15],"excludeSecurityTypes":["crmw"]}`；`poolIds` 可选，Demo 为 `[15]`（债券禁止库），与投资池关系配置绑定本任务的池取并集，可选 `excludePoolIds` 排除指定池；扫描 `ip_pool_status` 中已生效且未删除的债券（含 ABS，按 `excludeSecurityTypes` 排除指定类型，配置页默认预填 `["crmw"]`，未传或传 `[]` 时后端不排除，`pool_type='crmw'` 的池自动豁免 `crmw`），默认仅按主档状态为 D 判为到期。可选配置 `maturityOffsetDays`（如 `1`）启用摘牌日早于截止日兜底；不区分入池来源，跳过命中调出限制池、已提前出池或缺少证券编码的记录 |
 | `crmw_expired_auto_out` | CRMW到期自动出池 | `0 5 23 * * ?` | 每天 23:05 执行。`{"poolIds":[18]}`；`poolIds` 可选，Demo 为 `[18]`（CRMW库），与关系配置绑定池取并集；扫描 `ip_pool_status_crmw` 中已生效且未删除的凭证与标的组合（含 ABS 债券作为标的的组合）；默认仅按凭证状态为 D 判为到期。可选配置 `maturityOffsetDays`（如 `1`）启用摘牌日早于截止日兜底；`ip_pool_status` 中的 CRMW 券由到期证券自动出池任务扫描。不区分入池来源，命中调出限制池则跳过 |
 | `company_outer_rating_not_aa_minus_auto_out` | 外评非AA-及以下主体自动出池（仅主体） | `0 10 23 * * ?` | Demo 扫描 17（黑名单质押库）。近一年最低认可外评为 AA 及以上、且未命中 15/23 留池条件及出池限制的主体自动调出，详见 7.2 节 |
 | `company_outer_rating_aa_minus_auto_in` | 外评AA-及以下主体自动入池（仅主体） | `0 15 23 * * ?` | Demo 调入 17（黑名单质押库）。尚未在目标池且命中 15、近一年最低认可外评为 AA- 及以下或命中 23 的主体通过校验后调入，详见 7.2 节 |
 | `company_inpool_bond_auto_in` | 在池主体旗下债券自动入池（已排除ABS债）（仅债券） | `0 1/10 * * * ?` | 普通债与 CRMW 入池，支持同池及跨池；`{"poolIds":[15,16,17,23],"minDaysToMaturity":0,"excludePoolIds":[],"excludeSecurityTypes":["crmw"]}` |
 | `company_abs_bond_auto_in` | 主体下ABS债券自动入库（区分已确认发行人和未确认发行人）（仅债券） | `0 5/10 * * * ?` | 独立核对 ABS 入池、出池及待确认提醒；支持 `excludePoolIds`、`excludeSecurityTypes` |
-| `company_not_in_pool_bond_auto_out` | 出池主体旗下债券自动出池（仅债券） | `0 3/10 * * * ?` | 目标池主体 Excel 调出生效或全部主体依据失效时，撤销符合条件的跟随记录；默认 `excludeSecurityTypes:["crmw"]`，详见 7.3 节 |
+| `company_not_in_pool_bond_auto_out` | 出池主体旗下债券自动出池（仅债券） | `0 3/10 * * * ?` | 目标池主体 Excel 调出生效或全部主体依据失效时，撤销符合条件的跟随记录；配置页默认预填 `excludeSecurityTypes:["crmw"]`，未传或传 `[]` 时后端不排除，详见 7.3 节 |
 | `bond_grade_inconformity_alert` | 不符合主体债入池规则提醒（含ABS债，担保债取快照担保人内评）（仅债券） | `0 0 1 * * ?` | 每天 01:00 执行。无需参数；扫描不符合当前主体债入池规则的在池信用债（**含 ABS 债**，不含境外债），排除受 Excel 入池保护的记录，生成待办供人工处理，不自动出池。**ABS 的评级主体在确认权益人时已固定到主档发行人字段，直接取主档 `inner_issuer_rating`，不查询入库快照**；**担保债可能对应多个担保人，主档 `guarantor_id` 为逗号多值串，按当前在池记录 `adjust_log_id` 的入库快照取当时选定的担保人，再查该担保人最新内评**。摘要区分**本轮命中** / **沿用已处理** / **本轮失效** / **仍待处理** |
 | `hs_pool_full_excel_export` | 恒生池全量数据导出（不含已到期） | `0 10 1 * * ?` | 每天 01:10 执行；`poolIds` 可限制叶子池，省略时导出全部叶子池；默认生成空池 Sheet；导出当前已生效的非主体证券及 CRMW，普通证券排除主档状态为 D 的记录，独立 CRMW 组合按在池状态导出 |
 | `hs_pool_full_including_expired_excel_export` | 恒生池全量数据导出（含已到期） | `0 20 1 * * ?` | 每天 01:20 执行；参数与不含已到期全量任务一致；普通证券不校验摘牌日，包含仍在池的已到期数据，独立 CRMW 组合不校验摘牌日 |
@@ -214,7 +214,7 @@ Demo 的「任务说明」保存在 `sys_scheduled_task.description`，最多 50
 3. 映射类任务（`company_inpool_bond_auto_in` / `company_not_in_pool_bond_auto_out`）把绑定池按**同池映射**追加，跨池 `mappings` 仍只来自参数。  
 4. 参数 JSON 非法仍失败；参数为空但关系配置有绑定池则只扫配置池；两边都空则本轮失败。  
 5. 恒生池导出、评级不符提醒、Wind 代码同步不走此并集。
-6. `security_expired_auto_out`、`company_inpool_bond_auto_in`、`company_not_in_pool_bond_auto_out`、`company_abs_bond_auto_in` 额外支持可选排除参数：`excludePoolIds`（数字数组，跳过命中的目标债券池；排除后无扫描池时本轮直接返回 0 条）与 `excludeSecurityTypes`（字符串数组，按证券主档/池状态 `security_type` 忽略大小写排除；当目标池 `pool_type='crmw'` 时自动豁免 `crmw` 类型，仅排除其余配置类型）。其中 `security_expired_auto_out`、`company_inpool_bond_auto_in`、`company_not_in_pool_bond_auto_out` 未配置时默认排除 `["crmw"]`，显式传 `[]` 可取消默认排除。
+6. `security_expired_auto_out`、`company_inpool_bond_auto_in`、`company_not_in_pool_bond_auto_out`、`company_abs_bond_auto_in` 额外支持可选排除参数：`excludePoolIds`（数字数组，跳过命中的目标债券池；排除后无扫描池时本轮直接返回 0 条）与 `excludeSecurityTypes`（字符串数组，按证券主档/池状态 `security_type` 忽略大小写排除；当目标池 `pool_type='crmw'` 时自动豁免 `crmw` 类型，仅排除其余配置类型）。其中 `security_expired_auto_out`、`company_inpool_bond_auto_in`、`company_not_in_pool_bond_auto_out` 的 `getParamDefaults()` 默认向前端配置页预填 `["crmw"]`，后端未收到或收到 `[]` 时不默认排除。
 
 ### 债券临时代码替换 `bond_temp_code_replace`（04:40、08:40、09:40、13:40、18:40、22:40）
 
@@ -252,7 +252,7 @@ Demo 的「任务说明」保存在 `sys_scheduled_task.description`，最多 50
 对应老系统 `AdjustRuleByExpired` + `AdjustPoolByRule.doAdjustOutByRule`：
 
 1. 主档 `security_status = 'D'` 直接纳入到期候选。`maturityOffsetDays` 为可选参数：不配置时仅按 `security_status = 'D'` 判断，不按摘牌日兜底；配置时，摘牌日 `delist_date` 须有值且严格早于数据库当前日期减去 `maturityOffsetDays` 天才会额外纳入候选。允许 int 范围内的整数（含 0 和负数）。显式 NULL、小数、字符串、布尔值、超范围整数或错误 JSON 会在扫描前报错。
-2. 扫描 `ip_pool_status` 中已生效且未删除的债券（含 ABS，默认排除 `crmw` 类型；`pool_type='crmw'` 的池自动豁免 `crmw`，可通过 `excludeSecurityTypes` 覆盖）。按证券代码关联 `rrs_securityinfo` 取证券状态和摘牌日。`ip_pool_status_crmw` 中的凭证与标的组合由 `crmw_expired_auto_out` 扫描。
+2. 扫描 `ip_pool_status` 中已生效且未删除的债券（含 ABS，按 `excludeSecurityTypes` 排除指定类型，配置页默认预填 `["crmw"]`，未传或传 `[]` 时后端不排除；`pool_type='crmw'` 的池自动豁免 `crmw`）。按证券代码关联 `rrs_securityinfo` 取证券状态和摘牌日。`ip_pool_status_crmw` 中的凭证与标的组合由 `crmw_expired_auto_out` 扫描。
 3. 不区分入池来源，Excel 调入、同批配套入池和 Excel 主体跟随补入的债券同样按到期规则出池。目标池若配置 `out_restrict`（老关系类型 12），扫描候选时同时判断该证券是否在任一限制池中。命中则跳过，并记录证券和跳过原因。
 4. 仅 `deletePoolStatusSoft` 按证券代码和目标池实际软删除生效记录后才写 `ip_adjust_log` 并计入影响条数；未删到时按已被其他处理提前出池跳过。
 5. 证券编码为空的候选记录只跳过，不影响其他证券继续处理。
