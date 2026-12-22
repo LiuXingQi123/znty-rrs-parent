@@ -124,6 +124,7 @@ public class BatchCompanyAdjustSubmitService {
                 }
                 if (AuditStatus.APPROVED.getCode().equals(log.getAuditStatus()) && log.getAuditTime() == null) {
                     log.setAuditTime(now);
+                    log.setEntryTime(now);
                 }
             }
             if (batchCompanyAdjustSubmitMapper.addAdjustLogs(chunk) != chunk.size()) {

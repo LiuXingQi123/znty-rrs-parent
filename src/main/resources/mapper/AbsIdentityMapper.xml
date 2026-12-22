@@ -396,6 +396,7 @@
         SET adjust_reason = #{adjustReason}
             , audit_status = '20'
             , audit_time = NOW()
+            , entry_time = NOW()
             , updt_time = NOW()
         WHERE id = #{id}
           AND adjust_type = '自动调整'

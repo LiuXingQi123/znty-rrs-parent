@@ -302,7 +302,9 @@ public class AutoAdjustService implements RrsScheduledTask {
                         sec.getSecurityCode(), poolId, AdjustMode.OUT.getCode());
                 sec.setAdjustBatchNo(batchNo);
                 sec.setSubmitTime(submitTime);
-                sec.setAuditTime(new Date());
+                Date now = new Date();
+                sec.setAuditTime(now);
+                sec.setEntryTime(now);
                 securityPoolAdjustMapper.addAdjustLog(sec);
                 poolCount++;
             }

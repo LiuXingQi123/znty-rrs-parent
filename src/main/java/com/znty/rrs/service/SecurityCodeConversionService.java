@@ -671,6 +671,7 @@ public class SecurityCodeConversionService {
         }
         log.setSubmitTime(now);
         log.setAuditTime(now);
+        log.setEntryTime(now);
         return log;
     }
 

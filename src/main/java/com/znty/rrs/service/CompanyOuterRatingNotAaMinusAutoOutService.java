@@ -498,7 +498,9 @@ public class CompanyOuterRatingNotAaMinusAutoOutService implements RrsScheduledT
         log.setAdjustReason(reason);
         log.setAdjustBatchNo(batchNo);
         log.setSubmitTime(submitTime);
-        log.setAuditTime(new Date());
+        Date now = new Date();
+        log.setAuditTime(now);
+        log.setEntryTime(now);
     }
 
     /**

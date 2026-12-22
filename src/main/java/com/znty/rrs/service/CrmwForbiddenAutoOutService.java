@@ -256,7 +256,9 @@ public class CrmwForbiddenAutoOutService implements RrsScheduledTask {
         row.setAdjustReason(ScheduledAdjustLogHelper.appendDetails(
                 ScheduledAdjustLogHelper.taskLabel(TASK_NAME), reasons.toArray(new String[0])));
         row.setSubmitTime(batchContext.getSubmitTime());
-        row.setAuditTime(new Date());
+        Date now = new Date();
+        row.setAuditTime(now);
+        row.setEntryTime(now);
         row.setAdjustBatchNo(batchContext.resolveCrmwBatchNo(row.getCrmwScode(), row.getSecurityCode(),
                 row.getTargetPoolId(), AdjustMode.OUT.getCode()));
         // 2. 通过任务的Spring代理进入事务，直接使用this调用不会经过事务拦截

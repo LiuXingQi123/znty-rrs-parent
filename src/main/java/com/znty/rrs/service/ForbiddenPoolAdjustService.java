@@ -1984,7 +1984,9 @@ public class ForbiddenPoolAdjustService {
                 IpAdjustLogBo logBo = buildAdjustLog(req, item, manualItem, shared);
                 logBo.setAdjustBatchNo(adjustBatchNo);
                 logBo.setAuditStatus(AuditStatus.APPROVED.getCode());
-                logBo.setAuditTime(new Date());
+                Date now = new Date();
+                logBo.setAuditTime(now);
+                logBo.setEntryTime(now);
                 forbiddenPoolAdjustMapper.addAdjustLog(logBo);
                 generatedIds.add(logBo.getId());
                 // 将提交附件绑定到新建调库日志
@@ -2094,7 +2096,9 @@ public class ForbiddenPoolAdjustService {
                 IpAdjustLogBo bo = buildAdjustLog(req, item, manualItem, shared);
                 bo.setAdjustBatchNo(adjustBatchNo);
                 bo.setAuditStatus(AuditStatus.APPROVED.getCode());
-                bo.setAuditTime(new Date());
+                Date now = new Date();
+                bo.setAuditTime(now);
+                bo.setEntryTime(now);
                 forbiddenPoolAdjustMapper.addAdjustLog(bo);
                 generatedIds.add(bo.getId());
                 // 将提交附件绑定到新建调库日志

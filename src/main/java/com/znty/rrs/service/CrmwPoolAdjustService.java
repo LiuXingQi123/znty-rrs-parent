@@ -1696,7 +1696,9 @@ public class CrmwPoolAdjustService {
                 IpAdjustLogBo logBo = buildAdjustLog(req, item, manualItem, shared);
                 logBo.setAdjustBatchNo(adjustBatchNo);
                 logBo.setAuditStatus(AuditStatus.APPROVED.getCode());
-                logBo.setAuditTime(new Date());
+                Date now = new Date();
+                logBo.setAuditTime(now);
+                logBo.setEntryTime(now);
                 crmwPoolAdjustMapper.addAdjustLog(logBo);
                 generatedIds.add(logBo.getId());
                 shared.submittedLogs.put(logBo.getId(), logBo);
@@ -1818,7 +1820,9 @@ public class CrmwPoolAdjustService {
                 IpAdjustLogBo bo = buildAdjustLog(req, item, manualItem, shared);
                 bo.setAdjustBatchNo(adjustBatchNo);
                 bo.setAuditStatus(AuditStatus.APPROVED.getCode());
-                bo.setAuditTime(new Date());
+                Date now = new Date();
+                bo.setAuditTime(now);
+                bo.setEntryTime(now);
                 crmwPoolAdjustMapper.addAdjustLog(bo);
                 generatedIds.add(bo.getId());
                 shared.submittedLogs.put(bo.getId(), bo);

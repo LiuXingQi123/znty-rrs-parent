@@ -871,7 +871,9 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
         candidate.setAdjustBatchNo(context.batchNoContext.resolveBondBatchNo(
                 abs.getSecurityCode(), pool.bondPoolId, adjustMode));
         candidate.setSubmitTime(context.batchNoContext.getSubmitTime());
-        candidate.setAuditTime(new Date());
+        Date now = new Date();
+        candidate.setAuditTime(now);
+        candidate.setEntryTime(now);
         return candidate;
     }
 

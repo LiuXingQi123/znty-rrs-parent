@@ -143,7 +143,9 @@ final class AutoAdjustRelationHelper {
                 "池关系触发：调入" + inboundLog.getTargetPoolName() + "后自动调出" + outPool.getPoolName());
         autoOutLog.setAdjustReason(reason);
         autoOutLog.setSubmitTime(inboundLog.getSubmitTime());
-        autoOutLog.setAuditTime(new Date());
+        Date now = new Date();
+        autoOutLog.setAuditTime(now);
+        autoOutLog.setEntryTime(now);
         return autoOutLog;
     }
 }
