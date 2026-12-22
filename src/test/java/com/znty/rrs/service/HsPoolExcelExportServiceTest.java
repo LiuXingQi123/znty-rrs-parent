@@ -75,8 +75,10 @@ public class HsPoolExcelExportServiceTest {
             assertThat(Paths.get(filePath).isAbsolute()).isTrue();
             assertThat(Paths.get(filePath).getFileName().toString()).isEqualTo("hs_pool_full.xlsx");
             assertThat(Paths.get(filePath).getParent().getFileName().toString()).matches("\\d{8}");
-            assertThat(Paths.get(filePath).getParent().resolve("bak")).doesNotExist();
-            assertThat(result.getDetailLog()).doesNotContain("历史备份=");
+            Path firstBackup = Paths.get(result.getDetailLog().split("，历史备份=", 2)[1].split("，Sheet=", 2)[0]);
+            assertThat(firstBackup.getParent()).isEqualTo(Paths.get(filePath).getParent().resolve("bak"));
+            assertThat(firstBackup.getFileName().toString()).matches("hs_pool_full_\\d{8}_\\d{6}(_\\d+)?\\.xlsx");
+            assertThat(Files.readAllBytes(firstBackup)).isEqualTo(Files.readAllBytes(Paths.get(filePath)));
             try (XSSFWorkbook workbook = new XSSFWorkbook(new FileInputStream(filePath))) {
                 assertThat(workbook.getNumberOfSheets()).isEqualTo(2);
                 assertThat(workbook.getSheet("恒生债池").getRow(0).getCell(0).getStringCellValue()).isEqualTo("证券名称");
@@ -93,7 +95,7 @@ public class HsPoolExcelExportServiceTest {
         }
     }
 
-    /** 验证同日多次导出覆盖固定主文件，分别归档旧版并记录历史备份路径 */
+    /** 验证同日多次导出覆盖固定主文件，且每次执行都会将本次文件备份至 bak 目录 */
     @Test
     public void repeatedFullExportsShouldReplaceFixedFileAndKeepPreviousVersions() throws Exception {
         HsPoolExcelExportMapper exportMapper = mock(HsPoolExcelExportMapper.class);
@@ -126,16 +128,21 @@ public class HsPoolExcelExportServiceTest {
             ScheduledTaskResult third = service.execute();
             assertThat(third.isSuccess()).isTrue();
             assertThat(third.getMessage()).isEqualTo(first.getMessage());
-            assertThat(Files.readAllBytes(filePath)).isNotEqualTo(secondVersion);
+            byte[] thirdVersion = Files.readAllBytes(filePath);
+            assertThat(thirdVersion).isNotEqualTo(secondVersion);
 
-            Path firstBackup = Paths.get(second.getDetailLog().split("，历史备份=", 2)[1].split("，Sheet=", 2)[0]);
-            Path secondBackup = Paths.get(third.getDetailLog().split("，历史备份=", 2)[1].split("，Sheet=", 2)[0]);
+            Path firstBackup = Paths.get(first.getDetailLog().split("，历史备份=", 2)[1].split("，Sheet=", 2)[0]);
+            Path secondBackup = Paths.get(second.getDetailLog().split("，历史备份=", 2)[1].split("，Sheet=", 2)[0]);
+            Path thirdBackup = Paths.get(third.getDetailLog().split("，历史备份=", 2)[1].split("，Sheet=", 2)[0]);
             assertThat(firstBackup).isNotEqualTo(secondBackup);
+            assertThat(secondBackup).isNotEqualTo(thirdBackup);
             assertThat(firstBackup.getParent()).isEqualTo(filePath.getParent().resolve("bak"));
             assertThat(secondBackup.getParent()).isEqualTo(firstBackup.getParent());
+            assertThat(thirdBackup.getParent()).isEqualTo(firstBackup.getParent());
             assertThat(firstBackup.getFileName().toString()).matches("hs_pool_full_\\d{8}_\\d{6}(_\\d+)?\\.xlsx");
             assertThat(Files.readAllBytes(firstBackup)).isEqualTo(firstVersion);
             assertThat(Files.readAllBytes(secondBackup)).isEqualTo(secondVersion);
+            assertThat(Files.readAllBytes(thirdBackup)).isEqualTo(thirdVersion);
         } finally {
             deleteDirectory(outputDir);
         }
@@ -152,6 +159,7 @@ public class HsPoolExcelExportServiceTest {
             assertThat(first.isSuccess()).isTrue();
             Path filePath = Paths.get(first.getMessage().substring(first.getMessage().indexOf('：') + 1));
             byte[] currentVersion = Files.readAllBytes(filePath);
+            deleteDirectory(filePath.resolveSibling("bak"));
             Files.write(filePath.resolveSibling("bak"), new byte[0]);
 
             ScheduledTaskResult failed = service.execute();

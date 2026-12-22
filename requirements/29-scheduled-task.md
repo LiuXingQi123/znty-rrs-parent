@@ -10,7 +10,7 @@
 - 增量任务已预留交易日日期列表入口；当前列表固定为空，表示尚未启用过滤，因此交易日和非交易日均正常执行。交易日数据源、查询异常策略和非交易日强制执行配置后续确认。
 - 三个任务的「扩展参数」会预填缺失字段：`poolIds: []`（从全部叶子池中筛选）、`exportEmptyPool: true`（保留无数据池的 Sheet）、`exportPoolWithoutHsName: false`（跳过恒生池名称为空的池）、`outputDir: null`（使用 `rrs.hs-pool-export.storage-path`）。增量任务还会预填 `lookbackDays: 14`（`>= 0` 按自然日零点回推，`< 0` 如 `-999` 走上次成功时间水位）与 `initialStartTime: null`（仅 `lookbackDays < 0` 且首次执行前须按 `yyyy-MM-dd HH:mm:ss` 填写）。已保存的值优先，Demo 沿用预置参数。
 - `exportPoolWithoutHsName` 须填写 JSON 布尔值。省略或设为 `false` 时，跳过 `hs_pool_name` 为 NULL、空字符串或纯空白的池，即使 `poolIds` 显式包含该池。逐池生成工作簿时，过程日志会记下被跳过的投资池 ID、名称及原因。设为 `true` 时，恒生池名称为空的池使用投资池完整名称生成 Sheet。`exportEmptyPool` 设为 `false` 时跳过无数据的池。筛选后若未生成任何 Sheet，仍保留「（空池）」表头页。
-- 三个定时任务在 `输出根目录/yyyyMMdd` 下分别使用固定文件名 `hs_pool_full.xlsx`、`hs_pool_full_including_expired.xlsx`、`hs_pool_increment.xlsx`。同日再次导出时，先将旧主文件归档到同日 `bak` 目录，再替换主文件。历史文件使用 `任务文件前缀_yyyyMMdd_HHmmss.xlsx`，同秒重名时追加序号。只有发生归档时，完成日志才显示「历史备份」路径。FTP 暂未接入。
+- 三个定时任务在 `输出根目录/yyyyMMdd` 下分别使用固定文件名 `hs_pool_full.xlsx`、`hs_pool_full_including_expired.xlsx`、`hs_pool_increment.xlsx`。每次执行（含当日首次执行）都会先将本次生成的工作簿同步备份到同日 `bak` 目录，再替换主文件。历史文件使用 `任务文件前缀_yyyyMMdd_HHmmss.xlsx`，同秒重名时追加序号。完成日志显示本次「历史备份」路径。FTP 暂未接入。
 
 > 前端页面：`scheduled_task.html`  
 > 后端前缀：`/api/v1/scheduledTask`  

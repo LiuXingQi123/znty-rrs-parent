@@ -8,7 +8,7 @@ import org.springframework.stereotype.Service;
  * 执行顺序：
  * 1. 由 {@link AbstractHsPoolExcelExportService} 读取配置并确定要导出的叶子池
  * 2. 查询当前生效的普通证券和独立 CRMW 组合，按任务口径排除已到期的普通证券
- * 3. 按池生成恒生格式工作簿，写入主文件并归档已存在的旧版
+ * 3. 按池生成恒生格式工作簿，写入主文件并同步备份至 bak 目录
  */
 @Service
 public class HsPoolFullExcelExportService extends AbstractHsPoolExcelExportService {
@@ -42,7 +42,7 @@ public class HsPoolFullExcelExportService extends AbstractHsPoolExcelExportServi
                 + "poolIds（导出池范围）：可选；仅填写叶子池 ID 数组，未填写或空数组时导出全部叶子池。\n"
                 + "exportEmptyPool（是否生成空池 Sheet）：可选；默认 true，false 时跳过没有数据的池。\n"
                 + "exportPoolWithoutHsName（是否导出恒生池名称为空的池）：可选布尔值，默认 false，跳过这些池；设为 true 时使用投资池完整名称生成 Sheet。\n"
-                + "outputDir（导出根目录）：可选，默认 null，使用 rrs.hs-pool-export.storage-path。主文件写入 yyyyMMdd 目录，同日覆盖时旧版归档至 bak。\n"
+                + "outputDir（导出根目录）：可选，默认 null，使用 rrs.hs-pool-export.storage-path。主文件写入 yyyyMMdd 目录，每次执行同步备份至 bak。\n"
                 + "导出内容：当前已生效的非主体证券和 CRMW。普通证券排除主档状态为 D 的记录。独立 CRMW 组合沿用原导出范围。恒生池名称可用竖线配置多个 Sheet 名。";
     }
 
