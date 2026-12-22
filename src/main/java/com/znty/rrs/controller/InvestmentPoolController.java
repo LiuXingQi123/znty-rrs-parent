@@ -29,10 +29,10 @@ public class InvestmentPoolController {
     private InvestmentPoolService investmentPoolService;
 
     /**
-     * 查询全量投资池平铺列表，树层级关系由前端根据父子 ID 自行组装
+     * 按当前用户业务域查询投资池平铺列表，管理员（用户 1）查看全部，树层级关系由前端根据父子 ID 自行组装
      *
-     * @param req 空请求体
-     * @return 投资池信息列表
+     * @param req 当前登录用户 ID
+     * @return 当前用户可见的投资池信息列表
      */
     @PostMapping("/queryPoolList")
     public ApiResponse<List<InvestmentPoolDto>> queryPoolList(@RequestBody InvestmentPoolReq req) {
@@ -40,9 +40,9 @@ public class InvestmentPoolController {
     }
 
     /**
-     * 按投资池 ID 查询单个池的详情，含基础配置、关系配置及权限配置
+     * 按投资池 ID 查询单个池的详情，含基础配置、关系配置及权限配置，校验当前用户业务域权限
      *
-     * @param req 投资池 ID
+     * @param req 投资池 ID 和当前登录用户 ID
      * @return 投资池基础配置、关系配置及权限配置
      */
     @PostMapping("/queryPoolDetail")

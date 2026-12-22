@@ -3,8 +3,11 @@ package com.znty.rrs.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.znty.rrs.common.enums.EventType;
 import com.znty.rrs.entity.bo.InvestmentPoolBo;
+import com.znty.rrs.entity.investmentpool.InvestmentPoolDto;
 import com.znty.rrs.entity.investmentpool.InvestmentPoolReq;
+import com.znty.rrs.entity.mymatters.BusinessDomainDto;
 import com.znty.rrs.exception.BizException;
+import com.znty.rrs.mapper.BusinessPermissionMapper;
 import com.znty.rrs.mapper.InvestmentPoolMapper;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
@@ -325,5 +328,79 @@ public class InvestmentPoolServiceTest {
         when(mapper.queryRelationList(poolId)).thenReturn(Collections.emptyList());
         when(mapper.queryAutoRuleList(poolId)).thenReturn(Collections.emptyList());
         when(mapper.queryPermissionList(poolId)).thenReturn(Collections.emptyList());
+    }
+
+    /** 验证投资池列表按用户业务域过滤，管理员查看全部，无权限返回空列表 */
+    @Test
+    public void queryPoolListShouldFilterByBusinessDomain() {
+        InvestmentPoolMapper mapper = mock(InvestmentPoolMapper.class);
+        BusinessPermissionMapper permissionMapper = mock(BusinessPermissionMapper.class);
+        InvestmentPoolService service = buildService(mapper);
+        ReflectionTestUtils.setField(service, "businessPermissionMapper", permissionMapper);
+
+        InvestmentPoolBo bondPool = pool(1L);
+        bondPool.setPoolCategory("bond");
+        InvestmentPoolBo stockPool = pool(2L);
+        stockPool.setPoolCategory("stock");
+        InvestmentPoolBo fundPool = pool(3L);
+        fundPool.setPoolCategory("fund");
+        when(mapper.queryPoolList()).thenReturn(Arrays.asList(bondPool, stockPool, fundPool));
+
+        // 管理员返回全部业务域
+        when(permissionMapper.queryBusinessDomainList(1L)).thenReturn(Arrays.asList(
+                domain("bond"), domain("stock"), domain("fund")));
+        InvestmentPoolReq adminReq = new InvestmentPoolReq();
+        adminReq.setCurrentUserId("1");
+        List<InvestmentPoolDto> adminList = service.queryPoolList(adminReq);
+        assertThat(adminList).extracting(InvestmentPoolDto::getId).containsExactly(1L, 2L, 3L);
+
+        // 普通用户仅返回授权大类
+        when(permissionMapper.queryBusinessDomainList(10L)).thenReturn(Collections.singletonList(domain("stock")));
+        InvestmentPoolReq userReq = new InvestmentPoolReq();
+        userReq.setCurrentUserId("10");
+        List<InvestmentPoolDto> userList = service.queryPoolList(userReq);
+        assertThat(userList).extracting(InvestmentPoolDto::getId).containsExactly(2L);
+
+        // 无业务域权限返回空列表
+        when(permissionMapper.queryBusinessDomainList(20L)).thenReturn(Collections.emptyList());
+        InvestmentPoolReq emptyReq = new InvestmentPoolReq();
+        emptyReq.setCurrentUserId("20");
+        assertThat(service.queryPoolList(emptyReq)).isEmpty();
+    }
+
+    /** 验证投资池详情拒绝越权访问，授权用户可正常查询 */
+    @Test
+    public void queryPoolDetailShouldRejectUnauthorizedCategory() {
+        InvestmentPoolMapper mapper = mock(InvestmentPoolMapper.class);
+        BusinessPermissionMapper permissionMapper = mock(BusinessPermissionMapper.class);
+        InvestmentPoolService service = buildService(mapper);
+        ReflectionTestUtils.setField(service, "businessPermissionMapper", permissionMapper);
+
+        InvestmentPoolBo stockPool = pool(2L);
+        stockPool.setPoolCategory("stock");
+        when(mapper.queryPoolById(2L)).thenReturn(stockPool);
+        mockDetailLists(mapper, 2L);
+        when(permissionMapper.queryBusinessDomainList(10L)).thenReturn(Collections.singletonList(domain("bond")));
+        when(permissionMapper.queryBusinessDomainList(1L)).thenReturn(Arrays.asList(
+                domain("bond"), domain("stock"), domain("fund")));
+
+        InvestmentPoolReq userReq = new InvestmentPoolReq();
+        userReq.setId(2L);
+        userReq.setCurrentUserId("10");
+        assertThatThrownBy(() -> service.queryPoolDetail(userReq))
+                .isInstanceOf(BizException.class)
+                .hasMessage("当前用户无权查看该投资池");
+
+        InvestmentPoolReq adminReq = new InvestmentPoolReq();
+        adminReq.setId(2L);
+        adminReq.setCurrentUserId("1");
+        assertThat(service.queryPoolDetail(adminReq).getId()).isEqualTo(2L);
+    }
+
+    /** 构建业务域返回对象 */
+    private BusinessDomainDto domain(String code) {
+        BusinessDomainDto dto = new BusinessDomainDto();
+        dto.setBusinessDomain(code);
+        return dto;
     }
 }

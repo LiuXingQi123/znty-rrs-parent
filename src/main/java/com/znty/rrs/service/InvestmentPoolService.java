@@ -15,6 +15,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.znty.rrs.exception.BizException;
 import com.znty.rrs.entity.bo.SysScheduledTaskBo;
+import com.znty.rrs.entity.mymatters.BusinessDomainDto;
+import com.znty.rrs.mapper.BusinessPermissionMapper;
 import com.znty.rrs.mapper.InvestmentPoolMapper;
 import com.znty.rrs.mapper.ScheduledTaskMapper;
 import com.znty.rrs.entity.flow.FlowOptionDto;
@@ -60,6 +62,10 @@ public class InvestmentPoolService {
     /** 投资池数据访问组件 */
     @Resource
     private InvestmentPoolMapper investmentPoolMapper;
+
+    /** 页面业务入口查询组件，用于按用户业务域过滤可见投资池 */
+    @Resource
+    private BusinessPermissionMapper businessPermissionMapper;
 
     /** 定时任务配置（自动调入/调出绑定） */
     @Resource
@@ -117,14 +123,24 @@ public class InvestmentPoolService {
     /**
      * 查询投资池列表（树结构由前端组装）
      *
+     * 按当前用户业务域过滤可见投资池，管理员（用户 1）可查看全部
+     *
      * 执行顺序：
-     * 1. 读取投资池记录，将每条转换成前端组树使用的池选项后返回
+     * 1. 解析当前用户允许查看的投资池大类集合，无权限时直接返回空列表
+     * 2. 读取投资池记录并按大类过滤，将每条转换成前端组树使用的池选项后返回
      *
      * @param req 投资池的查询或维护请求
      * @return 投资池信息列表
      */
     public List<InvestmentPoolDto> queryPoolList(InvestmentPoolReq req) {
+        // 1. 解析当前用户可见的业务域集合
+        Set<String> allowedCategories = resolveAllowedPoolCategories(req.getCurrentUserId());
+        if (allowedCategories.isEmpty()) {
+            return Collections.emptyList();
+        }
+        // 2. 过滤当前用户可见大类的投资池并转换为接口返回对象
         return investmentPoolMapper.queryPoolList().stream()
+                .filter(pool -> allowedCategories.contains(pool.getPoolCategory()))
                 // 将投资池持久化对象转换为接口返回对象
                 .map(this::convertPool)
                 .collect(Collectors.toList());
@@ -163,32 +179,103 @@ public class InvestmentPoolService {
     /**
      * 查询投资池详情
      *
-     * 执行顺序：
-     * 1. 校验投资池 ID
-     * 2. 转换投资池对象
-     * 3. 填充关系配置
-     * 4. 填充自动规则配置
-     * 5. 填充权限配置
+     * 按当前用户业务域校验查看权限，管理员（用户 1）可查看全部
      *
-     * @param req 投资池的查询或维护请求
+     * 执行顺序：
+     * 1. 解析当前用户可见的业务域集合
+     * 2. 校验投资池 ID 并查询投资池
+     * 3. 校验当前用户是否有权限查看该投资池所属大类
+     * 4. 组装投资池详情及关联配置
+     *
+     * @param req 投资池 ID 和当前登录用户 ID
      * @return 投资池信息
      */
     public InvestmentPoolDto queryPoolDetail(InvestmentPoolReq req) {
-        // 1. 校验投资池 ID
+        // 1. 解析当前用户可见的业务域集合
+        Set<String> allowedCategories = resolveAllowedPoolCategories(req.getCurrentUserId());
+        // 2. 校验投资池 ID 并查询投资池
         Long poolId = requirePoolId(req);
         InvestmentPoolBo pool = investmentPoolMapper.queryPoolById(poolId);
         if (pool == null) {
             throw new BizException("投资池不存在");
         }
-        // 2. 转换投资池对象
+        // 3. 校验当前用户是否有权限查看该投资池所属大类
+        if (!allowedCategories.contains(pool.getPoolCategory())) {
+            throw new BizException("当前用户无权查看该投资池");
+        }
+        // 4. 组装投资池详情及关联配置
+        return buildPoolDetail(pool);
+    }
+
+    /**
+     * 按投资池 ID 查询并组装详情（供写操作返回最新状态，不重复校验查看权限）
+     *
+     * @param poolId 投资池 ID
+     * @return 投资池详情
+     */
+    private InvestmentPoolDto loadPoolDetail(Long poolId) {
+        InvestmentPoolBo pool = investmentPoolMapper.queryPoolById(poolId);
+        if (pool == null) {
+            throw new BizException("投资池不存在");
+        }
+        return buildPoolDetail(pool);
+    }
+
+    /**
+     * 组装投资池详情 DTO，填充关系、自动规则和权限配置
+     *
+     * @param pool 投资池基础记录
+     * @return 投资池完整详情
+     */
+    private InvestmentPoolDto buildPoolDetail(InvestmentPoolBo pool) {
+        // 1. 转换投资池对象
         InvestmentPoolDto dto = convertPool(pool);
-        // 3. 填充关系配置
+        // 2. 填充关系配置
         fillRelationConfig(dto);
-        // 4. 填充自动规则配置
+        // 3. 填充自动规则配置
         fillAutoRuleConfig(dto);
-        // 5. 填充权限配置
+        // 4. 填充权限配置
         fillPermissionConfig(dto);
         return dto;
+    }
+
+    /**
+     * 按当前用户业务域解析允许查看的投资池大类集合
+     *
+     * 管理员（用户 1）由 BusinessPermissionMapper 返回全部业务域（bond/fund/stock）
+     *
+     * 执行顺序：
+     * 1. 校验并转换当前用户 ID，无效时终止处理
+     * 2. 查询用户可访问的业务域列表
+     * 3. 收集去重后的业务域编码集合
+     *
+     * @param currentUserId 当前登录用户 ID
+     * @return 允许查看的投资池大类编码集合，无权限时为空集合
+     */
+    private Set<String> resolveAllowedPoolCategories(String currentUserId) {
+        // 1. 校验并解析当前用户 ID
+        if (currentUserId == null || !currentUserId.matches("[1-9][0-9]*")) {
+            throw new BizException("当前用户 ID 无效");
+        }
+        Long userId;
+        try {
+            userId = Long.valueOf(currentUserId);
+        } catch (NumberFormatException e) {
+            throw new BizException("当前用户 ID 无效");
+        }
+        // 2. 查询当前用户拥有的业务域权限
+        List<BusinessDomainDto> domains = businessPermissionMapper.queryBusinessDomainList(userId);
+        if (domains == null || domains.isEmpty()) {
+            return Collections.emptySet();
+        }
+        // 3. 收集可查看的投资池大类编码
+        Set<String> allowed = new HashSet<>();
+        for (BusinessDomainDto domain : domains) {
+            if (domain != null && domain.getBusinessDomain() != null) {
+                allowed.add(domain.getBusinessDomain());
+            }
+        }
+        return allowed;
     }
 
     /**
@@ -229,7 +316,8 @@ public class InvestmentPoolService {
                 investmentPoolMapper.addPoolEventByIds(descendantIds, operatorId, EventType.UPDATE.getCode());
             }
         }
-        return queryPoolDetail(req);
+        // 返回更新后的投资池详情
+        return loadPoolDetail(poolId);
     }
 
     /**
@@ -284,7 +372,8 @@ public class InvestmentPoolService {
                 addAutoRule(poolId, RuleType.AUTO_OUT.getCode(), ruleId, ruleDesc, operatorId);
             }
         }
-        return queryPoolDetail(req);
+        // 返回更新后的投资池详情
+        return loadPoolDetail(poolId);
     }
 
     /**
@@ -336,9 +425,8 @@ public class InvestmentPoolService {
             // 复制父级权限配置
             copyParentPermissionConfig(templatePool.getId(), rootPool.getId(), operatorId);
         }
-        InvestmentPoolReq detailReq = new InvestmentPoolReq();
-        detailReq.setId(rootPool.getId());
-        return queryPoolDetail(detailReq);
+        // 返回新建的顶级投资池详情
+        return loadPoolDetail(rootPool.getId());
     }
 
     /**
@@ -396,9 +484,8 @@ public class InvestmentPoolService {
             // 复制父级权限配置
             copyParentPermissionConfig(templatePool.getId(), childPool.getId(), operatorId);
         }
-        InvestmentPoolReq detailReq = new InvestmentPoolReq();
-        detailReq.setId(childPool.getId());
-        return queryPoolDetail(detailReq);
+        // 返回新建的子投资池详情
+        return loadPoolDetail(childPool.getId());
     }
 
     /**
@@ -622,7 +709,8 @@ public class InvestmentPoolService {
         investmentPoolMapper.deletePermissionByPoolId(poolId);
         // 3. 新增权限配置
         addPermissions(req, poolId, operatorId);
-        return queryPoolDetail(req);
+        // 返回更新后的投资池详情
+        return loadPoolDetail(poolId);
     }
 
     /**

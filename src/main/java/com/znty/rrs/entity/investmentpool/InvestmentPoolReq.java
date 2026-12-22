@@ -141,4 +141,7 @@ public class InvestmentPoolReq {
 
     /** 经办人 ID */
     private String operatorId;
+
+    /** 当前登录用户 ID（用于业务域权限控制） */
+    private String currentUserId;
 }
