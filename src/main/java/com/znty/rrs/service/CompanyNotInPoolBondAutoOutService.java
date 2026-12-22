@@ -28,6 +28,7 @@ import org.springframework.util.StringUtils;
 
 import javax.annotation.Resource;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -66,6 +67,9 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
     /** 数据库未提供名称时使用的任务名称 */
     private static final String DEFAULT_TASK_NAME = "出池主体旗下债券自动出池（仅债券）";
 
+    /** 未配置 excludeSecurityTypes 时默认排除的证券类型 */
+    private static final Set<String> DEFAULT_EXCLUDE_SECURITY_TYPES = Collections.singleton("crmw");
+
     /** 解析同池和跨池的扫描范围参数 */
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
@@ -84,6 +88,8 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
                     + PARAM_HELP_TOOLTIP_PREFIX + "mappings（跨池出池映射）：可选；用于债券当前所在池与主体应在池不一致的场景，可配置多组\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "bondPoolId（债券当前所在池）：扫描该池内的债券；命中条件后，债券从该池出库\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "companyPoolId（主体应在池）：用于检查债券发行主体是否仍在该池；主体不在该池时，债券才出库\n"
+                    + PARAM_HELP_TOOLTIP_PREFIX + "excludePoolIds（排除池 ID）：可选数字数组，例如 <code>{\"excludePoolIds\":[16,23]}</code>；命中的目标债券池即使在参数、关系配置或自动并入范围内也会跳过\n"
+                    + PARAM_HELP_TOOLTIP_PREFIX + "excludeSecurityTypes（排除证券类型）：可选字符串数组，未配置时默认排除 <code>[\"crmw\"]</code>；例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型；显式传 <code>[]</code> 可取消默认排除\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "关系配置：在投资池「自动调出规则」中绑定本任务的池，会按同池映射并入扫描范围\n"
                     + "扫描范围：扩展参数 poolIds/mappings 与投资池关系配置绑定本任务的池（按同池映射）取并集；并集为空时本轮失败\n"
                     + "处理规则：对可识别的主体跟随入池记录，目标池有生效的主体 Excel 调出或所有映射依据均失效时撤销\n"
@@ -148,6 +154,22 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
     @Override
     public String getParamHelp() {
         return PARAM_HELP;
+    }
+
+    /**
+     * 向配置页提供本任务默认预填的扩展参数
+     *
+     * 执行顺序：
+     * 1. 预填空的排除池 ID 和排除证券类型数组，保留已保存的字段和值
+     *
+     * @return 默认扩展参数
+     */
+    @Override
+    public Map<String, Object> getParamDefaults() {
+        Map<String, Object> defaults = new LinkedHashMap<>();
+        defaults.put("excludePoolIds", Collections.emptyList());
+        defaults.put("excludeSecurityTypes", Collections.singletonList("crmw"));
+        return defaults;
     }
 
     /**
@@ -223,6 +245,9 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
         String paramJson = resolveParamJson();
         // 记录原始扩展参数，便于核对本轮扫描范围
         infoDetail(detail, "扩展参数 param_json=" + (paramJson == null ? "" : paramJson));
+        Set<Long> excludePoolIds = AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds(paramJson);
+        Set<String> excludeSecurityTypes = AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
+                paramJson, DEFAULT_EXCLUDE_SECURITY_TYPES);
         // 将扩展参数转换为债券池到主体依据池的映射
         List<long[]> outboundMappings = new ArrayList<>(parseParamMappings(paramJson, taskName));
         for (Long poolId : autoAdjustMapper.queryCompanyHistoricalPoolIds()) {
@@ -252,10 +277,25 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
                 }
             }
         }
+        if (!excludePoolIds.isEmpty()) {
+            List<Long> excluded = new ArrayList<>();
+            companyPoolsByBondPool.keySet().removeIf(poolId -> {
+                if (excludePoolIds.contains(poolId)) {
+                    excluded.add(poolId);
+                    return true;
+                }
+                return false;
+            });
+            if (!excluded.isEmpty()) {
+                infoDetail(detail, "按 excludePoolIds 排除目标债券池：" + excluded);
+            }
+        }
         // 记录普通执行信息
         infoDetail(detail, "有效债券池数 " + companyPoolsByBondPool.size());
         // 记录普通执行信息
-        infoDetail(detail, "扫描条件：普通债跟随记录已生效，且目标池有主体 Excel 调出或发行主体已不在任一依据池");
+        infoDetail(detail, "扫描条件：普通债跟随记录已生效，且目标池有主体 Excel 调出或发行主体已不在任一依据池"
+                + (excludeSecurityTypes.isEmpty() ? ""
+                : "；排除证券类型 excludeSecurityTypes=" + excludeSecurityTypes + "（pool_type=crmw 的池豁免 crmw）"));
         ScheduledAdjustBatchNoContext batchNoContext = new ScheduledAdjustBatchNoContext();
         Date submitTime = batchNoContext.getSubmitTime();
         AutoOutSummary summary = new AutoOutSummary();
@@ -291,6 +331,25 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
             // Excel 独立入池继续保留，主体跟随记录按主体依据过滤
             bonds = ExcelPoolExclusionService.excludeProtectedRows(bonds, protectedStatusIds);
             bonds = decisions.filterOutbound(bonds, bondPoolId, companyPoolIds, activeCompanyPools);
+            Set<String> effectiveExcludedTypes = AutoAdjustPoolScopeHelper.effectiveExcludeSecurityTypes(
+                    excludeSecurityTypes, bondPool);
+            if (!effectiveExcludedTypes.isEmpty() && !bonds.isEmpty()) {
+                List<ScheduledAdjustCandidateDto> filtered = new ArrayList<>();
+                int typeExcluded = 0;
+                for (ScheduledAdjustCandidateDto bond : bonds) {
+                    if (bond != null && AutoAdjustPoolScopeHelper.isSecurityTypeExcluded(
+                            bond.getSecurityType(), effectiveExcludedTypes)) {
+                        typeExcluded++;
+                    } else {
+                        filtered.add(bond);
+                    }
+                }
+                if (typeExcluded > 0) {
+                    infoDetail(detail, "债券池[" + bondPool.getPoolName() + "](" + bondPoolId
+                            + ") 按 excludeSecurityTypes" + effectiveExcludedTypes + " 排除 " + typeExcluded + " 条");
+                }
+                bonds = filtered;
+            }
             List<Long> restrictPools = AutoAdjustRestrictHelper.resolveRelationPoolIds(
                     bondPoolId, RelationType.OUT_RESTRICT.getCode(), relations);
             List<Long> mutexPools = AutoAdjustRestrictHelper.resolveRelationPoolIds(

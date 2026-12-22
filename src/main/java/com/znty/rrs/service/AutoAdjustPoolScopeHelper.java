@@ -13,9 +13,11 @@ import org.springframework.util.StringUtils;
 
 import javax.annotation.Resource;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -176,6 +178,137 @@ public class AutoAdjustPoolScopeHelper {
             throw new BizException("maturityOffsetDays 须为 int 范围内的整数，当前: " + days);
         }
         return days.intValue();
+    }
+
+    /**
+     * 读取扩展参数中可选的排除池 ID 列表
+     *
+     * 执行顺序：
+     * 1. 解析扩展参数，未配置 excludePoolIds 或为 null 时返回空集合
+     * 2. 校验字段为数组且元素均为数字，去重保序返回
+     *
+     * @param paramJson 定时任务扩展参数原文
+     * @return 需排除的投资池 ID 集合，未配置时为空集合
+     */
+    public static Set<Long> parseOptionalExcludePoolIds(String paramJson) {
+        JsonNode root = parseParamJson(paramJson);
+        if (root == null) {
+            return Collections.emptySet();
+        }
+        JsonNode node = root.get("excludePoolIds");
+        if (node == null || node.isNull()) {
+            return Collections.emptySet();
+        }
+        if (!node.isArray()) {
+            throw new BizException("excludePoolIds 须为数字数组，示例 {\"excludePoolIds\":[16,23]}");
+        }
+        Set<Long> result = new LinkedHashSet<Long>();
+        for (JsonNode item : node) {
+            if (item == null || item.isNull() || !item.isNumber()) {
+                throw new BizException("excludePoolIds 元素须为数字，非法值: " + item
+                        + "；正确示例 {\"excludePoolIds\":[16,23]}");
+            }
+            result.add(item.asLong());
+        }
+        return result;
+    }
+
+    /**
+     * 读取扩展参数中可选的排除证券类型列表
+     *
+     * 执行顺序：
+     * 1. 解析扩展参数，未配置 excludeSecurityTypes 或为 null 时返回空集合
+     * 2. 校验字段为数组且元素均为非空字符串，去首尾空白并转小写去重保序返回
+     *
+     * @param paramJson 定时任务扩展参数原文
+     * @return 需排除的证券类型编码集合（小写），未配置时为空集合
+     */
+    public static Set<String> parseOptionalExcludeSecurityTypes(String paramJson) {
+        return parseOptionalExcludeSecurityTypes(paramJson, Collections.emptySet());
+    }
+
+    /**
+     * 读取扩展参数中可选的排除证券类型列表，未配置或为 null 时使用指定默认值
+     *
+     * 显式配置空数组 [] 时表示不排除任何类型，覆盖默认值
+     *
+     * 执行顺序：
+     * 1. 解析扩展参数，未配置 excludeSecurityTypes 或为 null 时返回默认集合
+     * 2. 校验字段为数组且元素均为非空字符串，去首尾空白并转小写去重保序返回
+     *
+     * @param paramJson 定时任务扩展参数原文
+     * @param defaultTypes 未配置或为 null 时使用的默认排除证券类型集合
+     * @return 需排除的证券类型编码集合（小写）
+     */
+    public static Set<String> parseOptionalExcludeSecurityTypes(String paramJson, Set<String> defaultTypes) {
+        Set<String> fallback = (defaultTypes == null || defaultTypes.isEmpty())
+                ? Collections.emptySet() : defaultTypes;
+        JsonNode root = parseParamJson(paramJson);
+        if (root == null) {
+            return fallback;
+        }
+        JsonNode node = root.get("excludeSecurityTypes");
+        if (node == null || node.isNull()) {
+            return fallback;
+        }
+        if (!node.isArray()) {
+            throw new BizException("excludeSecurityTypes 须为字符串数组，示例 {\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}");
+        }
+        Set<String> result = new LinkedHashSet<String>();
+        for (JsonNode item : node) {
+            if (item == null || item.isNull() || !item.isTextual() || !StringUtils.hasText(item.asText())) {
+                throw new BizException("excludeSecurityTypes 元素须为非空字符串，非法值: " + item);
+            }
+            result.add(item.asText().trim().toLowerCase(Locale.ROOT));
+        }
+        return result;
+    }
+
+    /**
+     * 计算目标池实际生效的排除证券类型集合
+     *
+     * 当目标池为 CRMW 库（pool_type = 'crmw'）时，自动豁免 excludeSecurityTypes 中的 "crmw"，
+     * 仅保留其余需排除的类型（例如 treasury_bond）
+     *
+     * 执行顺序：
+     * 1. 排除类型为空时直接返回空集合
+     * 2. 目标池类型为 crmw 且包含 crmw 排除项时，返回剔除 crmw 后的副本
+     * 3. 否则返回原排除集合
+     *
+     * @param excludeSecurityTypes 解析后的排除证券类型集合（小写）
+     * @param pool 目标投资池
+     * @return 对该目标池实际生效的排除证券类型集合（小写）
+     */
+    public static Set<String> effectiveExcludeSecurityTypes(Set<String> excludeSecurityTypes,
+                                                            InvestmentPoolBo pool) {
+        if (excludeSecurityTypes == null || excludeSecurityTypes.isEmpty()) {
+            return Collections.emptySet();
+        }
+        if (CompanyBondSyncPolicy.isCrmwCombinationPool(pool) && excludeSecurityTypes.contains("crmw")) {
+            Set<String> filtered = new LinkedHashSet<String>(excludeSecurityTypes);
+            filtered.remove("crmw");
+            return filtered;
+        }
+        return excludeSecurityTypes;
+    }
+
+    /**
+     * 判断证券类型是否命中目标池生效的排除集合
+     *
+     * 执行顺序：
+     * 1. 排除集合为空或证券类型为空时返回 false
+     * 2. 去除首尾空白并转小写后检查是否包含在排除集合中
+     *
+     * @param securityType 证券类型编码
+     * @param effectiveExcludedTypes 目标池实际生效的排除证券类型集合（小写）
+     * @return true=应排除，false=不排除
+     */
+    public static boolean isSecurityTypeExcluded(String securityType, Set<String> effectiveExcludedTypes) {
+        if (effectiveExcludedTypes == null || effectiveExcludedTypes.isEmpty()
+                || !StringUtils.hasText(securityType)) {
+            return false;
+        }
+        return effectiveExcludedTypes.contains(securityType.trim().toLowerCase(Locale.ROOT));
     }
 
     /**

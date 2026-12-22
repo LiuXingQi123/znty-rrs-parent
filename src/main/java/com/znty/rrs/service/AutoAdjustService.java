@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import javax.annotation.Resource;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -31,11 +32,11 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 到期证券自动出池
+ * 到期证券自动出池（排除crmw类型）
  *
  * 执行顺序：
- * 1. 合并扩展参数和关系配置中的扫描池
- * 2. 扫描 ip_pool_status 内已生效且状态为 D 或摘牌日早于截止日的债券（含 ABS、CRMW）
+ * 1. 合并扩展参数和关系配置中的扫描池，并应用 excludePoolIds 排除池
+ * 2. 扫描 ip_pool_status 内已生效且状态为 D 或摘牌日早于截止日的债券（默认排除 crmw，crmw 池自动豁免）
  * 3. 按到期任务的开关处理 Excel 保护，跳过命中调出限制池或已提前出池的记录
  * 4. 软删除池状态成功后写入自动出池日志并统计实际出池数量
  * 5. 返回本轮扫描、出池和未处理数量
@@ -54,7 +55,10 @@ public class AutoAdjustService implements RrsScheduledTask {
     private static final String AUTO_ADJUSTER_NAME = "系统";
 
     /** 任务默认展示名称 */
-    private static final String DEFAULT_TASK_NAME = "到期证券自动出池";
+    private static final String DEFAULT_TASK_NAME = "到期证券自动出池（排除crmw类型）";
+
+    /** 未配置 excludeSecurityTypes 时默认排除的证券类型 */
+    private static final Set<String> DEFAULT_EXCLUDE_SECURITY_TYPES = Collections.singleton("crmw");
 
     /** 配置页和运行日志共用同一条到期出池说明 */
     private static final String EXPIRY_SOURCE_RULE = ExcelPoolExclusionService.PROTECT_EXCEL_ON_EXPIRY
@@ -64,16 +68,18 @@ public class AutoAdjustService implements RrsScheduledTask {
      * 本任务扩展参数说明（配置页按行拆成列表展示）
      */
     private static final String PARAM_HELP =
-            "参数格式：JSON 对象，例如 <code>{\"poolIds\":[15],\"maturityOffsetDays\":1}</code>；也可不填 poolIds，仅扫描投资池关系配置中绑定了本任务的池\n"
+            "参数格式：JSON 对象，例如 <code>{\"poolIds\":[15],\"excludeSecurityTypes\":[\"crmw\"],\"maturityOffsetDays\":1}</code>；也可不填 poolIds，仅扫描投资池关系配置中绑定了本任务的池\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "数组写法（单池）：<code>{\"poolIds\":[15]}</code>\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：扫描 15（债券禁止库）中已生效且未删除的债券，找出到期候选\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "数组写法（多池）：<code>{\"poolIds\":[15,16]}</code>\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：分别扫描 15（债券禁止库）、16（观察池）中的到期债券候选\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "poolIds（到期出池扫描池）：可选；与投资池「关系配置 → 自动调出规则」中绑定本任务的池取并集后扫描\n"
+                    + PARAM_HELP_TOOLTIP_PREFIX + "excludePoolIds（排除池 ID）：可选数字数组，例如 <code>{\"excludePoolIds\":[16,23]}</code>；命中的目标池即使在 poolIds 或关系配置中也会跳过\n"
+                    + PARAM_HELP_TOOLTIP_PREFIX + "excludeSecurityTypes（排除证券类型）：可选字符串数组，未配置时默认排除 <code>[\"crmw\"]</code>；例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型；显式传 <code>[]</code> 可取消默认排除\n"
                     + "maturityOffsetDays（到期日期偏移天数）：可选，不配置时仅按证券状态为 D 判定；配置时须为 int 范围内的整数，允许 0 和负数\n"
                     + "天数含义：配置后按数据库当前日期减去该天数比较摘牌日（不含截止当天）。1=早于昨天（T-2），0=早于今天，3=早于三天前，-1=早于明天\n"
                     + "扫描范围：扩展参数 poolIds 与投资池关系配置绑定本任务的池取并集；并集为空时本轮失败\n"
-                    + "候选查询：扫描 ip_pool_status 中已生效且未删除的债券（含 ABS、CRMW）。证券状态为 D 时进入候选；配置 maturityOffsetDays 后，摘牌日早于截止日也会进入候选\n"
+                    + "候选查询：扫描 ip_pool_status 中已生效且未删除的债券（默认排除 crmw 类型，含 ABS；pool_type=crmw 的池豁免 crmw）。证券状态为 D 时进入候选；配置 maturityOffsetDays 后，摘牌日早于截止日也会进入候选\n"
                     + "CRMW 组合池：ip_pool_status_crmw 中的凭证与标的组合由“CRMW到期自动出池”任务处理\n"
                     + "最终出池：" + EXPIRY_SOURCE_RULE + "跳过缺少证券编码或命中调出限制池的记录\n"
                     + "执行方式：直接生效，不走审批；仅软删除成功才写日志并计入影响条数\n"
@@ -127,6 +133,22 @@ public class AutoAdjustService implements RrsScheduledTask {
     @Override
     public String getParamHelp() {
         return PARAM_HELP;
+    }
+
+    /**
+     * 向配置页提供本任务默认预填的扩展参数
+     *
+     * 执行顺序：
+     * 1. 返回默认排除池空数组和默认排除 crmw 类型的扩展参数映射
+     *
+     * @return 默认扩展参数
+     */
+    @Override
+    public Map<String, Object> getParamDefaults() {
+        Map<String, Object> defaults = new LinkedHashMap<>();
+        defaults.put("excludePoolIds", Collections.emptyList());
+        defaults.put("excludeSecurityTypes", Collections.singletonList("crmw"));
+        return defaults;
     }
 
     /**
@@ -188,11 +210,11 @@ public class AutoAdjustService implements RrsScheduledTask {
      * 按扫描池处理到期证券
      *
      * 执行顺序：
-     * 1. 读取到期偏移天数，打印扫描条件，再合并扫描池
+     * 1. 读取到期偏移天数、排除池和排除证券类型，打印扫描条件，合并扫描池并剔除排除池
      * 2. 读取投资池信息
      * 3. 准备本轮批次和提交时间
      * 4. 读取池关系配置
-     * 5. 逐池查询到期候选，同时标记调出限制命中结果
+     * 5. 逐池查询到期候选，按目标池过滤排除证券类型并标记调出限制命中结果
      * 6. 跳过缺少证券代码或命中限制的候选
      * 7. 软删可调出的记录，实际删到才写出池日志
      * 8. 统计各池实际出池和未处理数量
@@ -202,17 +224,37 @@ public class AutoAdjustService implements RrsScheduledTask {
      * @return 本轮到期证券出池汇总
      */
     private AutoOutSummary doAutoOutExpired(String taskName, TaskDetailLog detail) {
-        // 1. 读取本轮扩展参数，解析可选日期偏移并合并待扫描池
+        // 1. 读取本轮扩展参数，解析可选日期偏移、排除条件并合并待扫描池
         String paramJson = resolveParamJson(detail);
         Integer maturityOffsetDays = AutoAdjustPoolScopeHelper.parseMaturityOffsetDays(paramJson);
+        Set<Long> excludePoolIds = AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds(paramJson);
+        Set<String> excludeSecurityTypes = AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
+                paramJson, DEFAULT_EXCLUDE_SECURITY_TYPES);
         String maturityRule = maturityOffsetDays == null
                 ? null : "摘牌日早于当前日期减去 " + maturityOffsetDays + " 天";
         // 查池配置和到期候选之前，先说明从哪张表查和哪些记录能出池
-        logExecutionRules(detail, maturityRule, maturityOffsetDays);
-        List<Long> poolIds = poolScopeHelper.resolveUnionPoolIds(
-                paramJson, TASK_CODE, RuleType.AUTO_OUT.getCode(), detail);
+        logExecutionRules(detail, maturityRule, maturityOffsetDays, excludePoolIds, excludeSecurityTypes);
+        List<Long> poolIds = new ArrayList<>(poolScopeHelper.resolveUnionPoolIds(
+                paramJson, TASK_CODE, RuleType.AUTO_OUT.getCode(), detail));
+        if (!excludePoolIds.isEmpty()) {
+            List<Long> excluded = new ArrayList<>();
+            poolIds.removeIf(id -> {
+                if (excludePoolIds.contains(id)) {
+                    excluded.add(id);
+                    return true;
+                }
+                return false;
+            });
+            if (!excluded.isEmpty()) {
+                infoDetail(detail, "按 excludePoolIds 排除目标池：" + excluded);
+            }
+        }
         // 写 INFO 级过程日志并同步控制台
         infoDetail(detail, "扫描范围：目标池编号 " + poolIds);
+        if (poolIds.isEmpty()) {
+            infoDetail(detail, "排除后无可扫描目标池，本轮不处理");
+            return new AutoOutSummary();
+        }
         // 2. 读取投资池信息
         Map<Long, InvestmentPoolBo> poolMap = new HashMap<>();
         List<InvestmentPoolBo> poolList = investmentPoolMapper.queryPoolList();
@@ -248,11 +290,29 @@ public class AutoAdjustService implements RrsScheduledTask {
             if (!protectedStatusIds.isEmpty()) {
                 expiredList = ExcelPoolExclusionService.excludeProtectedRows(expiredList, protectedStatusIds);
             }
+            Set<String> effectiveExcludedTypes = AutoAdjustPoolScopeHelper.effectiveExcludeSecurityTypes(
+                    excludeSecurityTypes, pool);
+            int typeExcludedCount = 0;
+            if (!effectiveExcludedTypes.isEmpty() && expiredList != null && !expiredList.isEmpty()) {
+                List<ScheduledAdjustCandidateDto> filtered = new ArrayList<>();
+                for (ScheduledAdjustCandidateDto item : expiredList) {
+                    if (item != null && AutoAdjustPoolScopeHelper.isSecurityTypeExcluded(
+                            item.getSecurityType(), effectiveExcludedTypes)) {
+                        typeExcludedCount++;
+                    } else {
+                        filtered.add(item);
+                    }
+                }
+                expiredList = filtered;
+            }
             int candidateCount = expiredList == null ? 0 : expiredList.size();
             // 写 INFO 级过程日志并同步控制台
             infoDetail(detail, "扫描结果：池【" + pool.getPoolName() + "】到期命中 "
-                    + matchedCount + " 条" + (ExcelPoolExclusionService.PROTECT_EXCEL_ON_EXPIRY
-                    ? "，Excel 保护跳过 " + (matchedCount - candidateCount) + " 条" : ""));
+                    + matchedCount + " 条"
+                    + (ExcelPoolExclusionService.PROTECT_EXCEL_ON_EXPIRY
+                    ? "，Excel 保护跳过 " + (matchedCount - candidateCount - typeExcludedCount) + " 条" : "")
+                    + (typeExcludedCount > 0
+                    ? "，排除证券类型" + effectiveExcludedTypes + "跳过 " + typeExcludedCount + " 条" : ""));
             if (expiredList == null || expiredList.isEmpty()) {
                 summary.addPool(poolId, pool.getPoolName(), 0, 0, 0);
                 continue;
@@ -329,16 +389,22 @@ public class AutoAdjustService implements RrsScheduledTask {
      * @param detail 过程日志
      * @param maturityRule 本轮摘牌日判断说明，未启用时为 null
      * @param maturityOffsetDays 本轮到期偏移天数，未启用时为 null
+     * @param excludePoolIds 本轮排除的目标池 ID 集合
+     * @param excludeSecurityTypes 本轮生效的排除证券类型集合（小写）
      */
-    private void logExecutionRules(TaskDetailLog detail, String maturityRule, Integer maturityOffsetDays) {
+    private void logExecutionRules(TaskDetailLog detail, String maturityRule, Integer maturityOffsetDays,
+                                   Set<Long> excludePoolIds, Set<String> excludeSecurityTypes) {
         // 1. 说明扩展参数和投资池配置都会影响本轮扫描范围
-        infoDetail(detail, "扫描范围：合并扩展参数 poolIds 和投资池绑定");
+        infoDetail(detail, "扫描范围：合并扩展参数 poolIds 和投资池绑定"
+                + (excludePoolIds.isEmpty() ? "" : "，排除池 excludePoolIds=" + excludePoolIds));
         // 2. 写明证券主档及到期条件
         String condition = maturityOffsetDays == null
                 ? "证券状态为 D（未配置 maturityOffsetDays，不按摘牌日兜底）"
                 : "证券状态为 D 或" + maturityRule + "（数据库日期，maturityOffsetDays=" + maturityOffsetDays + "）";
-        infoDetail(detail, "扫描条件：扫描 ip_pool_status 中已生效且未删除的债券（含 ABS、CRMW），"
-                + "按证券代码匹配 rrs_securityinfo，" + condition);
+        infoDetail(detail, "扫描条件：扫描 ip_pool_status 中已生效且未删除的债券（含 ABS，默认排除 crmw 类型），"
+                + "按证券代码匹配 rrs_securityinfo，" + condition
+                + (excludeSecurityTypes.isEmpty() ? ""
+                : "；排除证券类型 excludeSecurityTypes=" + excludeSecurityTypes + "（pool_type=crmw 的池豁免 crmw）"));
         // 3. 区分查到的到期债券和实际能出池的记录
         infoDetail(detail, "最终出池范围：" + EXPIRY_SOURCE_RULE
                 + "跳过缺少证券编码或命中调出限制池的记录，软删除成功才写调库记录并计入实际出池");

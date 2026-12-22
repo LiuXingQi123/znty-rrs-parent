@@ -12,6 +12,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -62,6 +64,61 @@ public class AutoAdjustPoolScopeHelperTest {
                 .isInstanceOf(BizException.class);
         assertThatThrownBy(() -> AutoAdjustPoolScopeHelper.parseOptionalPoolIds("{\"poolIds\":'123'}"))
                 .isInstanceOf(BizException.class);
+    }
+
+    /** 排除池 ID 和排除证券类型支持省略、空数组和合法值，CRMW 池自动豁免 crmw 类型 */
+    @Test
+    public void parseExcludeParamsAndEffectiveCrmwRuleShouldWork() {
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds(null)).isEmpty();
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds("{}")).isEmpty();
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds("{\"excludePoolIds\":null}")).isEmpty();
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds("{\"excludePoolIds\":[16,23,16]}"))
+                .containsExactly(16L, 23L);
+        assertThatThrownBy(() -> AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds("{\"excludePoolIds\":16}"))
+                .isInstanceOf(BizException.class).hasMessageContaining("excludePoolIds");
+        assertThatThrownBy(() -> AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds("{\"excludePoolIds\":[\"16\"]}"))
+                .isInstanceOf(BizException.class).hasMessageContaining("excludePoolIds");
+
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(null)).isEmpty();
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes("{}")).isEmpty();
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes("{\"excludeSecurityTypes\":null}")).isEmpty();
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
+                "{\"excludeSecurityTypes\":[\" CRMW \",\"Treasury_Bond\",\"crmw\"]}")).containsExactly("crmw", "treasury_bond");
+        assertThatThrownBy(() -> AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
+                "{\"excludeSecurityTypes\":\"crmw\"}")).isInstanceOf(BizException.class)
+                .hasMessageContaining("excludeSecurityTypes");
+        assertThatThrownBy(() -> AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
+                "{\"excludeSecurityTypes\":[\"\"]}")).isInstanceOf(BizException.class)
+                .hasMessageContaining("excludeSecurityTypes");
+
+        InvestmentPoolBo normalPool = new InvestmentPoolBo();
+        normalPool.setPoolType("credit_bond");
+        InvestmentPoolBo crmwPool = new InvestmentPoolBo();
+        crmwPool.setPoolType("crmw");
+        Set<String> types = AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
+                "{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}");
+        assertThat(AutoAdjustPoolScopeHelper.effectiveExcludeSecurityTypes(types, normalPool))
+                .containsExactly("crmw", "treasury_bond");
+        assertThat(AutoAdjustPoolScopeHelper.effectiveExcludeSecurityTypes(types, crmwPool))
+                .containsExactly("treasury_bond");
+        assertThat(AutoAdjustPoolScopeHelper.isSecurityTypeExcluded("CRMW",
+                AutoAdjustPoolScopeHelper.effectiveExcludeSecurityTypes(types, normalPool))).isTrue();
+        assertThat(AutoAdjustPoolScopeHelper.isSecurityTypeExcluded("CRMW",
+                AutoAdjustPoolScopeHelper.effectiveExcludeSecurityTypes(types, crmwPool))).isFalse();
+        assertThat(AutoAdjustPoolScopeHelper.isSecurityTypeExcluded("treasury_bond",
+                AutoAdjustPoolScopeHelper.effectiveExcludeSecurityTypes(types, crmwPool))).isTrue();
+
+        Set<String> defaultCrmw = Collections.singleton("crmw");
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(null, defaultCrmw))
+                .containsExactly("crmw");
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes("{\"poolIds\":[15]}", defaultCrmw))
+                .containsExactly("crmw");
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
+                "{\"excludeSecurityTypes\":null}", defaultCrmw)).containsExactly("crmw");
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
+                "{\"excludeSecurityTypes\":[]}", defaultCrmw)).isEmpty();
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
+                "{\"excludeSecurityTypes\":[\"treasury_bond\"]}", defaultCrmw)).containsExactly("treasury_bond");
     }
 
     @Test
@@ -175,5 +232,52 @@ public class AutoAdjustPoolScopeHelperTest {
                 "security_expired_auto_out", RuleType.AUTO_OUT.getCode(), detail);
 
         assertThat(detail.build()).contains("关系配置 poolIds=[]");
+    }
+
+    /** 排除池 ID 和排除证券类型解析：支持省略、去重转小写，拒绝非法格式 */
+    @Test
+    public void parseExcludeParamsShouldValidateAndNormalize() {
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds(null)).isEmpty();
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds("{}")).isEmpty();
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds("{\"excludePoolIds\":[16,23,16]}"))
+                .containsExactly(16L, 23L);
+        assertThatThrownBy(() -> AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds("{\"excludePoolIds\":16}"))
+                .isInstanceOf(BizException.class).hasMessageContaining("excludePoolIds");
+        assertThatThrownBy(() -> AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds("{\"excludePoolIds\":[\"16\"]}"))
+                .isInstanceOf(BizException.class).hasMessageContaining("excludePoolIds");
+
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(null)).isEmpty();
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes("{}")).isEmpty();
+        assertThat(AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
+                "{\"excludeSecurityTypes\":[\" CRMW \",\"treasury_bond\",\"crmw\"]}"))
+                .containsExactly("crmw", "treasury_bond");
+        assertThatThrownBy(() -> AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
+                "{\"excludeSecurityTypes\":\"crmw\"}"))
+                .isInstanceOf(BizException.class).hasMessageContaining("excludeSecurityTypes");
+        assertThatThrownBy(() -> AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
+                "{\"excludeSecurityTypes\":[\" \"]}"))
+                .isInstanceOf(BizException.class).hasMessageContaining("excludeSecurityTypes");
+    }
+
+    /** 目标池为 pool_type=crmw 时，自动豁免 excludeSecurityTypes 中的 crmw，仅排除其余类型 */
+    @Test
+    public void effectiveExcludeSecurityTypesShouldExemptCrmwForCrmwPool() {
+        Set<String> configured = AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
+                "{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}");
+        InvestmentPoolBo normalPool = new InvestmentPoolBo();
+        normalPool.setPoolType("forbidden");
+        InvestmentPoolBo crmwPool = new InvestmentPoolBo();
+        crmwPool.setPoolType("crmw");
+
+        assertThat(AutoAdjustPoolScopeHelper.effectiveExcludeSecurityTypes(configured, normalPool))
+                .containsExactly("crmw", "treasury_bond");
+        assertThat(AutoAdjustPoolScopeHelper.effectiveExcludeSecurityTypes(configured, crmwPool))
+                .containsExactly("treasury_bond");
+        assertThat(AutoAdjustPoolScopeHelper.isSecurityTypeExcluded("CRMW",
+                AutoAdjustPoolScopeHelper.effectiveExcludeSecurityTypes(configured, normalPool))).isTrue();
+        assertThat(AutoAdjustPoolScopeHelper.isSecurityTypeExcluded("CRMW",
+                AutoAdjustPoolScopeHelper.effectiveExcludeSecurityTypes(configured, crmwPool))).isFalse();
+        assertThat(AutoAdjustPoolScopeHelper.isSecurityTypeExcluded("treasury_bond",
+                AutoAdjustPoolScopeHelper.effectiveExcludeSecurityTypes(configured, crmwPool))).isTrue();
     }
 }

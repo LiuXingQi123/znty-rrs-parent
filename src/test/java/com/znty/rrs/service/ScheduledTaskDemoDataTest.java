@@ -58,7 +58,7 @@ public class ScheduledTaskDemoDataTest {
             String row = Arrays.stream(sql.split("\\r?\\n"))
                     .filter(line -> line.contains("'" + taskCode + "'"))
                     .findFirst().orElse("");
-            assertThat(row).contains("摘牌日", "\"minDaysToMaturity\":0");
+            assertThat(row).contains("摘牌日", "\"minDaysToMaturity\": 0");
         }
     }
 
@@ -71,7 +71,7 @@ public class ScheduledTaskDemoDataTest {
                 new TaskConfig("bond_temp_code_replace", "债券临时代码替换（仅债券）", "0 40 4,8,9,13,18,22 * * ?"),
                 new TaskConfig("fund_temp_code_replace", "基金临时代码替换（仅基金）", "0 45 4,8,9,13,18,22 * * ?"),
                 new TaskConfig("bond_security_type_change", "债券类型变更（仅债券）", "0 0 22 * * ?"),
-                new TaskConfig("security_expired_auto_out", "到期证券自动出池", "0 0 23 * * ?"),
+                new TaskConfig("security_expired_auto_out", "到期证券自动出池（排除crmw类型）", "0 0 23 * * ?"),
                 new TaskConfig("crmw_expired_auto_out", "CRMW到期自动出池", "0 5 23 * * ?"),
                 new TaskConfig("company_outer_rating_not_aa_minus_auto_out", "外评非AA-及以下主体自动出池（仅主体）", "0 10 23 * * ?"),
                 new TaskConfig("company_outer_rating_aa_minus_auto_in", "外评AA-及以下主体自动入池（仅主体）", "0 15 23 * * ?"),

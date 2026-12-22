@@ -108,6 +108,8 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：在这些池内做同池对账；省略时自动并入所有已有生效主体的普通池、关系配置绑定本任务的池，以及当前已有 ABS 在池的池\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "跨池映射：<code>{\"mappings\":[{\"bondPoolId\":16,\"companyPoolId\":15}]}</code>\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：主体在 15（债券禁止库）时，旗下 ABS 写入 16（观察池）；配置后该债券池不再按同池口径对账\n"
+                    + PARAM_HELP_TOOLTIP_PREFIX + "excludePoolIds（排除池 ID）：可选数字数组，例如 <code>{\"excludePoolIds\":[16,23]}</code>；命中的目标债券池即使在参数、关系配置或自动并入范围内也会跳过\n"
+                    + PARAM_HELP_TOOLTIP_PREFIX + "excludeSecurityTypes（排除证券类型）：可选字符串数组，例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型\n"
                     + "扫描范围：扩展参数 poolIds、关系配置绑定本任务的池、已有生效主体的普通池、当前已有 ABS 在池的池，四者并集；并集为空时本轮失败\n"
                     + "已确认发行人：主档 issuer_code 有值时视为已确认，直接跟随该主体在该池的进出状态自动入池、出池\n"
                     + "未确认发行人：主档 issuer_code 为空，且 enableIn 和 enableUnconfirmedIssuerIn 均开启时，按担保人、差额支付承诺人、债务主体、原始权益人四类关系匹配池内主体，只生成规则提醒与待确认日志\n"
@@ -185,6 +187,22 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
     }
 
     /**
+     * 向配置页提供本任务默认预填的扩展参数
+     *
+     * 执行顺序：
+     * 1. 预填空的排除池 ID 和排除证券类型数组，保留已保存的字段和值
+     *
+     * @return 默认扩展参数
+     */
+    @Override
+    public Map<String, Object> getParamDefaults() {
+        Map<String, Object> defaults = new LinkedHashMap<>();
+        defaults.put("excludePoolIds", Collections.emptyList());
+        defaults.put("excludeSecurityTypes", Collections.emptyList());
+        return defaults;
+    }
+
+    /**
      * 任务入口，只负责计时、记录过程日志和把异常转成失败结果
      *
      * 执行顺序：
@@ -256,7 +274,9 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
                 + "，enableUnconfirmedIssuerIn=" + params.enableUnconfirmedIssuerIn
                 + "，minDaysToMaturity=" + params.minDaysToMaturity
                 // 把跨池映射拼成「主体池→债券池」的日志文案
-                + "，poolIds=" + params.poolIds + "，mappings=" + joinMappings(params.mappings));
+                + "，poolIds=" + params.poolIds + "，mappings=" + joinMappings(params.mappings)
+                + "，excludePoolIds=" + params.excludePoolIds
+                + "，excludeSecurityTypes=" + params.excludeSecurityTypes);
         // 校验入池与出池开关，两者都关闭时本轮没有可做的事
         checkSwitches(params);
 
@@ -273,7 +293,15 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
                 + "ABS 主档 " + snapshot.absList.size() + " 条");
 
         // 3. 合并扫描池并生成映射组
-        List<long[]> pairs = resolvePairs(params, snapshot, detail);
+        List<long[]> pairs = new ArrayList<>(resolvePairs(params, snapshot, detail));
+        if (!params.excludePoolIds.isEmpty()) {
+            int beforeSize = pairs.size();
+            pairs.removeIf(pair -> params.excludePoolIds.contains(pair[0]));
+            int removed = beforeSize - pairs.size();
+            if (removed > 0) {
+                infoDetail(detail, "按 excludePoolIds=" + params.excludePoolIds + " 排除映射 " + removed + " 组");
+            }
+        }
         // 记录一条 INFO 过程日志，同时写应用日志
         infoDetail(detail, "有效映射组 " + pairs.size() + " 组");
 
@@ -428,11 +456,18 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
     private List<AbsBondCandidateDto> collectOutCandidates(PoolContext pool, AbsSyncContext context,
                                                           TaskDetailLog detail) {
         List<AbsBondCandidateDto> candidates = new ArrayList<>();
+        Set<String> effectiveExcludedTypes = AutoAdjustPoolScopeHelper.effectiveExcludeSecurityTypes(
+                context.params.excludeSecurityTypes, pool.bondPool);
         for (String securityCode : pool.absInPool) {
             AbsBondCandidateDto abs = context.snapshot.absMap.get(securityCode);
             if (abs == null) {
                 // 记录一条 WARN 过程日志，同时写应用日志
                 warnDetail(detail, "ABS[" + securityCode + "]在主档中不存在或已退市，保留现状不自动出池");
+                continue;
+            }
+            if (AutoAdjustPoolScopeHelper.isSecurityTypeExcluded(abs.getSecurityType(), effectiveExcludedTypes)) {
+                infoDetail(detail, "ABS[" + securityCode + "]证券类型[" + abs.getSecurityType()
+                        + "]命中 excludeSecurityTypes，跳过自动出池");
                 continue;
             }
             // 1. 依据还在时继续留池，不进入出池候选
@@ -532,12 +567,19 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
     private Map<String, String> collectInCandidates(PoolContext pool, AbsSyncContext context,
                                                     TaskDetailLog detail) {
         Map<String, String> candidates = new LinkedHashMap<>();
+        Set<String> effectiveExcludedTypes = AutoAdjustPoolScopeHelper.effectiveExcludeSecurityTypes(
+                context.params.excludeSecurityTypes, pool.bondPool);
+        int typeExcludedCount = 0;
         for (AbsBondCandidateDto abs : context.snapshot.absList) {
             String securityCode = abs.getSecurityCode();
             // 1. 证券代码为空或已在目标池时直接跳过
             // 主档 issuer_code 为空表示发行人未确认，仅在 enableUnconfirmedIssuerIn 关闭时跳过这类 ABS
             if (!StringUtils.hasText(securityCode) || pool.absInPool.contains(securityCode)
                     || (!context.params.enableUnconfirmedIssuerIn && !StringUtils.hasText(abs.getIssuerCode()))) {
+                continue;
+            }
+            if (AutoAdjustPoolScopeHelper.isSecurityTypeExcluded(abs.getSecurityType(), effectiveExcludedTypes)) {
+                typeExcludedCount++;
                 continue;
             }
             // 2. 已到期或距到期不足保护天数的 ABS 不再补入
@@ -559,6 +601,10 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
                 continue;
             }
             candidates.put(securityCode, trigger);
+        }
+        if (typeExcludedCount > 0) {
+            infoDetail(detail, "池[" + pool.bondPool.getPoolName() + "](" + pool.bondPoolId
+                    + ") 按 excludeSecurityTypes" + effectiveExcludedTypes + " 排除入池候选 " + typeExcludedCount + " 条");
         }
         return candidates;
     }
@@ -1151,6 +1197,9 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
         readPoolIds(root, params);
         // 2. 读取跨池映射
         readMappings(root, params);
+        // 3. 读取可选的排除池 ID 和排除证券类型
+        params.excludePoolIds.addAll(AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds(raw));
+        params.excludeSecurityTypes.addAll(AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(raw));
         // 读取布尔开关，缺失时使用默认值
         params.enableIn = readBoolean(root, "enableIn", false);
         // 读取布尔开关，缺失时使用默认值
@@ -1384,6 +1433,12 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
 
         /** 跨池映射：[债券池, 主体依据池] */
         final List<long[]> mappings = new ArrayList<>();
+
+        /** 需排除的目标债券池 ID */
+        final Set<Long> excludePoolIds = new LinkedHashSet<>();
+
+        /** 需排除的证券类型编码（小写） */
+        final Set<String> excludeSecurityTypes = new LinkedHashSet<>();
 
         /** 入池开关 */
         boolean enableIn = false;

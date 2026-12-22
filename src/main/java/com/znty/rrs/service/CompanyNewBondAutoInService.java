@@ -78,6 +78,9 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
     /** 任务默认展示名称（名称即口径提示：ABS 债已整体移出本任务） */
     private static final String DEFAULT_TASK_NAME = "在池主体旗下债券自动入池（已排除ABS债）（仅债券）";
 
+    /** 未配置 excludeSecurityTypes 时默认排除的证券类型 */
+    private static final Set<String> DEFAULT_EXCLUDE_SECURITY_TYPES = Collections.singleton("crmw");
+
     /** 解析 param_json 用 */
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
@@ -102,6 +105,8 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
                     + PARAM_HELP_TOOLTIP_PREFIX + "companyInPoolId（主体所在池）：主体必须已在该池内，才扫描其旗下债券\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "bondTargetPoolId（债券入池目标池）：上述主体旗下符合条件的债券将自动写入该池\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "minDaysToMaturity：距摘牌日最少天数，须为非负整数；省略或填 0 时摘牌当天可入，填 1 时摘牌当天不入\n"
+                    + PARAM_HELP_TOOLTIP_PREFIX + "excludePoolIds（排除池 ID）：可选数字数组，例如 <code>{\"excludePoolIds\":[16,23]}</code>；命中的目标债券池即使在参数、关系配置或自动并入范围内也会跳过\n"
+                    + PARAM_HELP_TOOLTIP_PREFIX + "excludeSecurityTypes（排除证券类型）：可选字符串数组，未配置时默认排除 <code>[\"crmw\"]</code>；例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型；显式传 <code>[]</code> 可取消默认排除\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "关系配置：在投资池「自动调入规则」中绑定本任务的池，会按同池映射并入扫描范围\n"
                     + "扫描范围：所有已有生效主体的普通池自动追加同池映射，再与参数及关系绑定池取并集；无映射时本轮无调整\n"
                     + "处理规则：主体已在主体池且生效时，将其旗下未退市、未到期且未在债券目标池的债券自动入池\n"
@@ -166,6 +171,22 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
     @Override
     public String getParamHelp() {
         return PARAM_HELP;
+    }
+
+    /**
+     * 向配置页提供本任务默认预填的扩展参数
+     *
+     * 执行顺序：
+     * 1. 预填空的排除池 ID 和排除证券类型数组，保留已保存的字段和值
+     *
+     * @return 默认扩展参数
+     */
+    @Override
+    public Map<String, Object> getParamDefaults() {
+        Map<String, Object> defaults = new LinkedHashMap<>();
+        defaults.put("excludePoolIds", Collections.emptyList());
+        defaults.put("excludeSecurityTypes", Collections.singletonList("crmw"));
+        return defaults;
     }
 
     /**
@@ -241,9 +262,12 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
      * @return 本轮入池汇总
      */
     private AutoInSummary doAutoInCompanyNewBond(String taskName, String paramJson, TaskDetailLog detail) {
-        // 1. 记录本轮参数，再核对摘牌日门槛和扫描范围
+        // 1. 记录本轮参数，再核对摘牌日门槛、排除条件和扫描范围
         infoDetail(detail, "扩展参数 param_json=" + (paramJson == null ? "" : paramJson));
         JsonNode params = parseParamObject(paramJson, TASK_CODE);
+        Set<Long> excludePoolIds = AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds(paramJson);
+        Set<String> excludeSecurityTypes = AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(
+                paramJson, DEFAULT_EXCLUDE_SECURITY_TYPES);
         JsonNode minDays = params.get("minDaysToMaturity");
         int minDaysToMaturity = 0;
         if (minDays != null && !minDays.isNull()) {
@@ -253,7 +277,15 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
             minDaysToMaturity = minDays.intValue();
         }
         // 合并扩展参数、绑定池和已有主体池映射
-        List<long[]> pairList = resolveInboundMappings(params, detail);
+        List<long[]> pairList = new ArrayList<>(resolveInboundMappings(params, detail));
+        if (!excludePoolIds.isEmpty()) {
+            int beforeSize = pairList.size();
+            pairList.removeIf(pair -> excludePoolIds.contains(pair[1]));
+            int removed = beforeSize - pairList.size();
+            if (removed > 0) {
+                infoDetail(detail, "按 excludePoolIds=" + excludePoolIds + " 排除映射 " + removed + " 组");
+            }
+        }
         if (pairList.isEmpty()) {
             return new AutoInSummary();
         }
@@ -261,7 +293,9 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
         infoDetail(detail, "扫描范围：有效主体池到债券目标池的映射 " + pairList.size() + " 组");
         // 记录本轮适用的证券范围和摘牌日门槛
         infoDetail(detail, "扫描条件：普通债或 CRMW，未退市、排除 ABS，且尚未在债券目标池"
-                + "；普通主体依据要求距到期至少 " + minDaysToMaturity + " 天，Excel 主体依据跳过该门槛");
+                + "；普通主体依据要求距到期至少 " + minDaysToMaturity + " 天，Excel 主体依据跳过该门槛"
+                + (excludeSecurityTypes.isEmpty() ? ""
+                : "；排除证券类型 excludeSecurityTypes=" + excludeSecurityTypes + "（pool_type=crmw 的池豁免 crmw）"));
         // 2. 读取投资池，供候选校验和日志使用
         Map<Long, InvestmentPoolBo> poolMap = buildPoolMap();
         ScheduledAdjustBatchNoContext batchNoContext = new ScheduledAdjustBatchNoContext();
@@ -301,6 +335,26 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
             List<ScheduledAdjustCandidateDto> bondList = autoAdjustMapper.queryCompanyNewBondForAutoIn(
                     companyInPoolId, bondTargetPoolId, CompanyBondSyncPolicy.newBondInboundScope());
             bondList = decisions.filterInbound(bondList, companyInPoolId, bondTargetPoolId, maturityCutoff);
+            Set<String> effectiveExcludedTypes = AutoAdjustPoolScopeHelper.effectiveExcludeSecurityTypes(
+                    excludeSecurityTypes, targetPool);
+            if (!effectiveExcludedTypes.isEmpty() && !bondList.isEmpty()) {
+                List<ScheduledAdjustCandidateDto> filtered = new ArrayList<>();
+                int typeExcluded = 0;
+                for (ScheduledAdjustCandidateDto bond : bondList) {
+                    if (bond != null && AutoAdjustPoolScopeHelper.isSecurityTypeExcluded(
+                            bond.getSecurityType(), effectiveExcludedTypes)) {
+                        typeExcluded++;
+                    } else {
+                        filtered.add(bond);
+                    }
+                }
+                if (typeExcluded > 0) {
+                    infoDetail(detail, "主体所在池[" + companyInPoolId + "]→债券写入池["
+                            + targetPool.getPoolName() + "](" + bondTargetPoolId
+                            + ") 按 excludeSecurityTypes" + effectiveExcludedTypes + " 排除 " + typeExcluded + " 条");
+                }
+                bondList = filtered;
+            }
             if (bondList.isEmpty()) {
                 summary.addMapping(companyInPoolId, companyPool == null ? null : companyPool.getPoolName(),
                         bondTargetPoolId, targetPool.getPoolName(), 0, 0, 0);
