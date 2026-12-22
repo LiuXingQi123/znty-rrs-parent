@@ -190,12 +190,28 @@ public interface TempSecurityCodeMapper {
     List<TempSecurityCodeDto.IssuerOption> queryIssuerOptionList(TempSecurityCodeReq.IssuerQueryReq req);
 
     /**
+     * 从 AIS 主体表兜底查询最多 100 条符合弹窗筛选条件的发行主体选项
+     *
+     * @param req 主体代码前缀和全称片段（该表无统一社会信用代码字段）
+     * @return 发行主体选项列表
+     */
+    List<TempSecurityCodeDto.IssuerOption> queryFallbackIssuerOptionList(TempSecurityCodeReq.IssuerQueryReq req);
+
+    /**
      * 根据主体代码查询发行主体
      *
      * @param companyCode 主体代码
      * @return 发行主体选项，未找到时为 null
      */
     TempSecurityCodeDto.CompanyOption queryCompanyByCode(@Param("companyCode") String companyCode);
+
+    /**
+     * 根据主体代码兜底查询 AIS 主体表
+     *
+     * @param companyCode 主体代码（对应 wind_code）
+     * @return 发行主体选项，未找到时为 null
+     */
+    TempSecurityCodeDto.CompanyOption queryFallbackCompanyByCode(@Param("companyCode") String companyCode);
 
     /**
      * 按主体代码查询 AIS 最新内评分

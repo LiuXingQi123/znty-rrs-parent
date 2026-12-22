@@ -45,6 +45,49 @@ import static org.mockito.Mockito.doAnswer;
 /** 临时代码管理服务测试。 */
 public class TempSecurityCodeServiceTest {
 
+    /** 验证发行主体弹窗查询在传信用代码或命中满 100 条时不补查 AIS 主体表，否则补查去重 */
+    @Test
+    public void queryIssuerOptionListShouldFallbackOnlyWhenNeeded() {
+        TempSecurityCodeMapper mapper = mock(TempSecurityCodeMapper.class);
+        TempSecurityCodeService service = buildService(mapper, mock(SecurityPoolAdjustMapper.class));
+
+        TempSecurityCodeReq.IssuerQueryReq regReq = new TempSecurityCodeReq.IssuerQueryReq();
+        regReq.setRegisterNumber("9131");
+        when(mapper.queryIssuerOptionList(regReq)).thenReturn(Collections.emptyList());
+        assertThat(service.queryIssuerOptionList(regReq)).isEmpty();
+        verify(mapper, never()).queryFallbackIssuerOptionList(any());
+
+        TempSecurityCodeReq.IssuerQueryReq fullReq = new TempSecurityCodeReq.IssuerQueryReq();
+        List<TempSecurityCodeDto.IssuerOption> fullList = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            TempSecurityCodeDto.IssuerOption item = new TempSecurityCodeDto.IssuerOption();
+            item.setCompanyCode("C" + i);
+            fullList.add(item);
+        }
+        when(mapper.queryIssuerOptionList(fullReq)).thenReturn(fullList);
+        assertThat(service.queryIssuerOptionList(fullReq)).hasSize(100);
+        verify(mapper, never()).queryFallbackIssuerOptionList(any());
+
+        TempSecurityCodeReq.IssuerQueryReq shortReq = new TempSecurityCodeReq.IssuerQueryReq();
+        shortReq.setCompanyFullName("境外");
+        TempSecurityCodeDto.IssuerOption existing = new TempSecurityCodeDto.IssuerOption();
+        existing.setCompanyCode("C10001");
+        existing.setCompanyFullName("Wind主体");
+        TempSecurityCodeDto.IssuerOption duplicate = new TempSecurityCodeDto.IssuerOption();
+        duplicate.setCompanyCode("C10001");
+        duplicate.setCompanyFullName("AIS重复主体");
+        TempSecurityCodeDto.IssuerOption offshore = new TempSecurityCodeDto.IssuerOption();
+        offshore.setCompanyCode("OFF001");
+        offshore.setCompanyFullName("境外特殊债主体");
+        when(mapper.queryIssuerOptionList(shortReq)).thenReturn(Collections.singletonList(existing));
+        when(mapper.queryFallbackIssuerOptionList(shortReq)).thenReturn(Arrays.asList(duplicate, offshore));
+
+        List<TempSecurityCodeDto.IssuerOption> merged = service.queryIssuerOptionList(shortReq);
+        assertThat(merged).extracting(TempSecurityCodeDto.IssuerOption::getCompanyCode)
+                .containsExactly("C10001", "OFF001");
+        assertThat(merged.get(0).getCompanyFullName()).isEqualTo("Wind主体");
+    }
+
     /** 验证新增临时代码时只查一次主体内评分，并同步写入证券主档 */
     @Test
     public void addTempSecurityCodeShouldSyncSecurityInfo() throws Exception {

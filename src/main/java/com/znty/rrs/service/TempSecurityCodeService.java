@@ -114,14 +114,64 @@ public class TempSecurityCodeService {
     /**
      * 查询新增临时代码可选的发行主体
      *
+     * 未按统一社会信用代码筛选且公司简介返回不足 100 条时，补查 AIS 主体表并按主体代码去重
+     * 避免在千万级公司简介表上使用 UNION 或 NOT EXISTS 影响查询性能
+     *
      * 执行顺序：
      * 1. 按弹窗条件查询公司简介，最多取 100 条匹配记录
+     * 2. 若传了统一社会信用代码或大表已命中 100 条，直接返回
+     * 3. 否则兜底查询 AIS 主体表，按主体代码去重后补足至最多 100 条
      *
      * @param req 主体代码、全称和统一社会信用代码筛选条件
      * @return 发行主体选项列表
      */
     public List<TempSecurityCodeDto.IssuerOption> queryIssuerOptionList(TempSecurityCodeReq.IssuerQueryReq req) {
-        return tempSecurityCodeMapper.queryIssuerOptionList(req);
+        // 1. 按弹窗条件查询公司简介，最多取 100 条匹配记录
+        List<TempSecurityCodeDto.IssuerOption> result = tempSecurityCodeMapper.queryIssuerOptionList(req);
+        // 2. 传了统一社会信用代码或大表已命中 100 条时，直接返回，避免无谓查询 AIS 主体表
+        String registerNumber = req == null ? null : trimToNull(req.getRegisterNumber());
+        if (registerNumber != null || result.size() >= 100) {
+            return result;
+        }
+        // 3. 兜底查询 AIS 主体表并按主体代码去重补足至 100 条
+        List<TempSecurityCodeDto.IssuerOption> fallbackList = tempSecurityCodeMapper.queryFallbackIssuerOptionList(req);
+        if (fallbackList.isEmpty()) {
+            return result;
+        }
+        List<TempSecurityCodeDto.IssuerOption> merged = new ArrayList<>(result);
+        Set<String> existingCodes = new LinkedHashSet<>();
+        for (TempSecurityCodeDto.IssuerOption item : result) {
+            if (item.getCompanyCode() != null) {
+                existingCodes.add(item.getCompanyCode());
+            }
+        }
+        for (TempSecurityCodeDto.IssuerOption item : fallbackList) {
+            if (merged.size() >= 100) {
+                break;
+            }
+            if (item.getCompanyCode() != null && existingCodes.add(item.getCompanyCode())) {
+                merged.add(item);
+            }
+        }
+        return merged;
+    }
+
+    /**
+     * 按主体代码查询发行主体信息，公司简介未命中时回退查询 AIS 主体表
+     *
+     * 执行顺序：
+     * 1. 先按主体代码查询 Wind 公司简介
+     * 2. 未命中时回退查询 AIS 主体表，兼容特殊境外债发行人
+     *
+     * @param companyCode 主体代码
+     * @return 主体信息，两表均未命中时为 null
+     */
+    private TempSecurityCodeDto.CompanyOption queryCompanyOptionWithFallback(String companyCode) {
+        TempSecurityCodeDto.CompanyOption company = tempSecurityCodeMapper.queryCompanyByCode(companyCode);
+        if (company != null) {
+            return company;
+        }
+        return tempSecurityCodeMapper.queryFallbackCompanyByCode(companyCode);
     }
 
     /**
@@ -129,7 +179,7 @@ public class TempSecurityCodeService {
      *
      * 执行顺序：
      * 1. 校验新增请求，临时代码已登记时拒绝
-     * 2. 发行人、ABS 权益人及担保人按需核验主体存在
+     * 2. 发行人、ABS 权益人及担保人按需核验主体存在（公司简介未命中时回退 AIS 主体表）
      * 3. 保存临时代码登记，主体名称优先取全称，并落库债券标志与担保人信息
      * 4. 同步临时证券占位主档和主体内评分
      * 5. 返回新增后的登记详情
@@ -147,7 +197,8 @@ public class TempSecurityCodeService {
         String issuerInputCode = trimToNull(req.getTempCompanyCode());
         TempSecurityCodeDto.CompanyOption issuerCompany = null;
         if (issuerInputCode != null) {
-            issuerCompany = tempSecurityCodeMapper.queryCompanyByCode(issuerInputCode);
+            // 先查公司简介，未命中时回退查 AIS 主体表
+            issuerCompany = queryCompanyOptionWithFallback(issuerInputCode);
             if (issuerCompany == null) {
                 throw new BizException("发行主体不存在，tempCompanyCode=" + issuerInputCode);
             }
@@ -156,7 +207,8 @@ public class TempSecurityCodeService {
         String rightsHolderCode = abs ? trimToNull(req.getRightsHolderCode()) : null;
         TempSecurityCodeDto.CompanyOption rightsHolderCompany = null;
         if (rightsHolderCode != null) {
-            rightsHolderCompany = tempSecurityCodeMapper.queryCompanyByCode(rightsHolderCode);
+            // 先查公司简介，未命中时回退查 AIS 主体表
+            rightsHolderCompany = queryCompanyOptionWithFallback(rightsHolderCode);
             if (rightsHolderCompany == null) {
                 throw new BizException("权益人不存在，rightsHolderCode=" + rightsHolderCode);
             }
@@ -165,7 +217,8 @@ public class TempSecurityCodeService {
         TempSecurityCodeDto.CompanyOption guarantorCompany = null;
         if (guarantFlag == 1) {
             String guarantorId = trimToNull(req.getGuarantorId());
-            guarantorCompany = tempSecurityCodeMapper.queryCompanyByCode(guarantorId);
+            // 先查公司简介，未命中时回退查 AIS 主体表
+            guarantorCompany = queryCompanyOptionWithFallback(guarantorId);
             if (guarantorCompany == null) {
                 throw new BizException("担保人不存在，guarantorId=" + guarantorId);
             }

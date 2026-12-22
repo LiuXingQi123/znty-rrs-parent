@@ -57,7 +57,8 @@
 
 ### 2.4 发行主体弹窗查询
 
-- 接口为 `POST /api/v1/tempSecurityCode/queryIssuerOptionList`，从 `ais_inv_ods.wind_compintroduction` 直接查询最多 100 条匹配记录，无分页及总数统计。
+- 接口为 `POST /api/v1/tempSecurityCode/queryIssuerOptionList`，先从 `ais_inv_ods.wind_compintroduction` 查询最多 100 条匹配记录，无分页及总数统计。
+- 当未按 `registerNumber`（统一社会信用代码）筛选且公司简介返回不足 100 条时，兜底查询小表 `ais_inv_analysis.t_inv_company`（按 `wind_code` 前缀、`full_name` 包含匹配，最多 100 条，统一社会信用代码返回空），在 Service 层按 `companyCode` 去重（保留公司简介记录优先）后补足至最多 100 条，以兼容仅存在于 `t_inv_company` 的少量特殊境外债发行人。
 - 请求参数为 `companyCode`（前缀）、`companyFullName`（包含）、`registerNumber`（前缀）。打开时按空条件查询，重置清空条件并重新查询。
 - 返回 `companyCode`、`companyFullName`、`companyShortName`、`registerNumber` 的列表。表格内滚动查看，序号从 1 开始。新增弹窗的发行人、ABS 权益人和担保人共用此选择弹窗，确认后分别以 `tempCompanyCode`、`rightsHolderCode` 和 `guarantorId` 提交。框内显示主体名称与代码，取消保留原值，点击清除可重新选择。新增与更新弹窗的字段顺序一致：临时证券代码、临时证券类型、临时证券市场、发行人；当临时证券类型为 `abs` 时在发行人后单独展示「权益人」，发行人与权益人均非必填。
 
@@ -69,7 +70,7 @@
 
 ### 3.1 新增 `addTempSecurityCode`（`@Transactional`）
 
-`validateAddReq` → 发行人（`tempCompanyCode`）与 ABS 权益人（`rightsHolderCode`）均非必填，填写时分别查 `queryCompanyByCode` 校验主体存在（`wind_compintroduction`）并解析名称（fullName 优先，其次 shortName，否则抛「发行主体缺少名称」）→ 构造 `TempSecurityCodeBo`，`secId = "TEMP_" + tempSecurityCode`，`status = TempStatus.TEMPORARY.getCode()`（`temporary`）、`oprtSource = manual`、`isDeleted=0`、`crteTime`/`updtTime=now` → `addTempSecurityCode` INSERT（回填 id）→ 同步写入 `rrs_securityinfo`（`wind_code=tempSecurityCode`，`sec_id=secId`，名称、类型；**ABS 将发行人写入 `abs_issuer` / `abs_issuer_code`、权益人写入 `issuer` / `issuer_code` 及内评 `inner_issuer_rating`；非 ABS 将发行人写入 `issuer` / `issuer_code` 及内评 `inner_issuer_rating`**；`firstissue_date`/`maturity_date` 将表单日期格式化为 `yyyyMMdd`，起息/止息/`date_exists` 未知不写，`security_status='L'` 上市中，`security_source='temporary'`；市场同时写入临时代码表 `temp_security_market` 和证券表 `market`，两处均取表单选择的市场编码）→ `queryTempSecurityCodeDetail` 返回详情（关联主档回显 `tempAbsIssuer*` 与 `tempRightsHolder*`）。正式证券字段仍为 NULL。**必须写明确的 `security_status`**：临时代码占位写 `'L'`（上市中）；外部/特殊来源若无状态写 `'U'`（未知，`SecurityStatus.UNKNOWN`）。证券到期状态筛选只排除主档状态 `D`，空值归为未到期。
+`validateAddReq` → 发行人（`tempCompanyCode`）与 ABS 权益人（`rightsHolderCode`）均非必填，填写时先查 `queryCompanyByCode`（`wind_compintroduction`），未命中时回退查 `queryFallbackCompanyByCode`（`t_inv_company`，按 `wind_code` 匹配）校验主体存在并解析名称（fullName 优先，其次 shortName，否则抛「发行主体缺少名称」）→ 构造 `TempSecurityCodeBo`，`secId = "TEMP_" + tempSecurityCode`，`status = TempStatus.TEMPORARY.getCode()`（`temporary`）、`oprtSource = manual`、`isDeleted=0`、`crteTime`/`updtTime=now` → `addTempSecurityCode` INSERT（回填 id）→ 同步写入 `rrs_securityinfo`（`wind_code=tempSecurityCode`，`sec_id=secId`，名称、类型；**ABS 将发行人写入 `abs_issuer` / `abs_issuer_code`、权益人写入 `issuer` / `issuer_code` 及内评 `inner_issuer_rating`；非 ABS 将发行人写入 `issuer` / `issuer_code` 及内评 `inner_issuer_rating`**；`firstissue_date`/`maturity_date` 将表单日期格式化为 `yyyyMMdd`，起息/止息/`date_exists` 未知不写，`security_status='L'` 上市中，`security_source='temporary'`；市场同时写入临时代码表 `temp_security_market` 和证券表 `market`，两处均取表单选择的市场编码）→ `queryTempSecurityCodeDetail` 返回详情（关联主档回显 `tempAbsIssuer*` 与 `tempRightsHolder*`）。正式证券字段仍为 NULL。**必须写明确的 `security_status`**：临时代码占位写 `'L'`（上市中）；外部/特殊来源若无状态写 `'U'`（未知，`SecurityStatus.UNKNOWN`）。证券到期状态筛选只排除主档状态 `D`，空值归为未到期。
 
 新增临时代码时，「资产支持证券」（`abs`）的占位主档写入 `abs_flag=1`，可在「禁投池调整 → ABS」中查询。其他类型（含「资产证券化」`abs_all`）的占位标识为空。
 
@@ -179,6 +180,7 @@ CRMW 按凭证、标的和日志分别留痕；重复扫描已完成事件不再
 | `rrs_temp_security_code_update_log`（日志表） | 替换日志 | 记录临时代码、正式代码、被替换表名、被替换记录 ID、替换状态、替换时间 |
 | `dict_security_type`（只读+校验） | 证券类型字典 | `security_type, security_type_name, category_type(bond/stock/fund/company), category_type_name, sort_order, is_deleted`；`querySecurityTypeList` 过滤 `category_type != 'company'`，`querySecurityTypeCount` 校验类型存在 |
 | `ais_inv_ods.wind_compintroduction`（跨库只读） | 发行主体 | `COMP_ID, COMP_NAME, COMP_SNAME, REGISTERNUMBER`；`queryIssuerOptionList` 最多取 100 条，`queryCompanyOptionList` 最多取 50 条，`queryCompanyByCode` 按主体代码取单条 |
+| `ais_inv_analysis.t_inv_company`（跨库只读，兜底） | 特殊境外债发行主体兜底 | `wind_code, full_name, short_names`；仅在未传统一社会信用代码且公司简介命中不足 100 条时由 `queryFallbackIssuerOptionList` 补查去重；新增校验时公司简介未命中则回退 `queryFallbackCompanyByCode` |
 | `rrs_securityinfo`（upsert 写入） | 证券基础信息库 | key=`wind_code`；`security_source` 区分来源：`official=原始数据（可能含临时代码） / temporary=临时代码占位证券 / temp_converted=临时代码转正式证券`；`addSecurityInfo` 按 `wind_code = securityCode` 写入：`full_name`/`short_name=securityName`、`market=securityMarket`（取表单临时市场，与 `temp_security_market` 一致）、`security_type`、`issuer=tempCompanyNameSnapshot`、`issuer_code=tempCompanyCode`、`firstissue_date`/`maturity_date` 将表单发行/到期日格式化为 `yyyyMMdd`（起息/止息/`date_exists` 未知不写）、**`security_status='L'`（上市中；上市状态枚举 `SecurityStatus`：`L`/`N`/`D`/`U`，来源无状态可用 `U`，状态为 NULL 也按未到期处理）**、`create_time`/`ts=updateTime`；正式证券已存在时不覆盖 `security_source` |
 
 ---
@@ -236,7 +238,7 @@ CRMW 按凭证、标的和日志分别留痕；重复扫描已完成事件不再
 1. **历史软删兼容**：列表和详情过滤 `is_deleted=1` 的旧登记。
 2. **删除返回 null**：`deleteTempSecurityCode` 服务方法 `return null`，故 `ApiResponse.success(null)`，前端 `loadList()` 刷新即可。
 3. **无审计表**：与投资池模块的 `_evt` 审计表不同，`operatorId` 字段定义但全程未用。
-4. **跨库读主体**：弹窗分页查询和 `queryCompanyByCode` 的新增校验均读取 `ais_inv_ods.wind_compintroduction`，依赖跨库访问权限与该库 schema 稳定。
+4. **跨库读主体**：弹窗查询和新增主体校验优先读取 `ais_inv_ods.wind_compintroduction`，未传信用代码且弹窗不足 100 条（或按编码核验未命中）时回退读取 `ais_inv_analysis.t_inv_company`，依赖两个跨库的访问权限与 schema 稳定。
 5. **正式代码重复关联**：转正入口在转换前检查已成功关联登记，同一正式代码只允许关联一个临时代码；没有调库流水时同样拦截。正式主档保持原有资料，已有重复数据不自动清理。
 6. **更新时主体变更才重查**：仅 `tempCompanyCode` 变化时重查主体并刷新快照，未变更时保留旧 `tempCompanyNameSnapshot`（即使主体名已被改名）。
 

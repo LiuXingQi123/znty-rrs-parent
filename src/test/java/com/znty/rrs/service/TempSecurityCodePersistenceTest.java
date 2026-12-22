@@ -120,6 +120,7 @@ public class TempSecurityCodePersistenceTest {
         jdbc.execute("CREATE ALIAS DATE_FORMAT FOR 'com.znty.rrs.service.TempSecurityCodePersistenceTest.formatDate'");
         jdbc.execute("CREATE SCHEMA ais_inv_analysis");
         jdbc.execute("CREATE TABLE ais_inv_analysis.v_inv_grade_result (windcode VARCHAR(100), total_score VARCHAR(50), ts TIMESTAMP)");
+        jdbc.execute("CREATE TABLE ais_inv_analysis.t_inv_company (wind_code VARCHAR(100), full_name VARCHAR(100), short_names VARCHAR(100))");
         jdbc.execute("CREATE SCHEMA ais_inv_ods");
         jdbc.execute("CREATE TABLE ais_inv_ods.wind_compintroduction (COMP_ID VARCHAR(40),COMP_NAME VARCHAR(200),"
                 + "COMP_SNAME VARCHAR(100),REGISTERNUMBER VARCHAR(30))");
@@ -310,6 +311,52 @@ public class TempSecurityCodePersistenceTest {
         assertThat(service.queryIssuerOptionList(req))
                 .extracting(TempSecurityCodeDto.IssuerOption::getCompanyCode)
                 .containsExactlyInAnyOrder("", null);
+    }
+
+    /** 验证公司简介不足 100 条时兜底补查 AIS 主体表并去重，传社会统一信用代码时不补查，新增可回退核验 */
+    @Test
+    public void issuerFallbackShouldSupplementAndVerifySpecialOffshoreCompany() {
+        jdbc.update("INSERT INTO ais_inv_analysis.t_inv_company (wind_code, full_name, short_names) VALUES"
+                + " ('C10001', '重复主体AIS名', '重复简称')"
+                + ", ('OFFSHORE01', '境外特殊债发行人有限公司', '境外特殊债')"
+                + ", ('', '空编码主体', '空编码')"
+                + ", (NULL, 'NULL编码主体', 'NULL编码')");
+
+        TempSecurityCodeReq.IssuerQueryReq req = new TempSecurityCodeReq.IssuerQueryReq();
+        req.setCompanyFullName("发行");
+        List<TempSecurityCodeDto.IssuerOption> merged = service.queryIssuerOptionList(req);
+        assertThat(merged).extracting(TempSecurityCodeDto.IssuerOption::getCompanyCode)
+                .containsExactly("C10001", "OFFSHORE01");
+        assertThat(merged.get(1).getCompanyFullName()).isEqualTo("境外特殊债发行人有限公司");
+        assertThat(merged.get(1).getCompanyShortName()).isEqualTo("境外特殊债");
+        assertThat(merged.get(1).getRegisterNumber()).isNull();
+
+        // 去重后保留 wind_compintroduction 的名称与统一社会信用代码
+        TempSecurityCodeReq.IssuerQueryReq dupReq = new TempSecurityCodeReq.IssuerQueryReq();
+        dupReq.setCompanyCode("C10001");
+        List<TempSecurityCodeDto.IssuerOption> dupRows = service.queryIssuerOptionList(dupReq);
+        assertThat(dupRows).hasSize(1);
+        assertThat(dupRows.get(0).getCompanyFullName()).isEqualTo("测试发行主体");
+        assertThat(dupRows.get(0).getRegisterNumber()).isEqualTo("913100000000000001");
+
+        // 传了统一社会信用代码时只查 wind_compintroduction，不补查 AIS 主体表
+        TempSecurityCodeReq.IssuerQueryReq regReq = new TempSecurityCodeReq.IssuerQueryReq();
+        regReq.setRegisterNumber("9131");
+        assertThat(service.queryIssuerOptionList(regReq))
+                .extracting(TempSecurityCodeDto.IssuerOption::getCompanyCode)
+                .containsExactly("C10001");
+
+        // 新增临时代码时仅存在于 t_inv_company 的境外债发行人可通过校验并落库
+        TempSecurityCodeReq addReq = new TempSecurityCodeReq();
+        addReq.setTempSecurityCode("TMP_OFF01");
+        addReq.setTempSecurityFullName("境外债临时全称");
+        addReq.setTempSecurityShortName("境外债临时简称");
+        addReq.setTempSecurityMarket("NIB");
+        addReq.setTempSecurityType("mtn");
+        addReq.setTempCompanyCode("OFFSHORE01");
+        TempSecurityCodeDto created = service.addTempSecurityCode(addReq);
+        assertThat(created.getTempCompanyCode()).isEqualTo("OFFSHORE01");
+        assertThat(created.getTempCompanyNameSnapshot()).isEqualTo("境外特殊债发行人有限公司");
     }
 
     /** 释放隔离内存库并清理分页线程状态。 */
