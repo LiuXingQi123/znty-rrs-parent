@@ -207,22 +207,26 @@ public class CrmwRuleAlertMapperTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ip_crmw_rule_alert_evt WHERE alert_status='99'", Integer.class)).isEqualTo(1);
     }
 
-    /** 第二条组合数据错误时，第一条已写提醒及审计全部回滚，旧待办保持原样 */
+    /** 第二条组合缺少最新内评时记录提示并跳过，第一条正常写入且不误失效被跳过组合的旧待办 */
     @Test
-    public void shouldRollbackWholeScanOnMissingCreatorRating() {
+    public void shouldSkipMissingCreatorRatingWithoutStoppingWholeScan() {
         jdbc.execute("DELETE FROM ais_inv_analysis.v_inv_grade_result WHERE windcode='OTHER'");
         jdbc.execute("INSERT INTO ip_pool_status_crmw VALUES ('C2','凭证2','B1','债',19,102,'20',0,DEFAULT,NULL,NULL)");
         IpCrmwRuleAlertBo old = new IpCrmwRuleAlertBo();
         old.setCrmwScode("OLD"); old.setSecurityCode("OLD"); old.setCurrentPoolId(19L);
         old.setAlertStatus("00"); old.setIsDeleted(0); old.setLastScanTime(new Date(0));
         taskMapper.addAlert(old);
+        IpCrmwRuleAlertBo skippedOld = new IpCrmwRuleAlertBo();
+        skippedOld.setCrmwScode("C2"); skippedOld.setSecurityCode("B1"); skippedOld.setCurrentPoolId(19L);
+        skippedOld.setAlertStatus("00"); skippedOld.setIsDeleted(0); skippedOld.setLastScanTime(new Date(0));
+        taskMapper.addAlert(skippedOld);
         ScheduledTaskResult result = taskService.execute();
-        assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getMessage()).contains("OTHER");
-        assertThat(result.getDetailLog()).contains("任务开始", "扫描组合 2 条", "整轮回滚");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ip_crmw_rule_alert", Integer.class)).isEqualTo(1);
-        assertThat(mapper.queryAlertById(old.getId()).getAlertStatus()).isEqualTo("00");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ip_crmw_rule_alert_evt", Integer.class)).isZero();
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(result.getMessage()).contains("本轮命中 1 条", "跳过异常数据 1 条", "本轮失效 1 条");
+        assertThat(result.getDetailLog()).contains("任务开始", "扫描组合 2 条", "跳过异常数据", "OTHER");
+        assertThat(mapper.queryAlertById(old.getId()).getAlertStatus()).isEqualTo("99");
+        assertThat(mapper.queryAlertById(skippedOld.getId()).getAlertStatus()).isEqualTo("00");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ip_crmw_rule_alert WHERE crmw_scode='C1' AND alert_status='00'", Integer.class)).isEqualTo(1);
     }
 
 

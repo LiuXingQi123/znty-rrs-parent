@@ -22,6 +22,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -33,8 +34,8 @@ import java.util.stream.Collectors;
  *
  * 执行顺序：
  * 1. 扫描生效的 CRMW 组合，以凭证主档的发行主体定位创设或保护主体
- * 2. 读取该主体的最新内评及观察池状态，按命中的风险生成或刷新提醒
- * 3. 合规或出库后的旧提醒置为失效，汇总本轮结果，发生异常时整轮回滚
+ * 2. 读取该主体的最新内评及观察池状态，单条数据异常时记录日志并跳过，正常命中时生成或刷新提醒
+ * 3. 合规或出库后的旧提醒置为失效，汇总本轮结果，全局配置或系统异常时整轮回滚
  */
 @Slf4j
 @Service
@@ -88,7 +89,7 @@ public class CrmwRuleAlertTaskService implements RrsScheduledTask {
                 + "提醒条件：内评低于3档，或主体已在观察池、重点观察名单；3档本身不触发评级提醒\n"
                 + "处理方式：每天按当前状态检查，包含存量风险；只提醒，不自动出库或进入禁止库\n"
                 + "沿用结论：同组合、同池、同入库日志、同主体、同内评及同原因已处理时不再提醒\n"
-                + "数据错误：凭证、主体、最新内评或有效档位缺失时本轮失败并回滚，不使用旧评分兜底";
+                + "数据错误：单条组合缺失凭证主档、唯一创设方/保护方代码或有效最新内评时记录提示日志并跳过该条，不影响其余组合；缺少有效3档配置时本轮失败并回滚";
     }
 
     /**
@@ -147,8 +148,8 @@ public class CrmwRuleAlertTaskService implements RrsScheduledTask {
      * 执行顺序：
      * 1. 读取启用内评档位并定位3档分界，再扫描有效CRMW在池组合
      * 2. 按本轮凭证及创设方去重，批量读取主档、最新内评、名单及最近提醒
-     * 3. 逐组合复核风险，在内存中匹配依据并新增或刷新待办
-     * 4. 失效本轮不再命中的待办，保存变更审计并汇总数量
+     * 3. 逐组合复核风险，单条数据异常时记录日志并跳过，正常记录按依据新增或刷新待办
+     * 4. 失效本轮不再命中且未被跳过的旧待办，保存变更审计并汇总数量
      *
      * @param detail 本轮任务过程日志
      * @return 提醒数量与结果摘要
@@ -205,6 +206,8 @@ public class CrmwRuleAlertTaskService implements RrsScheduledTask {
         Date scanTime = new Date();
         int hits = 0;
         int skipped = 0;
+        int dataSkipped = 0;
+        Set<String> skippedKeys = new HashSet<>();
         detail.line("扫描组合 " + rows.size() + " 条");
         for (CrmwRuleAlertScanDto row : rows) {
             // 3. 在内存中补齐本组合的创设方风险信息，不借用标的债主体或旧评分
@@ -219,16 +222,29 @@ public class CrmwRuleAlertTaskService implements RrsScheduledTask {
             row.setInRestrictedPool(watch != null && watch.isInRestrictedPool());
             String context = "CRMW[" + row.getCrmwScode() + "]标的[" + row.getSecurityCode()
                     + "]当前池[" + row.getCurrentPoolId() + "]";
+            String combinationKey = row.getCrmwScode() + "|" + row.getSecurityCode() + "|" + row.getCurrentPoolId();
             if (!"crmw".equals(row.getCrmwSecurityType()) || !StringUtils.hasText(row.getIssuerCode())
                     || row.getIssuerCode().contains(",")) {
-                throw new BizException(context + "凭证主档或唯一创设方/保护方代码缺失或不正确");
+                // 单条组合主体信息缺失或异常时记录提示并跳过，不中断整轮扫描
+                String reason = context + "凭证主档或唯一创设方/保护方代码缺失或不正确";
+                log.warn("{}，跳过异常数据：{}", TASK_NAME, reason);
+                detail.line("WARN", "跳过异常数据：" + reason);
+                skippedKeys.add(combinationKey);
+                dataSkipped++;
+                continue;
             }
             String ratingCode = row.getInnerIssuerRating();
             Integer ratingSort = ratingSorts.get(ratingCode);
             if (ratingSort == null) {
-                String reason = StringUtils.hasText(ratingCode)
+                // 单条组合缺少有效最新内评时记录提示并跳过，不中断整轮扫描
+                String ratingReason = StringUtils.hasText(ratingCode)
                         ? "最新内评档位未配置或未启用：" + ratingCode : "缺少最新内评";
-                throw new BizException(context + "主体[" + row.getIssuerCode() + "]" + reason);
+                String reason = context + "主体[" + row.getIssuerCode() + "]" + ratingReason;
+                log.warn("{}，跳过异常数据：{}", TASK_NAME, reason);
+                detail.line("WARN", "跳过异常数据：" + reason);
+                skippedKeys.add(combinationKey);
+                dataSkipped++;
+                continue;
             }
             List<String> reasons = new ArrayList<>();
             if (ratingSort > thresholdSort) {
@@ -250,7 +266,6 @@ public class CrmwRuleAlertTaskService implements RrsScheduledTask {
             row.setLastScanTime(scanTime);
             row.setUpdtTime(scanTime);
             // 按同一组合和池匹配已批量读取的最近提醒，依据变化时重新提醒
-            String combinationKey = row.getCrmwScode() + "|" + row.getSecurityCode() + "|" + row.getCurrentPoolId();
             IpCrmwRuleAlertBo latest = latestAlerts.get(combinationKey);
             if (latest != null && "20".equals(latest.getAlertStatus())
                     && row.getContextKey().equals(latest.getContextKey())) {
@@ -271,17 +286,22 @@ public class CrmwRuleAlertTaskService implements RrsScheduledTask {
             latestAlerts.put(combinationKey, row);
             hits++;
         }
-        // 4. 只失效旧待处理提醒，已处理记录保留人工结论
+        // 4. 只失效旧待处理提醒，已处理记录保留人工结论，本轮异常跳过的组合暂不失效
         String scanTimeText = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(scanTime);
         int invalid = 0;
         for (IpCrmwRuleAlertBo stale : crmwRuleAlertTaskMapper.queryStaleOpenAlertList(scanTimeText)) {
+            String staleKey = stale.getCrmwScode() + "|" + stale.getSecurityCode() + "|" + stale.getCurrentPoolId();
+            if (skippedKeys.contains(staleKey)) {
+                continue;
+            }
             stale.setUpdtTime(scanTime);
             invalid += crmwRuleAlertTaskMapper.editAlertInvalid(stale);
             crmwRuleAlertTaskMapper.addAlertEvent(stale.getId(), "0", "UPDATE");
         }
+        detail.line("跳过异常数据 " + dataSkipped + " 条");
         int open = crmwRuleAlertTaskMapper.queryOpenAlertCount();
         String message = "扫描完成：本轮命中 " + hits + " 条，沿用已处理 " + skipped
-                + " 条，本轮失效 " + invalid + " 条，仍待处理 " + open + " 条";
+                + " 条，本轮失效 " + invalid + " 条，跳过异常数据 " + dataSkipped + " 条，仍待处理 " + open + " 条";
         RuleAlertSummary summary = new RuleAlertSummary();
         summary.message = message;
         summary.openCount = open;

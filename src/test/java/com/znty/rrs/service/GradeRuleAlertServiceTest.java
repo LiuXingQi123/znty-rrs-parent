@@ -416,15 +416,28 @@ public class GradeRuleAlertServiceTest {
                 .isEqualTo("重点观察名单已在库债券只能调出");
     }
 
-    /** 担保债快照缺失中止本轮，异常传播给事务及任务执行器，不能继续关闭旧提醒 */
+    /** 担保债快照缺失时记录提示并跳过该条，保留已有待处理待办并继续复核其余记录 */
     @Test
-    public void taskShouldNotExpireAlertsWhenEntryIdentityMissing() {
+    public void taskShouldSkipEntryWithMissingSnapshotAndContinue() {
         master.setAbsFlag(0);
         master.setGuarantFlag(1);
-        when(alertMapper.queryGradedBondInPoolList()).thenReturn(Collections.singletonList(scan(2L, 999L)));
-        assertThatThrownBy(() -> alertService.execute()).isInstanceOf(BizException.class);
-        verify(alertMapper, never()).editStaleOpenAlertInvalid(anyString());
-        verify(alertMapper, never()).addAlert(any(IpGradeRuleAlertBo.class));
+        when(securityMapper.queryLatestRatingCompanyByCode("SELECTED_A")).thenReturn(rating("2"));
+        when(gradeMapper.queryAllowedPoolIdsByGradeAndBucket("2", "LE_1"))
+                .thenReturn(Collections.singletonList(3L));
+        IpGradeRuleAlertBo existingOpen = new IpGradeRuleAlertBo();
+        existingOpen.setId(88L);
+        existingOpen.setAlertStatus("00");
+        when(alertMapper.queryOpenAlert("TEST_ABS.SH", 2L)).thenReturn(existingOpen);
+        when(alertMapper.queryGradedBondInPoolList()).thenReturn(Arrays.asList(scan(2L, 999L), scan(2L, 101L)));
+
+        ScheduledTaskResult result = alertService.execute();
+
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(result.getMessage()).contains("本轮命中 1 条", "跳过异常数据 1 条");
+        assertThat(result.getDetailLog()).contains("跳过异常数据", "入库日志[999]", "缺少入库证券快照");
+        verify(alertMapper, times(2)).editAlertScan(any(IpGradeRuleAlertBo.class));
+        assertThat(existingOpen.getLastScanTime()).isNotNull();
+        verify(alertMapper).editStaleOpenAlertInvalid(anyString());
     }
 
     /** 同一依据已标记已处理时，下一轮扫描不再新增待办 */

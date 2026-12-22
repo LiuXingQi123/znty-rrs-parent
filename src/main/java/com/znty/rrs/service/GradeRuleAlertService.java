@@ -45,9 +45,9 @@ import java.util.stream.Collectors;
  * 执行顺序：
  * 1. 扫描已在信用债分级库且当前生效的债券，排除受 Excel 入池保护的记录
  * 2. 按当前主体债入池规则复核普通债、ABS 和担保债，其中 ABS 使用主档发行人内评，担保债按本池入库快照确定当时选定的担保人，再查询该担保人最新内评
- * 3. 新增或刷新不符合规则的待办，沿用已处理结论
- * 4. 关闭本轮不再命中的旧待办
- * 5. 返回本轮命中、失效和仍待处理数量
+ * 3. 单条记录缺少快照或评级主体代码时记录日志并跳过，保留其已有待处理待办
+ * 4. 新增或刷新不符合规则的待办，沿用已处理结论，并关闭本轮不再命中的旧待办
+ * 5. 返回本轮命中、跳过异常数据、失效和仍待处理数量
  *
  * 对齐老系统 InconformityMaingrade2Job，只生成提醒，不自动出池，人工处理入口为“我的事宜”分级规则提醒页签
  */
@@ -78,7 +78,7 @@ public class GradeRuleAlertService implements RrsScheduledTask {
                     + "复核规则：按当前主体债入池规则复核，包括特殊债、担保债、观察池和重点观察名单\n"
                     + "评级来源：ABS 的评级主体在确认权益人时已固定到主档发行人字段，直接取主档发行人内评，不查询入库快照；"
                     + "担保债可能对应多个担保人，按当前在池记录的入库快照取当时选定的担保人，再查该担保人最新内评，"
-                    + "缺少担保人信息则本轮失败并回滚\n"
+                    + "缺少来源日志、入库快照或担保人代码时记录提示日志并跳过该条，不影响其余记录\n"
                     + "本轮命中：本轮仍不符合规则，新增或刷新待办\n"
                     + "沿用结论：同券同池、同档位同原因的待办已由研究员标记已处理时，本轮不再重复生成\n"
                     + "本轮失效：曾待处理但本轮已合规或不在扫描范围的待办，状态置为 99\n"
@@ -148,7 +148,7 @@ public class GradeRuleAlertService implements RrsScheduledTask {
      *
      * 执行顺序：
      * 1. 记录扫描条件并查询在池分级债券，识别受 Excel 入池保护的记录
-     * 2. 逐条复核主体债入池规则并生成或刷新待办
+     * 2. 逐条复核主体债入池规则，单条数据异常时记录日志并跳过，保留其已有待处理待办
      * 3. 关闭本轮未再命中的旧待办
      * 4. 统计仍待处理数量并返回任务结果
      *
@@ -177,6 +177,7 @@ public class GradeRuleAlertService implements RrsScheduledTask {
         int excelExcludedCount = 0;
         int hitCount = 0;
         int skippedCount = 0;
+        int dataSkippedCount = 0;
         Date scanTime = new Date();
         // 2. 准备与数据库 DATETIME 精度一致的扫描时间
         String scanTimeText = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(scanTime);
@@ -190,9 +191,26 @@ public class GradeRuleAlertService implements RrsScheduledTask {
                 excelExcludedCount++;
                 continue;
             }
-            // ABS 用主档发行人内评，担保债按本池快照取担保人再查最新内评
-            String fail = securityPoolAdjustService.evaluateGradedInboundForPool(
-                    row.getSecurityCode(), row.getCurrentPoolId(), row.getAdjustLogId());
+            String fail;
+            try {
+                // ABS 用主档发行人内评，担保债按本池快照取担保人再查最新内评
+                fail = securityPoolAdjustService.evaluateGradedInboundForPool(
+                        row.getSecurityCode(), row.getCurrentPoolId(), row.getAdjustLogId());
+            } catch (BizException e) {
+                // 单条记录缺少快照或评级主体代码时记录提示并跳过，不中断其余记录扫描
+                log.warn("{}，跳过异常数据：{}", TASK_NAME, e.getMessage());
+                detailLog.line("WARN", "跳过异常数据：" + e.getMessage());
+                // 若已有待处理待办，仅刷新扫描时间以保留原待办，避免被本轮失效逻辑误关闭
+                IpGradeRuleAlertBo open = gradeRuleAlertMapper.queryOpenAlert(
+                        row.getSecurityCode(), row.getCurrentPoolId());
+                if (open != null) {
+                    open.setLastScanTime(scanTime);
+                    open.setUpdtTime(scanTime);
+                    gradeRuleAlertMapper.editAlertScan(open);
+                }
+                dataSkippedCount++;
+                continue;
+            }
             if (fail == null || fail.isEmpty()) {
                 continue;
             }
@@ -204,6 +222,7 @@ public class GradeRuleAlertService implements RrsScheduledTask {
             }
         }
         detailLog.line("排除 Excel 入池保护记录 " + excelExcludedCount + " 条");
+        detailLog.line("跳过异常数据 " + dataSkippedCount + " 条");
         detailLog.line("本轮命中（新增/刷新待办）" + hitCount + " 条");
         detailLog.line("沿用已处理结论（同一依据不再提醒）" + skippedCount + " 条");
 
@@ -216,7 +235,7 @@ public class GradeRuleAlertService implements RrsScheduledTask {
         detailLog.line("仍待处理（alert_status=00，我的事宜可见）" + openCount + " 条");
 
         String message = "扫描完成：本轮命中 " + hitCount + " 条，沿用已处理 " + skippedCount
-                + " 条，本轮失效 " + invalidCount + " 条，仍待处理 " + openCount + " 条";
+                + " 条，本轮失效 " + invalidCount + " 条，跳过异常数据 " + dataSkippedCount + " 条，仍待处理 " + openCount + " 条";
         return ScheduledTaskResult.success(TASK_CODE, TASK_NAME, message,
                 openCount, start, System.currentTimeMillis() - start.getTime(), detailLog.build());
     }

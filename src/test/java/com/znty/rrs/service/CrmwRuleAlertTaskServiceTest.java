@@ -152,33 +152,40 @@ public class CrmwRuleAlertTaskServiceTest {
         verify(mapper).addAlertEvent(9L, "0", "UPDATE");
     }
 
-    /** 缺失凭证主体时不得猜用标的债主体，也不失效旧待办 */
+    /** 缺失凭证主体时记录提示并跳过该条，不得猜用标的债主体，也不失效该条旧待办 */
     @Test
-    public void shouldFailMissingCreatorWithoutClosingOldAlerts() {
+    public void shouldSkipMissingCreatorWithWarningAndKeepItsOpenAlert() {
         candidate.setIssuerCode(null);
+        IpCrmwRuleAlertBo stale = new IpCrmwRuleAlertBo();
+        stale.setId(9L);
+        stale.setCrmwScode(candidate.getCrmwScode());
+        stale.setSecurityCode(candidate.getSecurityCode());
+        stale.setCurrentPoolId(candidate.getCurrentPoolId());
+        when(mapper.queryStaleOpenAlertList(anyString())).thenReturn(Collections.singletonList(stale));
         ScheduledTaskResult result = service.execute();
-        assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getMessage()).contains("CRMW1.IB", "BOND1.IB");
-        assertThat(result.getDetailLog()).contains("任务开始", "扫描条件", "整轮回滚");
-        verify(mapper, never()).queryStaleOpenAlertList(anyString());
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(result.getMessage()).contains("跳过异常数据 1 条");
+        assertThat(result.getDetailLog()).contains("任务开始", "扫描条件", "跳过异常数据", "CRMW1.IB", "BOND1.IB");
+        verify(mapper, never()).addAlert(any());
+        verify(mapper, never()).editAlertInvalid(any());
     }
 
-    /** 最新内评为空或未知档位时明确失败，不能当成低评级或回退旧评分 */
+    /** 最新内评为空或未知档位时记录提示并跳过，不能当成低评级或回退旧评分 */
     @Test
-    public void shouldRejectMissingAndUnknownRatings() {
+    public void shouldSkipMissingAndUnknownRatingsWithWarning() {
         for (String rating : Arrays.asList(null, "", " ")) {
             candidate.setInnerIssuerRating(rating);
             ScheduledTaskResult result = service.execute();
-            assertThat(result.isSuccess()).isFalse();
-            assertThat(result.getMessage()).contains("主体[CREATOR]缺少最新内评").doesNotContain("null");
-            assertThat(result.getDetailLog()).contains("主体[CREATOR]缺少最新内评");
+            assertThat(result.isSuccess()).isTrue();
+            assertThat(result.getMessage()).contains("跳过异常数据 1 条");
+            assertThat(result.getDetailLog()).contains("主体[CREATOR]缺少最新内评").doesNotContain("null");
         }
         candidate.setInnerIssuerRating("UNKNOWN");
         ScheduledTaskResult result = service.execute();
-        assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getMessage()).contains("主体[CREATOR]最新内评档位未配置或未启用：UNKNOWN");
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(result.getMessage()).contains("跳过异常数据 1 条");
+        assertThat(result.getDetailLog()).contains("主体[CREATOR]最新内评档位未配置或未启用：UNKNOWN");
         verify(mapper, never()).addAlert(any());
-        verify(mapper, never()).queryStaleOpenAlertList(anyString());
     }
 
     /** 缺失3档边界时任务明确失败 */
