@@ -70,10 +70,10 @@ public class AutoAdjustService implements RrsScheduledTask {
                     + PARAM_HELP_TOOLTIP_PREFIX + "数组写法（多池）：<code>{\"poolIds\":[15,16]}</code>\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：分别扫描 15（债券禁止库）、16（观察池）中的到期债券候选\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "poolIds（到期出池扫描池）：可选；与投资池「关系配置 → 自动调出规则」中绑定本任务的池取并集后扫描\n"
-                    + "maturityOffsetDays（到期日期偏移天数）：可选，省略默认 1；须为 int 范围内的整数，允许 0 和负数\n"
-                    + "天数含义：按数据库当前日期减去该天数比较摘牌日（不含截止当天）。1=早于昨天（T-2），0=早于今天，3=早于三天前，-1=早于明天\n"
+                    + "maturityOffsetDays（到期日期偏移天数）：可选，不配置时仅按证券状态为 D 判定；配置时须为 int 范围内的整数，允许 0 和负数\n"
+                    + "天数含义：配置后按数据库当前日期减去该天数比较摘牌日（不含截止当天）。1=早于昨天（T-2），0=早于今天，3=早于三天前，-1=早于明天\n"
                     + "扫描范围：扩展参数 poolIds 与投资池关系配置绑定本任务的池取并集；并集为空时本轮失败\n"
-                    + "候选查询：扫描 ip_pool_status 中已生效且未删除的债券（含 ABS、CRMW）。证券状态为 D 或摘牌日早于截止日时进入候选\n"
+                    + "候选查询：扫描 ip_pool_status 中已生效且未删除的债券（含 ABS、CRMW）。证券状态为 D 时进入候选；配置 maturityOffsetDays 后，摘牌日早于截止日也会进入候选\n"
                     + "CRMW 组合池：ip_pool_status_crmw 中的凭证与标的组合由“CRMW到期自动出池”任务处理\n"
                     + "最终出池：" + EXPIRY_SOURCE_RULE + "跳过缺少证券编码或命中调出限制池的记录\n"
                     + "执行方式：直接生效，不走审批；仅软删除成功才写日志并计入影响条数\n"
@@ -202,10 +202,11 @@ public class AutoAdjustService implements RrsScheduledTask {
      * @return 本轮到期证券出池汇总
      */
     private AutoOutSummary doAutoOutExpired(String taskName, TaskDetailLog detail) {
-        // 1. 读取本轮扩展参数，解析日期偏移并合并待扫描池
+        // 1. 读取本轮扩展参数，解析可选日期偏移并合并待扫描池
         String paramJson = resolveParamJson(detail);
-        int maturityOffsetDays = AutoAdjustPoolScopeHelper.parseMaturityOffsetDays(paramJson);
-        String maturityRule = "摘牌日早于当前日期减去 " + maturityOffsetDays + " 天";
+        Integer maturityOffsetDays = AutoAdjustPoolScopeHelper.parseMaturityOffsetDays(paramJson);
+        String maturityRule = maturityOffsetDays == null
+                ? null : "摘牌日早于当前日期减去 " + maturityOffsetDays + " 天";
         // 查池配置和到期候选之前，先说明从哪张表查和哪些记录能出池
         logExecutionRules(detail, maturityRule, maturityOffsetDays);
         List<Long> poolIds = poolScopeHelper.resolveUnionPoolIds(
@@ -326,16 +327,18 @@ public class AutoAdjustService implements RrsScheduledTask {
      * 3. 区分查到的到期债券和实际能出池的记录
      *
      * @param detail 过程日志
-     * @param maturityRule 本轮摘牌日判断说明
-     * @param maturityOffsetDays 本轮到期偏移天数
+     * @param maturityRule 本轮摘牌日判断说明，未启用时为 null
+     * @param maturityOffsetDays 本轮到期偏移天数，未启用时为 null
      */
-    private void logExecutionRules(TaskDetailLog detail, String maturityRule, int maturityOffsetDays) {
+    private void logExecutionRules(TaskDetailLog detail, String maturityRule, Integer maturityOffsetDays) {
         // 1. 说明扩展参数和投资池配置都会影响本轮扫描范围
         infoDetail(detail, "扫描范围：合并扩展参数 poolIds 和投资池绑定");
-        // 2. 写明证券主档及两种到期条件
+        // 2. 写明证券主档及到期条件
+        String condition = maturityOffsetDays == null
+                ? "证券状态为 D（未配置 maturityOffsetDays，不按摘牌日兜底）"
+                : "证券状态为 D 或" + maturityRule + "（数据库日期，maturityOffsetDays=" + maturityOffsetDays + "）";
         infoDetail(detail, "扫描条件：扫描 ip_pool_status 中已生效且未删除的债券（含 ABS、CRMW），"
-                + "按证券代码匹配 rrs_securityinfo，证券状态为 D 或" + maturityRule
-                + "（数据库日期，maturityOffsetDays=" + maturityOffsetDays + "）");
+                + "按证券代码匹配 rrs_securityinfo，" + condition);
         // 3. 区分查到的到期债券和实际能出池的记录
         infoDetail(detail, "最终出池范围：" + EXPIRY_SOURCE_RULE
                 + "跳过缺少证券编码或命中调出限制池的记录，软删除成功才写调库记录并计入实际出池");

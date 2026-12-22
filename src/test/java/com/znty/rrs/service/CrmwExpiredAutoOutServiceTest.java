@@ -137,7 +137,7 @@ public class CrmwExpiredAutoOutServiceTest {
         protectedItem.setCrmwScode("CRMW002");
         protectedItem.setCrmwStype("crmw");
         protectedItem.setSecurityStatus("D");
-        when(autoAdjustMapper.queryCrmwPoolByExpired(18L, 1, Collections.emptyList()))
+        when(autoAdjustMapper.queryCrmwPoolByExpired(18L, null, Collections.emptyList()))
                 .thenReturn(Arrays.asList(item, protectedItem));
         when(autoAdjustMapper.deleteExpiredCrmwStatus(81L)).thenReturn(1);
         when(autoAdjustMapper.deleteExpiredCrmwStatus(82L)).thenReturn(1);
@@ -191,7 +191,7 @@ public class CrmwExpiredAutoOutServiceTest {
         item.setSecurityCode("B001");
         item.setCrmwScode("CRMW001");
         item.setCrmwStype("crmw");
-        when(autoAdjustMapper.queryCrmwPoolByExpired(18L, 1, Collections.emptyList())).thenReturn(Collections.singletonList(item));
+        when(autoAdjustMapper.queryCrmwPoolByExpired(18L, null, Collections.emptyList())).thenReturn(Collections.singletonList(item));
         when(autoAdjustMapper.deleteExpiredCrmwStatus(91L)).thenReturn(0);
 
         ScheduledTaskResult result = service.execute();

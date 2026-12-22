@@ -94,15 +94,15 @@ public interface AutoAdjustMapper {
     /**
      * 查询 ip_pool_status 中目标池已生效的到期债券，包含符合条件的 ABS 和 CRMW
      *
-     * 主档状态为 D 直接命中，其余按摘牌日是否严格早于截止日判断
+     * 主档状态为 D 直接命中，传入 maturityOffsetDays 时额外按摘牌日严格早于截止日判断
      *
      * @param poolId 扫描的目标池 ID
-     * @param maturityOffsetDays 摘牌日的截止日期偏移天数，日期比较不含截止日当天
+     * @param maturityOffsetDays 摘牌日的截止日期偏移天数，为空时仅按状态 D 判断
      * @param outRestrictPoolIds 调出限制池 ID，空时不匹配限制池
      * @return 含主档状态、摘牌日和调出限制命中结果的候选债券，Excel 保护记录由服务过滤
      */
     List<ScheduledAdjustCandidateDto> queryPoolSecurityByExpired(@Param("poolId") Long poolId,
-                                                                 @Param("maturityOffsetDays") int maturityOffsetDays,
+                                                                 @Param("maturityOffsetDays") Integer maturityOffsetDays,
                                                                  @Param("outRestrictPoolIds") List<Long> outRestrictPoolIds);
 
     /**
@@ -153,17 +153,17 @@ public interface AutoAdjustMapper {
     List<String> queryCompanyCodeListInPool(@Param("poolId") Long poolId);
 
     /**
-     * 查询目标池内按凭证状态或摘牌日判定的到期 CRMW 组合
+     * 查询目标池内到期的 CRMW 组合（默认按凭证状态 D，配置 maturityOffsetDays 时补充凭证摘牌日）
      *
      * 调出限制按标的证券代码、凭证代码和凭证类型匹配
      *
      * @param poolId 扫描的 CRMW 目标池 ID
-     * @param maturityOffsetDays 凭证摘牌日的截止日期偏移天数，日期比较不含截止日当天
+     * @param maturityOffsetDays 凭证摘牌日的截止日期偏移天数，为空时仅按凭证状态 D 判断
      * @param outRestrictPoolIds 调出限制池 ID，为空时不匹配限制池
      * @return 含凭证状态、摘牌日和调出限制命中结果的候选组合
      */
     List<ScheduledAdjustCandidateDto> queryCrmwPoolByExpired(@Param("poolId") Long poolId,
-                                                           @Param("maturityOffsetDays") int maturityOffsetDays,
+                                                           @Param("maturityOffsetDays") Integer maturityOffsetDays,
                                                            @Param("outRestrictPoolIds") List<Long> outRestrictPoolIds);
 
     /**

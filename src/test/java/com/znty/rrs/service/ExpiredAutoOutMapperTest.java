@@ -44,9 +44,18 @@ public class ExpiredAutoOutMapperTest {
         Configuration configuration = loadMapper();
         for (String queryId : new String[]{"queryPoolSecurityByExpired", "queryCrmwPoolByExpired"}) {
             boolean crmw = "queryCrmwPoolByExpired".equals(queryId);
-            Method method = AutoAdjustMapper.class.getMethod(queryId, Long.class, int.class, List.class);
+            Method method = AutoAdjustMapper.class.getMethod(queryId, Long.class, Integer.class, List.class);
             MappedStatement statement = configuration.getMappedStatement(
                     AutoAdjustMapper.class.getName() + "." + queryId);
+            Object nullOffsetParams = new ParamNameResolver(configuration, method)
+                    .getNamedParams(new Object[]{15L, null, Collections.emptyList()});
+            BoundSql nullOffsetBound = statement.getBoundSql(nullOffsetParams);
+            assertThat(nullOffsetBound.getSql()).contains(
+                    "AND (" + (crmw ? "crmw" : "si") + ".security_status = 'D'")
+                    .doesNotContain(".delist_date IS NOT NULL", ".delist_date <", "out_restricted");
+            PreparedStatement nullOffsetPrepared = mock(PreparedStatement.class);
+            new DefaultParameterHandler(statement, nullOffsetParams, nullOffsetBound).setParameters(nullOffsetPrepared);
+            verify(nullOffsetPrepared).setLong(1, 15L);
             for (int days : new int[]{1, 0, 3, -1}) {
                 Object params = new ParamNameResolver(configuration, method)
                         .getNamedParams(new Object[]{15L, days, Collections.emptyList()});
@@ -87,7 +96,7 @@ public class ExpiredAutoOutMapperTest {
         Assume.assumeTrue("H2 2.3.232 SQL 测试需 Java 11 以上运行时",
                 !System.getProperty("java.specification.version").startsWith("1."));
         Configuration configuration = loadMapper();
-        Method method = AutoAdjustMapper.class.getMethod("queryPoolSecurityByExpired", Long.class, int.class, List.class);
+        Method method = AutoAdjustMapper.class.getMethod("queryPoolSecurityByExpired", Long.class, Integer.class, List.class);
         MappedStatement mapped = configuration.getMappedStatement(AutoAdjustMapper.class.getName() + "." + method.getName());
         try (Connection conn = DriverManager.getConnection("jdbc:h2:mem:;MODE=MySQL");
              Statement jdbc = conn.createStatement()) {
@@ -183,7 +192,7 @@ public class ExpiredAutoOutMapperTest {
         Assume.assumeTrue("H2 2.3.232 SQL 测试需 Java 11 以上运行时",
                 !System.getProperty("java.specification.version").startsWith("1."));
         Configuration configuration = loadMapper();
-        Method method = AutoAdjustMapper.class.getMethod("queryCrmwPoolByExpired", Long.class, int.class, List.class);
+        Method method = AutoAdjustMapper.class.getMethod("queryCrmwPoolByExpired", Long.class, Integer.class, List.class);
         MappedStatement mapped = configuration.getMappedStatement(AutoAdjustMapper.class.getName() + "." + method.getName());
         Object params = new ParamNameResolver(configuration, method).getNamedParams(new Object[]{18L, 1, Collections.emptyList()});
         BoundSql bound = mapped.getBoundSql(params);
@@ -212,8 +221,8 @@ public class ExpiredAutoOutMapperTest {
                         certificates.add(rows.getString("crmw_scode"));
                         stateIds.add(rows.getLong("pool_status_id"));
                     }
-                    assertThat(certificates).containsExactly("D_CERT", "D_FUTURE_CERT", "L_CERT");
-                    assertThat(stateIds).containsExactly(2L, 3L, 1L);
+                    assertThat(certificates).containsExactlyInAnyOrder("D_CERT", "D_FUTURE_CERT", "L_CERT");
+                    assertThat(stateIds).containsExactlyInAnyOrder(2L, 3L, 1L);
                 }
             }
         }

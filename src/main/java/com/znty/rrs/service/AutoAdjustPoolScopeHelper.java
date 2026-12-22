@@ -156,20 +156,20 @@ public class AutoAdjustPoolScopeHelper {
     }
 
     /**
-     * 读取到期自动出池的日期偏移天数，省略时沿用原有的 1 天
+     * 读取到期自动出池的日期偏移天数，未配置时返回空表示仅按退市状态判断
      *
      * 执行顺序：
-     * 1. 解析扩展参数，未配置 maturityOffsetDays 时使用 1 天
+     * 1. 解析扩展参数，未配置 maturityOffsetDays 时返回 null
      * 2. 校验配置是 int 范围内的整数并返回
      *
      * @param paramJson 扩展参数原文
-     * @return DATE_SUB 使用的偏移天数
+     * @return DATE_SUB 使用的偏移天数，未配置时为 null
      */
-    public static int parseMaturityOffsetDays(String paramJson) {
+    public static Integer parseMaturityOffsetDays(String paramJson) {
         // 读取 JSON 对象，再校验日期偏移字段
         JsonNode root = parseParamJson(paramJson);
         if (root == null || !root.has("maturityOffsetDays")) {
-            return 1;
+            return null;
         }
         JsonNode days = root.get("maturityOffsetDays");
         if (!days.isIntegralNumber() || !days.canConvertToInt()) {

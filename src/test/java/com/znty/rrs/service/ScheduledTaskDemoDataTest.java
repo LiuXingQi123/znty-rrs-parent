@@ -35,7 +35,7 @@ public class ScheduledTaskDemoDataTest {
         }
     }
 
-    /** 到期出池任务的 Demo 使用摘牌日和默认偏移天数 */
+    /** 到期出池任务的 Demo 默认不配置 maturityOffsetDays，仅按状态 D 判定并保留参数说明 */
     @Test
     public void expiredTasksShouldConfigureDelistDateOffset() throws Exception {
         String sql = new String(Files.readAllBytes(Paths.get("sql", "rrs_scheduled_task_demo_data.sql")),
@@ -44,7 +44,8 @@ public class ScheduledTaskDemoDataTest {
             String row = Arrays.stream(sql.split("\\R"))
                     .filter(line -> line.contains("'" + taskCode + "'"))
                     .findFirst().orElse("");
-            assertThat(row).contains("摘牌日", "maturityOffsetDays", "\"maturityOffsetDays\":1");
+            assertThat(row).contains("摘牌日", "maturityOffsetDays")
+                    .doesNotContain("\"maturityOffsetDays\":");
         }
     }
 

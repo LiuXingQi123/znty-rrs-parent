@@ -23,13 +23,13 @@ import static org.mockito.Mockito.when;
  */
 public class AutoAdjustPoolScopeHelperTest {
 
-    /** 日期偏移省略时沿用 1 天，显式配置支持零、正数和负数 */
+    /** 日期偏移省略时返回 null，显式配置支持零、正数和负数 */
     @Test
     public void maturityOffsetDaysShouldDefaultAndAcceptSignedIntegers() {
-        assertThat(AutoAdjustPoolScopeHelper.parseMaturityOffsetDays(null)).isEqualTo(1);
-        assertThat(AutoAdjustPoolScopeHelper.parseMaturityOffsetDays(" ")).isEqualTo(1);
-        assertThat(AutoAdjustPoolScopeHelper.parseMaturityOffsetDays("{}")).isEqualTo(1);
-        assertThat(AutoAdjustPoolScopeHelper.parseMaturityOffsetDays("{\"poolIds\":[15]}")).isEqualTo(1);
+        assertThat(AutoAdjustPoolScopeHelper.parseMaturityOffsetDays(null)).isNull();
+        assertThat(AutoAdjustPoolScopeHelper.parseMaturityOffsetDays(" ")).isNull();
+        assertThat(AutoAdjustPoolScopeHelper.parseMaturityOffsetDays("{}")).isNull();
+        assertThat(AutoAdjustPoolScopeHelper.parseMaturityOffsetDays("{\"poolIds\":[15]}")).isNull();
         for (int days : new int[]{0, 1, 3, -1, Integer.MAX_VALUE, Integer.MIN_VALUE}) {
             assertThat(AutoAdjustPoolScopeHelper.parseMaturityOffsetDays(
                     "{\"maturityOffsetDays\":" + days + "}")).isEqualTo(days);

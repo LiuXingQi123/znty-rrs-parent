@@ -126,7 +126,7 @@ public class AutoAdjustServiceTest {
         expired.setSecurityShortName("测试凭证");
         expired.setSecurityType("crmw");
         expired.setSecurityStatus("D");
-        when(autoAdjustMapper.queryPoolSecurityByExpired(10L, 1, Collections.emptyList())).thenReturn(Arrays.asList(expired));
+        when(autoAdjustMapper.queryPoolSecurityByExpired(10L, null, Collections.emptyList())).thenReturn(Arrays.asList(expired));
         when(securityPoolAdjustMapper.queryAllPoolRelationList()).thenReturn(Collections.<PoolRelationBo>emptyList());
         when(securityPoolAdjustMapper.deletePoolStatusSoft("S001", 10L)).thenReturn(1);
 
@@ -189,7 +189,7 @@ public class AutoAdjustServiceTest {
         first.setSecurityCode("S001");
         ScheduledAdjustCandidateDto second = new ScheduledAdjustCandidateDto();
         second.setSecurityCode("S002");
-        when(autoAdjustMapper.queryPoolSecurityByExpired(10L, 1, Collections.emptyList())).thenReturn(Arrays.asList(first, second));
+        when(autoAdjustMapper.queryPoolSecurityByExpired(10L, null, Collections.emptyList())).thenReturn(Arrays.asList(first, second));
         when(securityPoolAdjustMapper.queryAllPoolRelationList())
                 .thenReturn(Collections.<PoolRelationBo>emptyList());
         when(securityPoolAdjustMapper.deletePoolStatusSoft(any(String.class), eq(10L))).thenReturn(1);
@@ -278,7 +278,7 @@ public class AutoAdjustServiceTest {
         when(investmentPoolMapper.queryPoolList()).thenReturn(Arrays.asList(pool));
         ScheduledAdjustCandidateDto expired = new ScheduledAdjustCandidateDto();
         expired.setSecurityCode("S001");
-        when(autoAdjustMapper.queryPoolSecurityByExpired(10L, 1, Collections.emptyList())).thenReturn(Arrays.asList(expired));
+        when(autoAdjustMapper.queryPoolSecurityByExpired(10L, null, Collections.emptyList())).thenReturn(Arrays.asList(expired));
         when(securityPoolAdjustMapper.queryAllPoolRelationList()).thenReturn(Collections.<PoolRelationBo>emptyList());
         when(securityPoolAdjustMapper.deletePoolStatusSoft("S001", 10L)).thenReturn(0);
 
@@ -317,7 +317,7 @@ public class AutoAdjustServiceTest {
         ScheduledAdjustCandidateDto expired = new ScheduledAdjustCandidateDto();
         expired.setSecurityCode("S001");
         expired.setOutRestricted(true);
-        when(autoAdjustMapper.queryPoolSecurityByExpired(10L, 1, Collections.singletonList(15L)))
+        when(autoAdjustMapper.queryPoolSecurityByExpired(10L, null, Collections.singletonList(15L)))
                 .thenReturn(Collections.singletonList(expired));
         PoolRelationBo restrict = new PoolRelationBo();
         restrict.setPoolId(10L);
@@ -373,7 +373,7 @@ public class AutoAdjustServiceTest {
         when(investmentPoolMapper.queryPoolList()).thenReturn(Arrays.asList(pool));
         ScheduledAdjustCandidateDto expired = new ScheduledAdjustCandidateDto();
         expired.setSecurityCode("S001");
-        when(autoAdjustMapper.queryPoolSecurityByExpired(10L, 1, Collections.emptyList())).thenReturn(Arrays.asList(expired));
+        when(autoAdjustMapper.queryPoolSecurityByExpired(10L, null, Collections.emptyList())).thenReturn(Arrays.asList(expired));
         when(securityPoolAdjustMapper.queryAllPoolRelationList()).thenReturn(Collections.<PoolRelationBo>emptyList());
         when(securityPoolAdjustMapper.deletePoolStatusSoft("S001", 10L)).thenReturn(1);
 
@@ -381,7 +381,7 @@ public class AutoAdjustServiceTest {
 
         assertThat(result.isSuccess()).isTrue();
         assertThat(result.getAffectedCount()).isEqualTo(1);
-        verify(autoAdjustMapper).queryPoolSecurityByExpired(10L, 1, Collections.emptyList());
+        verify(autoAdjustMapper).queryPoolSecurityByExpired(10L, null, Collections.emptyList());
     }
 
     /** 合并参数池和关系池，Excel 导入与普通来源的到期证券都要出池 */
@@ -418,9 +418,9 @@ public class AutoAdjustServiceTest {
         ScheduledAdjustCandidateDto ordinaryStatus = new ScheduledAdjustCandidateDto();
         ordinaryStatus.setSecurityCode("B001");
         ordinaryStatus.setPoolStatusId(101L);
-        when(autoAdjustMapper.queryPoolSecurityByExpired(10L, 1, Collections.emptyList()))
+        when(autoAdjustMapper.queryPoolSecurityByExpired(10L, null, Collections.emptyList()))
                 .thenReturn(Collections.singletonList(protectedStatus));
-        when(autoAdjustMapper.queryPoolSecurityByExpired(16L, 1, Collections.emptyList()))
+        when(autoAdjustMapper.queryPoolSecurityByExpired(16L, null, Collections.emptyList()))
                 .thenReturn(Collections.singletonList(ordinaryStatus));
         when(exclusions.queryExcelProtectedPoolStatusIds(Arrays.asList(10L, 16L), true))
                 .thenReturn(Collections.singleton(100L));
@@ -437,7 +437,7 @@ public class AutoAdjustServiceTest {
         verify(securityPoolAdjustMapper, times(2)).addAdjustLog(any(IpAdjustLogBo.class));
         verify(securityPoolAdjustMapper).deletePoolStatusSoft("B001", 10L);
         verify(securityPoolAdjustMapper).deletePoolStatusSoft("B001", 16L);
-        verify(autoAdjustMapper).queryPoolSecurityByExpired(10L, 1, Collections.emptyList());
-        verify(autoAdjustMapper).queryPoolSecurityByExpired(16L, 1, Collections.emptyList());
+        verify(autoAdjustMapper).queryPoolSecurityByExpired(10L, null, Collections.emptyList());
+        verify(autoAdjustMapper).queryPoolSecurityByExpired(16L, null, Collections.emptyList());
     }
 }

@@ -46,8 +46,8 @@
 |---|---|---|---|
 | `bond_temp_code_replace` | 债券临时代码替换（仅债券） | `0 40 4,8,9,13,18,22 * * ?` | 每天 04:40、08:40、09:40、13:40、18:40、22:40 执行。无需参数；扫描 `rrs_temp_security_code.status=temporary` 且已由外部数据补齐 `security_code` 的记录，复用临时代码人工转正的完整分叉逻辑，操作来源记为 `job` |
 | `bond_security_type_change` | 债券类型变更（仅债券） | `0 0 22 * * ?` | 每天 22:00 执行。无需参数。以 `rrs_securityinfo.security_type` 为准，同步普通池、CRMW 池标的证券及已审批通过的调入调出流水中的债券类型 |
-| `security_expired_auto_out` | 到期证券自动出池 | `0 0 23 * * ?` | 每天 23:00 执行。`{"poolIds":[15],"maturityOffsetDays":1}`；`poolIds` 可选，Demo 为 `[15]`（债券禁止库），与投资池关系配置绑定本任务的池取并集；扫描 `ip_pool_status` 中已生效且未删除的债券（含 ABS、CRMW），状态为 D 或摘牌日早于截止日时判为到期。`maturityOffsetDays` 默认 1，日期口径为早于昨天（T-2）；不区分入池来源，跳过命中调出限制池、已提前出池或缺少证券编码的记录 |
-| `crmw_expired_auto_out` | CRMW到期自动出池 | `0 5 23 * * ?` | 每天 23:05 执行。`{"poolIds":[18],"maturityOffsetDays":1}`；`poolIds` 可选，Demo 为 `[18]`（CRMW库），与关系配置绑定池取并集；扫描 `ip_pool_status_crmw` 中已生效且未删除的凭证与标的组合（含 ABS 债券作为标的的组合）；凭证状态为 D 或摘牌日早于截止日时判为到期。`maturityOffsetDays` 默认 1，日期口径为早于昨天（T-2）；`ip_pool_status` 中的 CRMW 券由到期证券自动出池任务扫描。不区分入池来源，命中调出限制池则跳过 |
+| `security_expired_auto_out` | 到期证券自动出池 | `0 0 23 * * ?` | 每天 23:00 执行。`{"poolIds":[15]}`；`poolIds` 可选，Demo 为 `[15]`（债券禁止库），与投资池关系配置绑定本任务的池取并集；扫描 `ip_pool_status` 中已生效且未删除的债券（含 ABS、CRMW），默认仅按主档状态为 D 判为到期。可选配置 `maturityOffsetDays`（如 `1`）启用摘牌日早于截止日兜底；不区分入池来源，跳过命中调出限制池、已提前出池或缺少证券编码的记录 |
+| `crmw_expired_auto_out` | CRMW到期自动出池 | `0 5 23 * * ?` | 每天 23:05 执行。`{"poolIds":[18]}`；`poolIds` 可选，Demo 为 `[18]`（CRMW库），与关系配置绑定池取并集；扫描 `ip_pool_status_crmw` 中已生效且未删除的凭证与标的组合（含 ABS 债券作为标的的组合）；默认仅按凭证状态为 D 判为到期。可选配置 `maturityOffsetDays`（如 `1`）启用摘牌日早于截止日兜底；`ip_pool_status` 中的 CRMW 券由到期证券自动出池任务扫描。不区分入池来源，命中调出限制池则跳过 |
 | `company_outer_rating_not_aa_minus_auto_out` | 外评非AA-及以下主体自动出池（仅主体） | `0 10 23 * * ?` | Demo 扫描 17（黑名单质押库）。近一年最低认可外评为 AA 及以上、且未命中 15/23 留池条件及出池限制的主体自动调出，详见 7.2 节 |
 | `company_outer_rating_aa_minus_auto_in` | 外评AA-及以下主体自动入池（仅主体） | `0 15 23 * * ?` | Demo 调入 17（黑名单质押库）。尚未在目标池且命中 15、近一年最低认可外评为 AA- 及以下或命中 23 的主体通过校验后调入，详见 7.2 节 |
 | `company_inpool_bond_auto_in` | 在池主体旗下债券自动入池（已排除ABS债）（仅债券） | `0 1/10 * * * ?` | 普通债与 CRMW 入池，支持同池及跨池；`{"poolIds":[15,16,17,23],"minDaysToMaturity":0}` |
@@ -250,7 +250,7 @@ Demo 的「任务说明」保存在 `sys_scheduled_task.description`，最多 50
 
 对应老系统 `AdjustRuleByExpired` + `AdjustPoolByRule.doAdjustOutByRule`：
 
-1. 主档 `security_status = 'D'` 直接纳入到期候选。其余证券的摘牌日 `delist_date` 须有值且严格早于数据库当前日期减去 `maturityOffsetDays` 天。省略天数时按 `1` 执行，即摘牌日早于昨天（T-2）才纳入候选。允许 int 范围内的整数（含 0 和负数）。显式 NULL、小数、字符串、布尔值、超范围整数或错误 JSON 会在扫描前报错。
+1. 主档 `security_status = 'D'` 直接纳入到期候选。`maturityOffsetDays` 为可选参数：不配置时仅按 `security_status = 'D'` 判断，不按摘牌日兜底；配置时，摘牌日 `delist_date` 须有值且严格早于数据库当前日期减去 `maturityOffsetDays` 天才会额外纳入候选。允许 int 范围内的整数（含 0 和负数）。显式 NULL、小数、字符串、布尔值、超范围整数或错误 JSON 会在扫描前报错。
 2. 扫描 `ip_pool_status` 中已生效且未删除的债券，包含符合条件的 ABS、CRMW。按证券代码关联 `rrs_securityinfo` 取证券状态和摘牌日。`ip_pool_status_crmw` 中的凭证与标的组合由 `crmw_expired_auto_out` 扫描。
 3. 不区分入池来源，Excel 调入、同批配套入池和 Excel 主体跟随补入的债券同样按到期规则出池。目标池若配置 `out_restrict`（老关系类型 12），扫描候选时同时判断该证券是否在任一限制池中。命中则跳过，并记录证券和跳过原因。
 4. 仅 `deletePoolStatusSoft` 按证券代码和目标池实际软删除生效记录后才写 `ip_adjust_log` 并计入影响条数；未删到时按已被其他处理提前出池跳过。
@@ -262,7 +262,7 @@ Demo 的「任务说明」保存在 `sys_scheduled_task.description`，最多 50
 对应老 IP_RULE `AdjustRuleCrmwDueOutPool`：
 
 1. 扫描 `ip_pool_status_crmw` 中已生效且未删除的凭证与标的组合，包含 ABS 债券作为标的的组合。`ip_pool_status` 中的 CRMW 券由 `security_expired_auto_out` 扫描。
-2. 按凭证 `crmw_scode` 关联证券主档。凭证状态为 D 或凭证摘牌日有值且严格早于截止日时纳入到期候选。`maturityOffsetDays` 规则同 7.0 节，两条任务独立保存参数。
+2. 按凭证 `crmw_scode` 关联证券主档。凭证状态为 D 直接纳入到期候选；仅在配置了 `maturityOffsetDays` 时额外按凭证摘牌日有值且严格早于截止日判断。`maturityOffsetDays` 规则同 7.0 节，两条任务独立保存参数。
 3. CRMW 组合按凭证状态和摘牌日判断。标的债券单独到期时，组合不会出池。
 4. Excel 导入及同批配套调入的组合也按凭证到期规则出池。扫描候选按标的证券代码、凭证代码和凭证类型匹配调出限制池，命中限制则跳过。按本轮选中的状态 ID 软删，成功后写出池流水并计数。
 5. 不走审批。
@@ -385,7 +385,7 @@ Demo 的「任务说明」保存在 `sys_scheduled_task.description`，最多 50
 3. **已确认发行人**（主档 `issuer_code` 有值）：分别按 `enableIn` 和 `enableOut` 跟随该主体的生效状态入池或出池。
 4. **未确认发行人**（`issuer_code` 为空）：当 `enableIn` 和 `enableUnconfirmedIssuerIn` 都开启时，按担保人 / 差额支付承诺人 / 债务主体 / 原始权益人四类关系（`115004000` / `115203000` / `115200000` / `115201000`）匹配池内主体，**只生成 `absCompanySync` 规则提醒与 `audit_status=00` 的待确认调库日志**，不写 `ip_pool_status`；研究员可在「我的事宜 → 规则提醒」确认发行人并完成入池。
 5. **出池保护**：出池前统一走 `AbsCompanySyncService#allowScheduledSync`，命中债级独立入库依据（`adjust_type` 为手工调整 / 手动批量调整 / Excel 导入）、未结束调库流程，或未确认 ABS 仍有其他关联主体在池时，只生成提醒不自动出池。
-6. ABS 补入排除已退市证券，并按摘牌日计算剩余天数，不足 `minDaysToMaturity` 则跳过。默认 0 时摘牌当天可入，摘牌日为空时保留候选。该参数只约束补入，已在池的 ABS 由 `security_expired_auto_out` 按 `maturityOffsetDays` 扫描。
+6. ABS 补入排除已退市证券，并按摘牌日计算剩余天数，不足 `minDaysToMaturity` 则跳过。默认 0 时摘牌当天可入，摘牌日为空时保留候选。该参数只约束补入，已在池的 ABS 由 `security_expired_auto_out` 扫描（默认按状态 D，可选配置 `maturityOffsetDays` 启用摘牌日兜底）。
 7. 17（黑名单质押库）的入池与出池均再次校验主体三条件；入池按目标池 `market_codes` 校验市场，池未配置时不限制，市场缺失或不受支持时跳过该只并记告警，不中断整轮。
 8. 入池前查调入限制池（关系 11）阻断；入池成功后按目标池 `in_mutex` 与反向 `in_restrict` 从 ABS 当前实际所在池自动调出并记 `adjust_type='互斥调整'` 日志。
 9. 事务边界：按池提交，单池写入失败只回滚该池，其余池正常提交；结果摘要列出入池数、出池数、规则提醒数与失败池数。

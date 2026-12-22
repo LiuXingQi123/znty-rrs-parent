@@ -62,13 +62,13 @@ public class CrmwExpiredAutoOutService implements RrsScheduledTask {
     private static final String PARAM_HELP =
             "参数格式：JSON 对象，例如 <code>{\"poolIds\":[18],\"maturityOffsetDays\":1}</code>；也可不填 poolIds，仅扫描投资池关系配置中绑定了本任务的池\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "数组写法（单池）：<code>{\"poolIds\":[18]}</code>\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：扫描 18（CRMW库）内已生效的 CRMW 组合，凭证状态为 D 或摘牌日早于截止日时进入候选，"
+                    + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：扫描 18（CRMW库）内已生效的 CRMW 组合，凭证状态为 D 时进入候选；配置 maturityOffsetDays 后，摘牌日早于截止日也会进入候选，"
             + (ExcelPoolExclusionService.PROTECT_EXCEL_ON_EXPIRY ? "排除 Excel 导入及同批配套调入" : "不区分入池来源") + "\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "poolIds（CRMW 出池扫描池）：可选；与投资池「关系配置 → 自动调出规则」中绑定本任务的池取并集后扫描\n"
-                    + "maturityOffsetDays（到期日期偏移天数）：可选，省略默认 1；须为 int 范围内的整数，允许 0 和负数\n"
-                    + "天数含义：按数据库当前日期减去该天数比较凭证摘牌日（不含截止当天）。1=早于昨天，0=早于今天，3=早于三天前，-1=早于明天\n"
+                    + "maturityOffsetDays（到期日期偏移天数）：可选，不配置时仅按凭证状态为 D 判定；配置时须为 int 范围内的整数，允许 0 和负数\n"
+                    + "天数含义：配置后按数据库当前日期减去该天数比较凭证摘牌日（不含截止当天）。1=早于昨天，0=早于今天，3=早于三天前，-1=早于明天\n"
                     + "扫描范围：扩展参数 poolIds 与投资池关系配置绑定本任务的池取并集；并集为空时本轮失败\n"
-                    + "处理规则：扫描目标池内已生效的 CRMW 组合；按 maturityOffsetDays 计算截止日期，默认 1 沿用早于昨天（T-2）的口径\n"
+                    + "处理规则：扫描目标池内已生效的 CRMW 组合；仅在配置 maturityOffsetDays 时按截止日期补充比较凭证摘牌日\n"
                     + "限制规则：当前已在目标池配置的调出限制池时，跳过该条记录\n"
                     + "执行方式：直接生效，不走审批；仅软删除成功才写日志并计入影响条数\n"
                     + "参数格式错误时，本轮任务失败";
@@ -186,18 +186,21 @@ public class CrmwExpiredAutoOutService implements RrsScheduledTask {
      * @return 本轮 CRMW 到期出池汇总
      */
     private AutoOutSummary doAutoOut(String taskName, TaskDetailLog detail) {
-        // 1. 读取本轮扩展参数，解析日期偏移并合并待扫描池
+        // 1. 读取本轮扩展参数，解析可选日期偏移并合并待扫描池
         String paramJson = resolveParamJson(detail);
-        int maturityOffsetDays = AutoAdjustPoolScopeHelper.parseMaturityOffsetDays(paramJson);
+        Integer maturityOffsetDays = AutoAdjustPoolScopeHelper.parseMaturityOffsetDays(paramJson);
         List<Long> poolIds = poolScopeHelper.resolveUnionPoolIds(
                 paramJson, TASK_CODE, RuleType.AUTO_OUT.getCode(), detail);
-        String maturityRule = "凭证摘牌日早于当前日期减去 " + maturityOffsetDays + " 天";
+        String maturityRule = maturityOffsetDays == null
+                ? null : "凭证摘牌日早于当前日期减去 " + maturityOffsetDays + " 天";
         // 写 INFO 级过程日志并同步任务明细
         infoDetail(detail, "扫描池列表 poolIds=" + poolIds);
+        String condition = maturityOffsetDays == null
+                ? "凭证状态为 D（未配置 maturityOffsetDays，不按凭证摘牌日兜底）"
+                : "凭证状态为 D 或" + maturityRule + "（数据库日期，maturityOffsetDays=" + maturityOffsetDays + "）";
         // 写 INFO 级过程日志并同步任务明细
         infoDetail(detail, "扫描条件：ip_pool_status_crmw.is_deleted=0、audit_status=20、target_pool_id IN "
-                + poolIds + "、pool_type=crmw、凭证 security_type=crmw，凭证状态为 D 或" + maturityRule
-                + "（数据库日期，maturityOffsetDays=" + maturityOffsetDays + "）");
+                + poolIds + "、pool_type=crmw、凭证 security_type=crmw，" + condition);
         // 2. 读取投资池信息和自动调库批次时间
         Map<Long, InvestmentPoolBo> poolMap = buildPoolMap();
         ScheduledAdjustBatchNoContext batchNoContext = new ScheduledAdjustBatchNoContext();
