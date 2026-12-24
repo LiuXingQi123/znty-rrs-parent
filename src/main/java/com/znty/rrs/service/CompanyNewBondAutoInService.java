@@ -85,7 +85,7 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
      * 本任务扩展参数说明（配置页按行拆成列表展示，勿写 1) 2) 序号）
      */
     private static final String PARAM_HELP =
-            "参数格式：JSON 对象，例如 <code>{\"poolIds\":[15],\"minDaysToMaturity\":0}</code>\n"
+            "参数格式：JSON 对象，例如 <code>{\"poolIds\":[15]}</code>\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "数组写法（单个同池）：<code>{\"poolIds\":[15]}</code>\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：主体在 15（债券禁止库）时，旗下符合条件的债券自动调入 15（债券禁止库）\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "数组写法（多个同池）：<code>{\"poolIds\":[15,16]}</code>\n"
@@ -101,7 +101,7 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
                     + PARAM_HELP_TOOLTIP_PREFIX + "mappings（跨池入池映射）：可选；用于主体所在池与债券入池目标池不一致的场景，可配置多组\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "companyInPoolId（主体所在池）：主体必须已在该池内，才扫描其旗下债券\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "bondTargetPoolId（债券入池目标池）：上述主体旗下符合条件的债券将自动写入该池\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "minDaysToMaturity：距摘牌日最少天数，须为非负整数；省略或填 0 时摘牌当天可入，填 1 时摘牌当天不入\n"
+                    + PARAM_HELP_TOOLTIP_PREFIX + "maturityOffsetDays（到期日期偏移天数）：可选，不配置时不按摘牌日过滤；配置时须为 int 范围内的整数（允许 0 和负数），摘牌日早于数据库当前日期减去该天数时跳过（Excel 主体依据跳过该条件）\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "excludePoolIds（排除池 ID）：可选数字数组，例如 <code>{\"excludePoolIds\":[16,23]}</code>；命中的目标债券池即使在参数、关系配置或自动并入范围内也会跳过\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "excludeSecurityTypes（排除证券类型）：可选字符串数组，配置页默认预填 <code>[\"crmw\"]</code>；例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型；未传或传 <code>[]</code> 时后端不排除\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "关系配置：在投资池「自动调入规则」中绑定本任务的池，会按同池映射并入扫描范围\n"
@@ -264,14 +264,7 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
         JsonNode params = parseParamObject(paramJson, TASK_CODE);
         Set<Long> excludePoolIds = AutoAdjustPoolScopeHelper.parseOptionalExcludePoolIds(paramJson);
         Set<String> excludeSecurityTypes = AutoAdjustPoolScopeHelper.parseOptionalExcludeSecurityTypes(paramJson);
-        JsonNode minDays = params.get("minDaysToMaturity");
-        int minDaysToMaturity = 0;
-        if (minDays != null && !minDays.isNull()) {
-            if (!minDays.isIntegralNumber() || !minDays.canConvertToInt() || minDays.intValue() < 0) {
-                throw new BizException("minDaysToMaturity 须为非负整数，当前: " + minDays);
-            }
-            minDaysToMaturity = minDays.intValue();
-        }
+        Integer maturityOffsetDays = AutoAdjustPoolScopeHelper.parseMaturityOffsetDays(paramJson);
         // 合并扩展参数、绑定池和已有主体池映射
         List<long[]> pairList = new ArrayList<>(resolveInboundMappings(params, detail));
         if (!excludePoolIds.isEmpty()) {
@@ -289,7 +282,9 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
         infoDetail(detail, "扫描范围：有效主体池到债券目标池的映射 " + pairList.size() + " 组");
         // 记录本轮适用的证券范围和摘牌日门槛
         infoDetail(detail, "扫描条件：普通债或 CRMW，未退市、排除 ABS，且尚未在债券目标池"
-                + "；普通主体依据要求距到期至少 " + minDaysToMaturity + " 天，Excel 主体依据跳过该门槛"
+                + (maturityOffsetDays == null
+                ? "；未配置 maturityOffsetDays，不按摘牌日过滤"
+                : "；普通主体依据跳过摘牌日早于数据库当前日期减去 " + maturityOffsetDays + " 天的债券，Excel 主体依据跳过该条件")
                 + (excludeSecurityTypes.isEmpty() ? ""
                 : "；排除证券类型 excludeSecurityTypes=" + excludeSecurityTypes + "（pool_type=crmw 的池豁免 crmw）"));
         // 2. 读取投资池，供候选校验和日志使用
@@ -306,8 +301,9 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
             decisionPoolIds.add(pair[1]);
         }
         ExcelPoolExclusionService.CompanyDecisions decisions = excelPoolExclusionService.loadCompanyDecisions(decisionPoolIds, null);
-        String maturityCutoff = autoAdjustMapper.queryDatabaseDate().plusDays(minDaysToMaturity)
-                .format(DateTimeFormatter.BASIC_ISO_DATE);
+        String maturityCutoff = maturityOffsetDays == null ? null
+                : autoAdjustMapper.queryDatabaseDate().minusDays(maturityOffsetDays)
+                        .format(DateTimeFormatter.BASIC_ISO_DATE);
         // 3. 逐组验证目标池并查询旗下债券候选
         for (long[] pair : pairList) {
             Long companyInPoolId = pair[0];

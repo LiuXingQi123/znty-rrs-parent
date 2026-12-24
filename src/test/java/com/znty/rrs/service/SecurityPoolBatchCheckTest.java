@@ -486,7 +486,7 @@ public class SecurityPoolBatchCheckTest {
                 .get(0);
 
         assertThat(result.getItems().get(0).isCanAdjust()).isFalse();
-        assertThat(result.getItems().get(0).getFailReasons()).contains("证券不符合定时补债范围或距到期天数不足");
+        assertThat(result.getItems().get(0).getFailReasons()).contains("证券不符合定时补债范围或摘牌日早于截止日");
         verify(fixture.batch, never()).querySecurities(anyList());
     }
 
@@ -602,7 +602,7 @@ public class SecurityPoolBatchCheckTest {
         assertThat(ordinary.get(0).getItems()).allMatch(AdjustCheckDto.CheckResultItem::isCanAdjust);
         assertThat(ordinary.get(1).getItems()).anySatisfy(item -> {
             assertThat(item.getSecurityCode()).isEqualTo("B2");
-            assertThat(item.getFailReasons()).contains("证券不符合定时补债范围或距到期天数不足");
+            assertThat(item.getFailReasons()).contains("证券不符合定时补债范围或摘牌日早于截止日");
         });
         assertThat(ordinary.get(2).getItems()).allMatch(AdjustCheckDto.CheckResultItem::isCanAdjust);
         // 3. B2 只靠 Excel 来源的 B1 展开时，沿用摘牌天数豁免
@@ -615,7 +615,7 @@ public class SecurityPoolBatchCheckTest {
         assertThat(mixed).extracting(check -> check.securityCode).containsExactly("B1", "B3", "B2");
         assertThat(mixed.get(2).sourceIndex).isEqualTo(1);
         assertThat(mixed.get(2).result.getItems()).anySatisfy(item ->
-                assertThat(item.getFailReasons()).contains("证券不符合定时补债范围或距到期天数不足"));
+                assertThat(item.getFailReasons()).contains("证券不符合定时补债范围或摘牌日早于截止日"));
     }
 
     /**

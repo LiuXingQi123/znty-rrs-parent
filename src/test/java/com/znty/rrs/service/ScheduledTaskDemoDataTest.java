@@ -49,16 +49,18 @@ public class ScheduledTaskDemoDataTest {
         }
     }
 
-    /** 普通债和 ABS 自动补入都保留可配置的摘牌日入池门槛 */
+    /** 普通债和 ABS 自动补入默认不配置 maturityOffsetDays，与到期出池口径一致 */
     @Test
-    public void companyInboundTasksShouldKeepMinimumDaysToMaturity() throws Exception {
+    public void companyInboundTasksShouldOmitMaturityOffsetDaysByDefault() throws Exception {
         String sql = new String(Files.readAllBytes(Paths.get("sql", "rrs_scheduled_task_demo_data.sql")),
                 StandardCharsets.UTF_8);
         for (String taskCode : new String[]{"company_inpool_bond_auto_in", "company_abs_bond_auto_in"}) {
             String row = Arrays.stream(sql.split("\\r?\\n"))
                     .filter(line -> line.contains("'" + taskCode + "'"))
                     .findFirst().orElse("");
-            assertThat(row).contains("摘牌日", "\"minDaysToMaturity\": 0");
+            assertThat(row).contains("摘牌日", "maturityOffsetDays")
+                    .doesNotContain("\"maturityOffsetDays\":")
+                    .doesNotContain("minDaysToMaturity");
         }
     }
 

@@ -61,13 +61,13 @@ public final class CompanyBondSyncPolicy {
      * 摘牌日按 yyyyMMdd 存储，空值沿用原有校验口径
      *
      * 执行顺序：
-     * 1. 摘牌日为空时直接通过，否则按 yyyyMMdd 比较摘牌日与截止日
+     * 1. 截止日或摘牌日为空时直接通过，否则按 yyyyMMdd 比较摘牌日与截止日
      *
      * @param delistDate 证券摘牌日，格式为 yyyyMMdd
-     * @param cutoff 摘牌日截止值，格式为 yyyyMMdd
-     * @return true=摘牌日为空或不早于截止日，false=摘牌日早于截止日
+     * @param cutoff 摘牌日截止值，格式为 yyyyMMdd，为空时不按摘牌日过滤
+     * @return true=未启用截止日、摘牌日为空或不早于截止日，false=摘牌日早于截止日
      */
     static boolean meetsDelistCutoff(String delistDate, String cutoff) {
-        return delistDate == null || delistDate.compareTo(cutoff) >= 0;
+        return cutoff == null || delistDate == null || delistDate.compareTo(cutoff) >= 0;
     }
 }

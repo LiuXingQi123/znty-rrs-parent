@@ -120,7 +120,7 @@ public class BatchSecurityCheckService {
         // 2. 先确认每条请求都有证券代码和调整项
         validateBatchRequests(requests);
         // 一次读取本批共用的主档、池状态和在途资料
-        BatchSecurityCheckData data = loadBatchCheckData(requests, null, false, false);
+        BatchSecurityCheckData data = loadBatchCheckData(requests, false, null, false, false);
         // 3. 找出同一个 ABS 在不同请求中选择了不同主体的情况
         Set<String> conflictingAbsCodes = findConflictingAbsCodes(requests, data);
         // 在同一目标池和方向下确定同券主项
@@ -269,7 +269,7 @@ public class BatchSecurityCheckService {
         // 检查证券代码和调整项，避免读取无效请求
         validateBatchRequests(requests);
         // 一次加载所有待校验市场代码的资料
-        BatchSecurityCheckData data = loadBatchCheckData(requests, maturityCutoff, false, false);
+        BatchSecurityCheckData data = loadBatchCheckData(requests, true, maturityCutoff, false, false);
         // 2. 先登记同池的直接候选，后面展开同券时保留它们自己的依据
         Map<Long, Set<String>> discoveredByPool = new HashMap<>();
         for (AdjustCheckReq request : requests) {
@@ -547,8 +547,8 @@ public class BatchSecurityCheckService {
             boolean inbound = AdjustMode.IN.getCode().equals(item.getAdjustMode());
             if (inbound && !data.scheduledEligibleCodes.contains(item.getSecurityCode())
                     && (!excelCompany || !data.scheduledEligibleWithoutMaturityCodes.contains(item.getSecurityCode()))) {
-                // 调入代码须满足补债范围，普通来源还须满足摘牌日门槛
-                rejectScheduledItem(item, "证券不符合定时补债范围或距到期天数不足");
+                // 调入代码须满足补债范围，普通来源在配置 maturityOffsetDays 时还须满足摘牌日条件
+                rejectScheduledItem(item, "证券不符合定时补债范围或摘牌日早于截止日");
                 return;
             }
             String issuer = data.securities.get(item.getSecurityCode()).getIssuerCode();
@@ -681,7 +681,7 @@ public class BatchSecurityCheckService {
             return new BatchSecurityCheckData();
         }
         // Excel 共用批量事实，清空场景另加载已占用的自选权益人
-        return loadBatchCheckData(requests, null, clearTarget, true);
+        return loadBatchCheckData(requests, false, null, clearTarget, true);
     }
 
     /**
@@ -735,14 +735,14 @@ public class BatchSecurityCheckService {
      * 7. 按涉及的目标池补充评级和流程资格
      *
      * @param requests 本批调库请求
-     * @param maturityCutoff 普通债跟随任务的摘牌日截止日期，人工批量为空
+     * @param scheduled 是否为普通债跟随定时任务
+     * @param maturityCutoff 普通债跟随任务的摘牌日截止日期，未配置或人工批量为空
      * @param clearTarget 是否加载清空出库已占用的自选权益人
      * @param excel 是否按 Excel 输入匹配主档代码
      * @return 本批共享校验数据
      */
-    private BatchSecurityCheckData loadBatchCheckData(List<AdjustCheckReq> requests, String maturityCutoff,
-                                                       boolean clearTarget, boolean excel) {
-        boolean scheduled = maturityCutoff != null;
+    private BatchSecurityCheckData loadBatchCheckData(List<AdjustCheckReq> requests, boolean scheduled,
+                                                       String maturityCutoff, boolean clearTarget, boolean excel) {
         BatchSecurityCheckData data = new BatchSecurityCheckData();
         data.scheduled = scheduled;
         List<PoolRelationBo> relations = batchSecurityCheckMapper.queryPoolRelations();
@@ -800,7 +800,7 @@ public class BatchSecurityCheckService {
             masterCodesToLoad.removeAll(mainCodes);
         }
         if (scheduled) {
-            // 以初筛使用的截止日复核本批实际调入代码
+            // 复核本批实际调入代码，配置 maturityOffsetDays 时同时按摘牌日截止日过滤
             forEachCheckChunk(new ArrayList<>(masterCodesToLoad), chunk -> {
                 for (ScheduledSecurity security : batchSecurityCheckMapper.queryScheduledSecurities(chunk)) {
                     String code = security.getWindCode();

@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -99,7 +100,7 @@ public class CompanyNewBondAutoInServiceTest {
 
         SysScheduledTaskBo conf = new SysScheduledTaskBo();
         conf.setTaskName("在池主体旗下债券自动入池（已排除ABS债）");
-        conf.setParamJson("{\"poolIds\":[15],\"minDaysToMaturity\":1}");
+        conf.setParamJson("{\"poolIds\":[15],\"maturityOffsetDays\":1}");
         when(scheduledTaskMapper.queryTaskByCode(CompanyNewBondAutoInService.TASK_CODE)).thenReturn(conf);
 
         InvestmentPoolBo pool = new InvestmentPoolBo();
@@ -139,7 +140,7 @@ public class CompanyNewBondAutoInServiceTest {
         checkedSecurity.setGuarantor("某资产管理股份有限公司");
         checkedSecurity.setInnerGuarantorRating("2+");
         inboundResult.setCheckedSecurityInfo(checkedSecurity);
-        when(checks.checkCompanyFollowBatch(anyList(), eq("20261119"), any()))
+        when(checks.checkCompanyFollowBatch(anyList(), eq("20261117"), any()))
                 .thenReturn(Arrays.asList(new ScheduledInboundCheck(0, "BOND001.IB", inboundResult),
                         scheduledCheck(1, "BOND002.IB", existing)));
         when(securityPoolAdjustMapper.addAdjustLog(any(IpAdjustLogBo.class))).thenAnswer(invocation -> {
@@ -189,7 +190,7 @@ public class CompanyNewBondAutoInServiceTest {
         assertThat(scopeCaptor.getValue().isExcludeAbs()).isTrue();
         assertThat(scopeCaptor.getValue().getExcludedSecurityTypes()).isEmpty();
         verify(securityPoolAdjustMapper).deleteUnprotectedPoolStatusSoft("BOND001.IB", 3L);
-        verify(checks).checkCompanyFollowBatch(anyList(), eq("20261119"), any());
+        verify(checks).checkCompanyFollowBatch(anyList(), eq("20261117"), any());
         verify(securityPoolAdjustMapper, never()).queryPoolCurrentCount(15L);
         verify(securityPoolAdjustMapper, never()).querySecurityCurrentPoolIdList(any());
         verify(scheduledTaskMapper).queryTaskByCode(CompanyNewBondAutoInService.TASK_CODE);
@@ -231,7 +232,7 @@ public class CompanyNewBondAutoInServiceTest {
         AdjustCheckDto.CheckResultItem blocked = checkedItem("BOND002.IB", 17L, "黑名单质押库", "调入");
         blocked.setCanAdjust(false);
         blocked.setFailReasons(Arrays.asList("证券已在目标投资池中", "证券当前在调入限制池中"));
-        when(checks.checkCompanyFollowBatch(anyList(), eq("20261118"), any()))
+        when(checks.checkCompanyFollowBatch(anyList(), isNull(), any()))
                 .thenReturn(Arrays.asList(scheduledCheck(0, "BOND001.IB", inbound), scheduledCheck(1, "BOND002.IB", blocked)));
         when(mapper.queryCompanyNewBondForAutoIn(eq(17L), eq(17L), any(CompanyBondTypeScopeBo.class)))
                 .thenReturn(Collections.singletonList(samePoolBond));
@@ -250,7 +251,7 @@ public class CompanyNewBondAutoInServiceTest {
         assertThat(result.getMessage()).contains("【证券当前在调入限制池中】1 项")
                 .doesNotContain("证券已在目标投资池中");
         verify(adjustMapper).addPoolStatus(any(IpAdjustLogBo.class));
-        verify(checks).checkCompanyFollowBatch(anyList(), eq("20261118"), any());
+        verify(checks).checkCompanyFollowBatch(anyList(), isNull(), any());
     }
 
     /** 同券关联已入池的空结果不计未处理，只在对应目标池实际写入后才豁免 */
@@ -310,7 +311,7 @@ public class CompanyNewBondAutoInServiceTest {
         }
         when(mapper.queryCompanyNewBondForAutoIn(eq(16L), eq(16L), any(CompanyBondTypeScopeBo.class)))
                 .thenReturn(Collections.singletonList(related));
-        when(checks.checkCompanyFollowBatch(anyList(), eq("20261118"), any())).thenReturn(Arrays.asList(
+        when(checks.checkCompanyFollowBatch(anyList(), isNull(), any())).thenReturn(Arrays.asList(
                 scheduledCheck(0, "128103.SZ", checkedItem("128103.SZ", 17L, "黑名单质押库", "调入"),
                         checkedItem("128103.SZ", 23L, "重点观察名单", "调入")),
                 scheduledCheck(1, "198103.SH", checkedItem("198103.SH", 17L, "黑名单质押库", "调入"),
@@ -372,7 +373,7 @@ public class CompanyNewBondAutoInServiceTest {
         }
         when(mapper.queryCompanyNewBondForAutoIn(eq(17L), eq(17L), any(CompanyBondTypeScopeBo.class)))
                 .thenReturn(candidates);
-        when(checks.checkCompanyFollowBatch(anyList(), eq("20261118"), any())).thenReturn(results);
+        when(checks.checkCompanyFollowBatch(anyList(), isNull(), any())).thenReturn(results);
         when(adjustMapper.addAdjustLog(any())).thenReturn(1);
         when(adjustMapper.addPoolStatus(any())).thenReturn(1);
 
@@ -397,11 +398,11 @@ public class CompanyNewBondAutoInServiceTest {
         SysScheduledTaskBo config = new SysScheduledTaskBo();
         when(taskMapper.queryTaskByCode(CompanyNewBondAutoInService.TASK_CODE)).thenReturn(config);
 
-        for (String invalid : Arrays.asList("-1", "0.5")) {
-            config.setParamJson("{\"minDaysToMaturity\":" + invalid + "}");
+        for (String invalid : Arrays.asList("null", "0.5", "\"1\"")) {
+            config.setParamJson("{\"maturityOffsetDays\":" + invalid + "}");
             ScheduledTaskResult result = service.execute();
             assertThat(result.isSuccess()).isFalse();
-            assertThat(result.getMessage()).contains("minDaysToMaturity 须为非负整数");
+            assertThat(result.getMessage()).contains("maturityOffsetDays 须为 int 范围内的整数");
         }
     }
 
@@ -463,7 +464,7 @@ public class CompanyNewBondAutoInServiceTest {
         CompanyNewBondAutoInService service = AbsIdentityTestSupport.withIdentity(new CompanyNewBondAutoInService());
         assertThat(service.getParamHelp()).contains("poolIds");
         assertThat(service.getParamHelp()).contains("mappings");
-        assertThat(service.getParamHelp()).contains("JSON 对象", "minDaysToMaturity");
+        assertThat(service.getParamHelp()).contains("JSON 对象", "maturityOffsetDays");
         assertThat(service.getParamHelp()).doesNotContain("1)");
     }
 
@@ -510,7 +511,7 @@ public class CompanyNewBondAutoInServiceTest {
         });
         BatchSecurityCheckService checks = mock(BatchSecurityCheckService.class);
         ReflectionTestUtils.setField(service, "batchSecurityCheckService", checks);
-        when(checks.checkCompanyFollowBatch(anyList(), eq("20261118"), any())).thenReturn(Arrays.asList(
+        when(checks.checkCompanyFollowBatch(anyList(), isNull(), any())).thenReturn(Arrays.asList(
                 scheduledCheck(0, "B1", checkedItem("B1", 15L, "债券禁止库", "调入")),
                 scheduledCheck(1, "B2", checkedItem("B2", 15L, "债券禁止库", "调入"))));
         when(securityPoolAdjustMapper.addPoolStatus(any(IpAdjustLogBo.class))).thenReturn(0).thenReturn(1);

@@ -35,7 +35,6 @@ import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -81,9 +80,6 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
     /** 自动出池原因 */
     private static final String REASON_OUT = "主体下ABS债券自动出池";
 
-    /** 距到期最小剩余天数默认值，0 表示到期当天仍可入池 */
-    private static final int DEFAULT_MIN_DAYS_TO_MATURITY = 0;
-
     /** 摘牌日格式，与主档 delist_date 一致 */
     private static final String DATE_PATTERN = "yyyyMMdd";
 
@@ -102,8 +98,8 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：默认关闭；与 enableIn 同时开启时，才匹配未确认发行人的 ABS 并生成入池提醒及待确认日志\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "出池开关：<code>{\"enableOut\":false}</code>\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：只补入 ABS、不自动出池；省略时默认开启。首次上线建议先置 false 观察一轮\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "到期保护：<code>{\"minDaysToMaturity\":30}</code>\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：距到期不足该天数的 ABS 不再自动补入池；0 表示到期当天仍可入，省略时默认 0。已在池的不受影响，仍由到期出池任务统一清理\n"
+                    + PARAM_HELP_TOOLTIP_PREFIX + "到期日期偏移天数：<code>{\"maturityOffsetDays\":0}</code>\n"
+                    + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：可选，不配置时不按摘牌日过滤；配置时须为 int 范围内的整数（允许 0 和负数），摘牌日早于当前日期减去该天数的 ABS 跳过自动补入。已在池的不受影响，仍由到期出池任务统一清理\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "指定扫描池：<code>{\"poolIds\":[15,17]}</code>\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：在这些池内做同池对账；省略时自动并入所有已有生效主体的普通池、关系配置绑定本任务的池，以及当前已有 ABS 在池的池\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "跨池映射：<code>{\"mappings\":[{\"bondPoolId\":16,\"companyPoolId\":15}]}</code>\n"
@@ -272,7 +268,7 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
         // 记录一条 INFO 过程日志，同时写应用日志
         infoDetail(detail, "扩展参数：enableIn=" + params.enableIn + "，enableOut=" + params.enableOut
                 + "，enableUnconfirmedIssuerIn=" + params.enableUnconfirmedIssuerIn
-                + "，minDaysToMaturity=" + params.minDaysToMaturity
+                + "，maturityOffsetDays=" + (params.maturityOffsetDays == null ? "未配置" : params.maturityOffsetDays)
                 // 把跨池映射拼成「主体池→债券池」的日志文案
                 + "，poolIds=" + params.poolIds + "，mappings=" + joinMappings(params.mappings)
                 + "，excludePoolIds=" + params.excludePoolIds
@@ -582,13 +578,10 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
                 typeExcludedCount++;
                 continue;
             }
-            // 2. 已到期或距到期不足保护天数的 ABS 不再补入
-            if (isMaturityTooClose(abs, context.today, context.params.minDaysToMaturity)) {
-                if (context.params.minDaysToMaturity > 0) {
-                    // 记录一条 INFO 过程日志，同时写应用日志
-                    infoDetail(detail, "ABS[" + securityCode + "]摘牌日 " + abs.getDelistDate()
-                            + "，距到期不足 " + context.params.minDaysToMaturity + " 天，跳过自动入池");
-                }
+            // 2. 配置 maturityOffsetDays 时，摘牌日早于当前日期减去偏移天数的 ABS 不再补入
+            if (isMaturityTooClose(abs, context.today, context.params.maturityOffsetDays)) {
+                infoDetail(detail, "ABS[" + securityCode + "]摘牌日 " + abs.getDelistDate()
+                        + "，早于当前日期减去 " + context.params.maturityOffsetDays + " 天，跳过自动入池");
                 continue;
             }
             // 3. 目标池配置了市场限制时按当前市场准入
@@ -750,33 +743,34 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
     }
 
     /**
-     * 判断 ABS 是否已到期，或距到期不足保护天数
+     * 判断 ABS 摘牌日是否早于截止日
      *
-     * 摘牌日为空时不限制；保护天数为 0 时等价于「摘牌日早于今天才跳过」，
-     * 即到期当天仍可补入，与改造前的行为保持一致
+     * 未配置 maturityOffsetDays 或摘牌日为空时不限制；配置时摘牌日早于当前日期减去偏移天数才跳过
      *
      * 执行顺序：
-     * 1. 摘牌日为空直接放行
-     * 2. 按 yyyyMMdd 解析后算剩余天数，不足保护天数则不再补入
-     * 3. 日期格式异常时退回字符串比较，至少挡住已过期的记录
+     * 1. 未配置 maturityOffsetDays 或摘牌日为空直接放行
+     * 2. 按 yyyyMMdd 计算截止日，摘牌日早于截止日则不再补入
+     * 3. 日期格式异常时退回字符串比较
      *
      * @param abs ABS 主档
      * @param today 当天日期，格式 yyyyMMdd
-     * @param minDays 距到期最小剩余天数
-     * @return true=摘牌日不满足补入的剩余天数要求，false=摘牌日未阻断补入
+     * @param maturityOffsetDays 摘牌日截止日期偏移天数，为空时不按摘牌日过滤
+     * @return true=摘牌日早于截止日需跳过补入，false=摘牌日未阻断补入
      */
-    private boolean isMaturityTooClose(AbsBondCandidateDto abs, String today, int minDays) {
+    private boolean isMaturityTooClose(AbsBondCandidateDto abs, String today, Integer maturityOffsetDays) {
+        if (maturityOffsetDays == null) {
+            return false;
+        }
         String delistDate = abs.getDelistDate() == null ? null : abs.getDelistDate().trim();
         if (!StringUtils.hasText(delistDate)) {
             return false;
         }
+        LocalDate cutoffDate = LocalDate.parse(today, MATURITY_FORMATTER).minusDays(maturityOffsetDays);
         try {
-            long remainDays = ChronoUnit.DAYS.between(
-                    LocalDate.parse(today, MATURITY_FORMATTER), LocalDate.parse(delistDate, MATURITY_FORMATTER));
-            return remainDays < minDays;
+            return LocalDate.parse(delistDate, MATURITY_FORMATTER).isBefore(cutoffDate);
         } catch (DateTimeParseException e) {
             log.warn("ABS[{}]摘牌日格式异常: {}，按字符串比较处理", abs.getSecurityCode(), delistDate);
-            return delistDate.compareTo(today) < 0;
+            return delistDate.compareTo(cutoffDate.format(MATURITY_FORMATTER)) < 0;
         }
     }
 
@@ -1206,14 +1200,8 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
         params.enableOut = readBoolean(root, "enableOut", true);
         // 读取布尔开关，缺失时使用默认值
         params.enableUnconfirmedIssuerIn = readBoolean(root, "enableUnconfirmedIssuerIn", false);
-        // 读取整数参数，缺失时返回 null 由调用方决定默认值
-        Integer minDays = readInt(root, "minDaysToMaturity");
-        if (minDays != null) {
-            if (minDays < 0) {
-                throw new BizException("minDaysToMaturity 须为非负整数，当前: " + minDays);
-            }
-            params.minDaysToMaturity = minDays;
-        }
+        // 复用到期出池任务的偏移天数解析，未配置时为 null 表示不按摘牌日过滤
+        params.maturityOffsetDays = AutoAdjustPoolScopeHelper.parseMaturityOffsetDays(raw);
         return params;
     }
 
@@ -1294,27 +1282,6 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
             throw new BizException(field + " 须为布尔值 true/false，非法值: " + node);
         }
         return node.asBoolean();
-    }
-
-    /**
-     * 读取整数参数，缺失时返回 null 由调用方决定默认值
-     *
-     * 执行顺序：
-     * 1. 未配置时返回空值，配置后先检查 JSON 节点为数字再取整数值
-     *
-     * @param root 参数根节点
-     * @param field 字段名
-     * @return 整数值，未配置时返回 null
-     */
-    private Integer readInt(JsonNode root, String field) {
-        JsonNode node = root.get(field);
-        if (node == null || node.isNull()) {
-            return null;
-        }
-        if (!node.isNumber()) {
-            throw new BizException(field + " 须为数字，非法值: " + node);
-        }
-        return node.asInt();
     }
 
     /**
@@ -1449,8 +1416,8 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
         /** 未确认发行人的 ABS 是否参与入池匹配 */
         boolean enableUnconfirmedIssuerIn = false;
 
-        /** 距到期最小剩余天数，不足该天数不再补入 */
-        int minDaysToMaturity = DEFAULT_MIN_DAYS_TO_MATURITY;
+        /** 摘牌日截止日期偏移天数，未配置时不按摘牌日过滤 */
+        Integer maturityOffsetDays = null;
     }
 
     /**

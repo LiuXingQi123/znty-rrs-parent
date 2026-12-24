@@ -189,13 +189,13 @@ public class CompanyAbsBondAutoInServiceTest {
         verify(fixture.securityPoolAdjustMapper, never()).deleteUnprotectedPoolStatusSoft("ABS003", 15L);
     }
 
-    /** 距到期不足保护天数的 ABS 不再补入，其余池内记录不受影响 */
+    /** 配置 maturityOffsetDays 时，摘牌日早于当前日期减去偏移天数的 ABS 不再补入 */
     @Test
-    public void execute_ShouldSkipInWhenMaturityTooClose() {
+    public void execute_ShouldSkipInWhenMaturityBeforeCutoff() {
         Fixture fixture = new Fixture();
         fixture.companyInPool(15L, "C001");
-        fixture.absMaster("ABS031", "C001", "测试集团", LocalDate.now().plusDays(10).format(BASIC_ISO_DATE));
-        fixture.conf("{\"poolIds\":[15],\"enableIn\":true,\"minDaysToMaturity\":30}");
+        fixture.absMaster("ABS031", "C001", "测试集团", LocalDate.now().minusDays(2).format(BASIC_ISO_DATE));
+        fixture.conf("{\"poolIds\":[15],\"enableIn\":true,\"maturityOffsetDays\":1}");
         fixture.allowSync(true);
 
         ScheduledTaskResult result = fixture.service.execute();
@@ -205,13 +205,13 @@ public class CompanyAbsBondAutoInServiceTest {
         verify(fixture.securityPoolAdjustMapper, never()).addPoolStatus(any(IpAdjustLogBo.class));
     }
 
-    /** 距到期仍超过保护天数时正常入池 */
+    /** 配置 maturityOffsetDays 时，摘牌日不早于截止日则正常入池 */
     @Test
-    public void execute_ShouldInWhenMaturityBeyondProtectDays() {
+    public void execute_ShouldInWhenMaturityOnOrAfterCutoff() {
         Fixture fixture = new Fixture();
         fixture.companyInPool(15L, "C001");
-        fixture.absMaster("ABS032", "C001", "测试集团", LocalDate.now().plusDays(40).format(BASIC_ISO_DATE));
-        fixture.conf("{\"poolIds\":[15],\"enableIn\":true,\"minDaysToMaturity\":30}");
+        fixture.absMaster("ABS032", "C001", "测试集团", LocalDate.now().minusDays(1).format(BASIC_ISO_DATE));
+        fixture.conf("{\"poolIds\":[15],\"enableIn\":true,\"maturityOffsetDays\":1}");
         fixture.allowSync(true);
         fixture.stubWrite();
 
@@ -222,12 +222,12 @@ public class CompanyAbsBondAutoInServiceTest {
         verify(fixture.securityPoolAdjustMapper).addPoolStatus(any(IpAdjustLogBo.class));
     }
 
-    /** 保护天数为默认 0 时，到期当天仍可入池 */
+    /** 未配置 maturityOffsetDays 时，不按摘牌日过滤，仅排除退市状态 */
     @Test
-    public void execute_ShouldInWhenMaturityIsTodayWithDefaultProtectDays() {
+    public void execute_ShouldInWhenMaturityOffsetDaysUnconfigured() {
         Fixture fixture = new Fixture();
         fixture.companyInPool(15L, "C001");
-        fixture.absMaster("ABS033", "C001", "测试集团", LocalDate.now().format(BASIC_ISO_DATE));
+        fixture.absMaster("ABS033", "C001", "测试集团", LocalDate.now().minusDays(30).format(BASIC_ISO_DATE));
         fixture.conf("{\"poolIds\":[15],\"enableIn\":true}");
         fixture.allowSync(true);
         fixture.stubWrite();
@@ -267,7 +267,7 @@ public class CompanyAbsBondAutoInServiceTest {
         assertThat(result.getMessage()).contains("入池与出池开关同时关闭");
     }
 
-    /** 参数解析：两个入池开关默认关闭、出池开关默认开启、到期保护天数默认 0 */
+    /** 参数解析：两个入池开关默认关闭、出池开关默认开启、maturityOffsetDays 默认为空 */
     @Test
     public void parseParams_ShouldUseSafeDefaults() {
         CompanyAbsBondAutoInService service = new CompanyAbsBondAutoInService();
@@ -275,23 +275,23 @@ public class CompanyAbsBondAutoInServiceTest {
         assertThat(params.enableIn).isFalse();
         assertThat(params.enableOut).isTrue();
         assertThat(params.enableUnconfirmedIssuerIn).isFalse();
-        assertThat(params.minDaysToMaturity).isEqualTo(0);
+        assertThat(params.maturityOffsetDays).isNull();
         assertThat(params.poolIds).isEmpty();
         assertThat(params.mappings).isEmpty();
     }
 
-    /** 参数解析：可单独关闭出池并指定到期保护天数 */
+    /** 参数解析：可单独关闭出池并指定到期日期偏移天数（含负数） */
     @Test
-    public void parseParams_ShouldReadSwitchesAndProtectDays() {
+    public void parseParams_ShouldReadSwitchesAndMaturityOffsetDays() {
         CompanyAbsBondAutoInService service = new CompanyAbsBondAutoInService();
         CompanyAbsBondAutoInService.AbsSyncParams params = service.parseParams(
-                "{\"poolIds\":[15,17],\"enableIn\":true,\"enableOut\":false,\"minDaysToMaturity\":20,"
+                "{\"poolIds\":[15,17],\"enableIn\":true,\"enableOut\":false,\"maturityOffsetDays\":-1,"
                         + "\"enableUnconfirmedIssuerIn\":true,"
                         + "\"mappings\":[{\"bondPoolId\":16,\"companyPoolId\":15}]}");
         assertThat(params.enableIn).isTrue();
         assertThat(params.enableOut).isFalse();
         assertThat(params.enableUnconfirmedIssuerIn).isTrue();
-        assertThat(params.minDaysToMaturity).isEqualTo(20);
+        assertThat(params.maturityOffsetDays).isEqualTo(-1);
         assertThat(params.poolIds).containsExactly(15L, 17L);
         assertThat(params.mappings).hasSize(1);
         assertThat(params.mappings.get(0)).containsExactly(16L, 15L);
@@ -301,8 +301,10 @@ public class CompanyAbsBondAutoInServiceTest {
     @Test
     public void parseParams_ShouldRejectInvalidValues() {
         CompanyAbsBondAutoInService service = new CompanyAbsBondAutoInService();
-        assertThatThrownBy(() -> service.parseParams("{\"minDaysToMaturity\":-1}"))
-                .isInstanceOf(BizException.class).hasMessageContaining("minDaysToMaturity");
+        assertThatThrownBy(() -> service.parseParams("{\"maturityOffsetDays\":0.5}"))
+                .isInstanceOf(BizException.class).hasMessageContaining("maturityOffsetDays");
+        assertThatThrownBy(() -> service.parseParams("{\"maturityOffsetDays\":null}"))
+                .isInstanceOf(BizException.class).hasMessageContaining("maturityOffsetDays");
         assertThatThrownBy(() -> service.parseParams("{\"enableIn\":\"yes\"}"))
                 .isInstanceOf(BizException.class).hasMessageContaining("enableIn");
         assertThatThrownBy(() -> service.parseParams("{\"enableUnconfirmedIssuerIn\":\"yes\"}"))
