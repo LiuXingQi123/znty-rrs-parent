@@ -48,7 +48,8 @@
                                          AND dst.category_type = 'bond'
         <where>
             al.is_deleted = 0
-            <!-- 仅债券大类（含 crmw 凭证在 ip_adjust_log 的跟债记录）；主体走主体历史 -->
+            <!-- 仅债券大类（保留 CRMW 凭证跟债记录，排除 CRMW 池调整凭证+标的记录）；主体走主体历史 -->
+            AND (al.pool_type IS NULL OR al.pool_type != 'crmw' OR al.crmw_scode IS NULL)
             <if test="poolIds != null and poolIds.size() > 0">
                 AND al.target_pool_id IN
                 <foreach collection="poolIds" item="id" open="(" separator="," close=")">
@@ -132,7 +133,7 @@
                  , al.id DESC
     </select>
 
-    <!-- 查询调整历史中出现的证券类型选项（与列表同口径：债券大类，含 crmw） -->
+    <!-- 查询调整历史中出现的证券类型选项（与列表同口径：债券大类，排除 CRMW 池调整） -->
     <select id="querySecurityTypeList" resultType="com.znty.rrs.entity.common.SecurityTypeOptionDto">
         SELECT DISTINCT al.security_type
                        , dst.security_type_name
@@ -142,6 +143,7 @@
                                          AND dst.category_type = 'bond'
         WHERE al.is_deleted = 0
           AND al.security_type IS NOT NULL
+          AND (al.pool_type IS NULL OR al.pool_type != 'crmw' OR al.crmw_scode IS NULL)
         ORDER BY dst.sort_order ASC
                  , al.security_type ASC
     </select>

@@ -47,7 +47,7 @@
 
 **初始化接口**：
 - 投资池树：`POST /api/v1/common/queryPoolTreeList`，请求体 `{ includePoolCategories: ['bond'] }`，只保留归属债券大类的池及其上级，树默认收起
-- 证券类型：`POST /api/v1/securityPoolAdjustHistory/querySecurityTypeList`（注意路径前缀是 `securityPoolAdjustHistory`），后端 SQL：内连 `dict_security_type` 且 `category_type='bond'`，`al.is_deleted=0 AND al.security_type IS NOT NULL`（**不限定 audit_status**；含 crmw 跟债记录，主体不进本下拉）
+- 证券类型：`POST /api/v1/securityPoolAdjustHistory/querySecurityTypeList`（注意路径前缀是 `securityPoolAdjustHistory`），后端 SQL：内连 `dict_security_type` 且 `category_type='bond'`，`al.is_deleted=0 AND al.security_type IS NOT NULL AND (al.pool_type IS NULL OR al.pool_type != 'crmw' OR al.crmw_scode IS NULL)`（**不限定 audit_status**；保留 crmw 跟债记录，排除 CRMW 池调整凭证+标的记录，主体不进本下拉）
 
 ---
 
@@ -118,8 +118,8 @@
 | 路径 | 请求体字段 | 返回结构 | 用途 |
 |---|---|---|---|
 | `common/queryPoolTreeList` | `{ includePoolCategories: ['bond'] }` | `List<{id, parentId, poolName, poolFullName}>` | 归属债券大类的投资池树，默认收起 |
-| `securityPoolAdjustHistory/querySecurityPoolAdjustHistoryPage` | poolIds, securityCode, securityShortName, securityFullName, issuerCode, securityType, adjustTimeStart, adjustTimeEnd, adjusterName, issuer, bondYesFlags, adjustMode, auditStatus, myBonds, currentUserId, pageIndex, pageSize | `PageResult<SecurityPoolAdjustHistoryDto>`（含 id、adjustLogId、targetPoolPath、adjustBatchNo、auditStatus、证券特征等） | 调库历史分页（含所有状态；`category_type=bond`，含 crmw 跟债记录，不按 pool_type 排除禁投） |
-| `securityPoolAdjustHistory/querySecurityTypeList` | `{}` | `List<{securityType, securityTypeName}>` | 证券类型下拉（与列表同口径：债券大类，含 crmw；不限 audit_status） |
+| `securityPoolAdjustHistory/querySecurityPoolAdjustHistoryPage` | poolIds, securityCode, securityShortName, securityFullName, issuerCode, securityType, adjustTimeStart, adjustTimeEnd, adjusterName, issuer, bondYesFlags, adjustMode, auditStatus, myBonds, currentUserId, pageIndex, pageSize | `PageResult<SecurityPoolAdjustHistoryDto>`（含 id、adjustLogId、targetPoolPath、adjustBatchNo、auditStatus、证券特征等） | 调库历史分页（含所有状态；`category_type=bond`，保留 crmw 跟债记录，排除 CRMW 池调整凭证+标的记录，不按 pool_type 排除禁投） |
+| `securityPoolAdjustHistory/querySecurityTypeList` | `{}` | `List<{securityType, securityTypeName}>` | 证券类型下拉（与列表同口径：债券大类，保留 crmw 跟债记录，排除 CRMW 池调整；不限 audit_status） |
 
 > 路径均带前缀 `/api/v1/`。
 
@@ -147,7 +147,7 @@
   - `LEFT JOIN ip_investment_pool p ON p.id=al.target_pool_id AND p.is_deleted=0`（带删除过滤，与证券池查询不同）
   - `LEFT JOIN rrs_securityinfo sb ON sb.wind_code=al.security_code`
   - `INNER JOIN dict_security_type dst ON dst.security_type=al.security_type AND dst.is_deleted=0 AND dst.category_type='bond'`（仅债券大类，与证券池调整列表同口径；主体归主体历史）
-- **WHERE**：`al.is_deleted=0`（债券大类，含 crmw 跟债记录；不限 audit_status，含全量历史；禁投/观察/黑名单/重点观察目标池的债券记录可查；**不再** `pool_type NOT IN ('crmw','forbidden')`）
+- **WHERE**：`al.is_deleted=0 AND (al.pool_type IS NULL OR al.pool_type != 'crmw' OR al.crmw_scode IS NULL)`（债券大类，保留 crmw 跟债记录，排除 CRMW 池调整凭证+标的记录；不限 audit_status，含全量历史；禁投/观察/黑名单/重点观察目标池的债券记录可查）
   - 预留的 `securityStatus` 筛选按证券主档状态，D 表示到期，其余状态归为存续
   - `adjustTimeEnd` 后端补 `CONCAT(#{adjustTimeEnd}, ' 23:59:59')`，start 直接用日期串
   - `myBonds==true` → `al.adjuster_id = #{currentUserId}`
