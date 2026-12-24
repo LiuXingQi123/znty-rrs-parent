@@ -231,6 +231,7 @@ public class WindCustomCodeDemoDataTest {
                 crmwFilter.setPoolId(2L); crmwFilter.setCrmwScode("CRMW001.IB");
                 crmwFilter.setSecurityCode("198101.SH"); crmwFilter.setMarketCodes(Arrays.asList("SSE"));
                 BatchCrmwPoolAdjustMapper crmwMapper = session.getMapper(BatchCrmwPoolAdjustMapper.class);
+                crmwFilter.setProductPoolIds(crmwMapper.queryProductPoolIds("bond_product1_root"));
                 assertThat(crmwMapper.queryInboundCandidatePage(crmwFilter)).hasSize(1);
                 crmwFilter.setPoolId(1L);
                 assertThat(crmwMapper.queryOutboundCandidatePage(crmwFilter)).hasSize(1);

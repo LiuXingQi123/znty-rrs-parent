@@ -123,6 +123,7 @@ public class BatchCrmwPoolAdjustMapperTest {
     public void shouldCombineAllProductBondsAndCertificatesWithoutDuplicates() {
         BatchCrmwPoolAdjustReq req = new BatchCrmwPoolAdjustReq();
         req.setPoolId(900L);
+        req.setProductPoolIds(mapper.queryProductPoolIds("bond_product1_root"));
         assertThat(mapper.queryInboundCandidatePage(req))
                 .extracting(row -> row.getCrmwScode() + "|" + row.getSecurityCode())
                 .containsExactly("C1|B1", "C1|B2", "C2|B1", "C2|B2");
@@ -137,6 +138,7 @@ public class BatchCrmwPoolAdjustMapperTest {
                 + "('OLD_C', 101, '20', 0), ('OLD_C', 102, '20', 0)");
         BatchCrmwPoolAdjustReq req = new BatchCrmwPoolAdjustReq();
         req.setPoolId(900L);
+        req.setProductPoolIds(mapper.queryProductPoolIds("bond_product1_root"));
         assertThat(mapper.queryInboundCandidatePage(req))
                 .extracting(row -> row.getCrmwScode() + "|" + row.getSecurityCode())
                 .containsExactly("C1|B1", "C1|B2", "C2|B1", "C2|B2");
@@ -152,6 +154,7 @@ public class BatchCrmwPoolAdjustMapperTest {
                 + "('B2', 'C2', 'crmw', 900, '20', 1, 'crmw', '凭证二')");
         BatchCrmwPoolAdjustReq req = new BatchCrmwPoolAdjustReq();
         req.setPoolId(900L);
+        req.setProductPoolIds(mapper.queryProductPoolIds("bond_product1_root"));
         assertThat(mapper.queryInboundCandidatePage(req))
                 .extracting(row -> row.getCrmwScode() + "|" + row.getSecurityCode())
                 .containsExactly("C1|B2", "C2|B1", "C2|B2");
@@ -162,6 +165,7 @@ public class BatchCrmwPoolAdjustMapperTest {
     public void shouldFilterAndPageProductCombinations() {
         BatchCrmwPoolAdjustReq req = new BatchCrmwPoolAdjustReq();
         req.setPoolId(900L);
+        req.setProductPoolIds(mapper.queryProductPoolIds("bond_product1_root"));
         PageHelper.startPage(2, 2);
         List<BatchCrmwCandidateDto> page = mapper.queryInboundCandidatePage(req);
         assertThat(new PageInfo<>(page).getTotal()).isEqualTo(4);

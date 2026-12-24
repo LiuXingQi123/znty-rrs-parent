@@ -34,10 +34,19 @@ public interface BatchCrmwPoolAdjustMapper {
     List<BatchCrmwPoolTypeCountDto> queryPoolCurrentCountByTypeList(@Param("poolIds") List<Long> poolIds);
 
     /**
-     * 分页查询目标池可调入候选组合
+     * 递归查询指定根池编码及其全部未删除子池 ID
      *
-     * @param req 目标池及 CRMW 组合候选的筛选条件
-     * @return 符合条件的CRMW 凭证与标的证券组合候选列表
+     * @param poolCode 根投资池编码
+     * @return 根池及其全部未删除子池 ID 列表
+     */
+    List<Long> queryProductPoolIds(@Param("poolCode") String poolCode);
+
+    /**
+     * 分页查询目标池可调入候选组合
+     * 依赖 req.productPoolIds 限定来源池范围，未传或为空时返回空列表
+     *
+     * @param req 目标池、来源池 ID 列表及 CRMW 组合候选的筛选条件
+     * @return 符合条件的 CRMW 凭证与标的证券组合候选列表
      */
     List<BatchCrmwCandidateDto> queryInboundCandidatePage(BatchCrmwPoolAdjustReq req);
 

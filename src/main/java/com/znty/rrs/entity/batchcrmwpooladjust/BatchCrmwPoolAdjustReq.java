@@ -22,6 +22,9 @@ public class BatchCrmwPoolAdjustReq extends PageRequest {
     /** 目标投资池 ID */
     private Long poolId;
 
+    /** 调入来源池及其子池 ID 列表，由服务端查询后填充 */
+    private List<Long> productPoolIds;
+
     /** 标的证券代码（前缀匹配） */
     private String securityCode;
 

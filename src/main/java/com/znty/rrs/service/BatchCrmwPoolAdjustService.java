@@ -126,8 +126,9 @@ public class BatchCrmwPoolAdjustService {
      *
      * 执行顺序：
      * 1. 校验目标池及用户调整权限
-     * 2. 按筛选条件分页查询调入候选
-     * 3. 补齐候选展示字段
+     * 2. 查询债券产品库1及其全部未删除子池 ID，为空时直接返回空页
+     * 3. 按筛选条件分页查询调入候选
+     * 4. 补齐候选展示字段
      *
      * @param req 调入候选筛选和分页条件
      * @return 批量调入候选分页结果
@@ -138,12 +139,20 @@ public class BatchCrmwPoolAdjustService {
         // 校验目标投资池调整权限
         validatePoolPermission(req);
 
-        // 2. 按筛选条件分页查询调入候选
+        // 2. 查询债券产品库1及其全部未删除子池 ID
+        List<Long> productPoolIds = batchCrmwPoolAdjustMapper.queryProductPoolIds("bond_product1_root");
+        if (productPoolIds == null || productPoolIds.isEmpty()) {
+            return new PageResult<>(
+                    new ArrayList<>(), 0L, req.getPageIndex(), req.getPageSize());
+        }
+        req.setProductPoolIds(productPoolIds);
+
+        // 3. 按筛选条件分页查询调入候选
         PageHelper.startPage(req.getPageIndex(), req.getPageSize());
         List<BatchCrmwCandidateDto> list = batchCrmwPoolAdjustMapper.queryInboundCandidatePage(req);
         PageInfo<BatchCrmwCandidateDto> pageInfo = new PageInfo<>(list);
 
-        // 3. 补齐 ABS 身份、市场代码和凭证类型
+        // 4. 补齐 ABS 身份、市场代码和凭证类型
         fillCandidateFields(list);
         return new PageResult<>(list, pageInfo.getTotal(), req.getPageIndex(), req.getPageSize());
     }

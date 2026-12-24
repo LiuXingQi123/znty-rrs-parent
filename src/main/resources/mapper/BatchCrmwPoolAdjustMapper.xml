@@ -166,13 +166,12 @@
                  , ips.security_code ASC
     </select>
 
-    <!-- 分页查询债券产品库1中的凭证与债券组合，排除目标池已有组合 -->
-    <select id="queryInboundCandidatePage" resultType="com.znty.rrs.entity.batchcrmwpooladjust.BatchCrmwCandidateDto">
-        <!-- 1. 按债券产品库1编码定位根池并递归收集未删除子池（UNION 去重并防环） -->
+    <!-- 递归查询指定根池编码及其全部未删除子池 ID -->
+    <select id="queryProductPoolIds" resultType="java.lang.Long">
         WITH RECURSIVE product_pool_scope (id) AS (
             SELECT p.id
             FROM ip_investment_pool p
-            WHERE p.pool_code = 'bond_product1_root'
+            WHERE p.pool_code = #{poolCode}
               AND p.is_deleted = 0
             UNION
             SELECT child.id
@@ -180,31 +179,149 @@
             INNER JOIN product_pool_scope parent ON parent.id = child.parent_id
             WHERE child.is_deleted = 0
         )
-        <!-- 2. 一次性扫描并去重产品库1内有效在池证券，避免原 SQL 两次全扫 ip_pool_status 后做无条件连接 -->
-        , product_pool_security (security_code) AS (
-            SELECT DISTINCT ips.security_code
+        SELECT id
+        FROM product_pool_scope
+    </select>
+
+    <!-- 分页查询债券产品库1中的凭证与非 CRMW 债券组合，排除目标池已有组合 -->
+    <select id="queryInboundCandidatePage" resultType="com.znty.rrs.entity.batchcrmwpooladjust.BatchCrmwCandidateDto">
+        <!-- 1. 查询债券产品库1及其子池下的有效 CRMW 凭证 -->
+        WITH crmw_candidates AS (
+            SELECT DISTINCT crmw.wind_code
+                   , crmw.short_name
             FROM ip_pool_status ips
-            INNER JOIN product_pool_scope p ON p.id = ips.target_pool_id
+            INNER JOIN rrs_securityinfo crmw ON crmw.wind_code = ips.security_code
             WHERE ips.audit_status = '20'
               AND ips.is_deleted = 0
               AND ips.security_code IS NOT NULL
-        )
-        <!-- 3. 先按主键回表筛出有效 CRMW 凭证候选并叠加凭证筛选条件，缩小后续组合规模 -->
-        , crmw_candidates (wind_code, short_name) AS (
-            SELECT crmw.wind_code
-                   , crmw.short_name
-            FROM product_pool_security pps
-            INNER JOIN rrs_securityinfo crmw ON crmw.wind_code = pps.security_code
-            WHERE crmw.security_type = 'crmw'
+              <choose>
+                  <when test="productPoolIds != null and productPoolIds.size() > 0">
+                      AND ips.target_pool_id IN
+                      <foreach collection="productPoolIds" item="productPoolId" open="(" separator=", " close=")">
+                          #{productPoolId}
+                      </foreach>
+                  </when>
+                  <otherwise>
+                      AND ips.target_pool_id IS NULL
+                  </otherwise>
+              </choose>
+              AND crmw.security_type = 'crmw'
               AND crmw.security_status != 'D'
-            <if test="crmwScode != null and crmwScode != ''">
-              AND crmw.wind_code LIKE CONCAT('%', #{crmwScode}, '%')
-            </if>
-            <if test="crmwName != null and crmwName != ''">
-              AND crmw.short_name LIKE CONCAT('%', #{crmwName}, '%')
-            </if>
+              <if test="crmwScode != null and crmwScode != ''">
+                  AND crmw.wind_code LIKE CONCAT('%', #{crmwScode}, '%')
+              </if>
+              <if test="crmwName != null and crmwName != ''">
+                  AND crmw.short_name LIKE CONCAT('%', #{crmwName}, '%')
+              </if>
         )
-        <!-- 4. 预先收集目标池已生效的 CRMW 组合，供外层 LEFT JOIN 反连接走临时索引查找 -->
+        <!-- 2. 查询债券产品库1及其子池下的有效非 CRMW 债券 -->
+        , bond_candidates AS (
+            SELECT DISTINCT bond.wind_code
+                   , bond.short_name
+                   , bond.security_type
+                   , bond.abs_flag
+                   , bond.guarant_flag
+                   , bond.yx_flag
+                   , bond.cj_flag
+                   , bond.private_flag
+                   , bond.issue_type
+                   , bond.inner_class
+                   , bond.inright_flag
+                   , bond.redemption_flag
+                   , bond.repurchase_flag
+                   , bond.std_credit_flag
+                   , bond.issuer
+                   , bond.rating_bond
+                   , bond.rating_bondissuer
+                   , bond.inner_issuer_rating
+                   , bond.maturity_date
+                   , bond.date_exists
+                   , bond.date_exists_str
+                   , bond.guarantor
+                   , bond.guarantor_id
+                   , bond.inner_guarantor_rating
+            FROM ip_pool_status ips
+            INNER JOIN rrs_securityinfo bond ON bond.wind_code = ips.security_code
+            INNER JOIN dict_security_type dst ON dst.security_type = bond.security_type
+                                             AND dst.is_deleted = 0
+                                             AND dst.category_type = 'bond'
+            WHERE ips.audit_status = '20'
+              AND ips.is_deleted = 0
+              AND ips.security_code IS NOT NULL
+              <choose>
+                  <when test="productPoolIds != null and productPoolIds.size() > 0">
+                      AND ips.target_pool_id IN
+                      <foreach collection="productPoolIds" item="productPoolId" open="(" separator=", " close=")">
+                          #{productPoolId}
+                      </foreach>
+                  </when>
+                  <otherwise>
+                      AND ips.target_pool_id IS NULL
+                  </otherwise>
+              </choose>
+              AND bond.security_type != 'crmw'
+              AND bond.security_status != 'D'
+              <if test="securityCode != null and securityCode != ''">
+                  AND bond.wind_code LIKE CONCAT(#{securityCode}, '%')
+              </if>
+              <if test="securityShortName != null and securityShortName != ''">
+                  AND bond.short_name LIKE CONCAT('%', #{securityShortName}, '%')
+              </if>
+              <if test="marketCodes != null and marketCodes.size() > 0">
+                  AND (
+                      (
+                          bond.security_source = 'temporary'
+                          AND EXISTS (
+                              SELECT 1
+                              FROM rrs_temp_security_code t
+                              WHERE t.temp_security_code = bond.wind_code
+                                AND t.temp_security_market IN
+                              <foreach collection="marketCodes" item="marketCode" open="(" separator=", " close=")">
+                                  #{marketCode}
+                              </foreach>
+                          )
+                      )
+                      OR (
+                          (
+                              bond.security_source IS NULL
+                              OR bond.security_source != 'temporary'
+                          )
+                          AND TRIM(bond.market) IN
+                          <foreach collection="marketCodes" item="marketCode" open="(" separator=", " close=")">
+                              #{marketCode}
+                          </foreach>
+                      )
+                  )
+              </if>
+              <if test="bondYesFlags != null and bondYesFlags.contains('guarant')">
+                  AND COALESCE(bond.guarant_flag, 0) = 1
+              </if>
+              <if test="bondYesFlags != null and bondYesFlags.contains('inright')">
+                  AND COALESCE(bond.inright_flag, 0) = 1
+              </if>
+              <if test="bondYesFlags != null and bondYesFlags.contains('repurchase')">
+                  AND COALESCE(bond.repurchase_flag, 0) = 1
+              </if>
+              <if test="bondYesFlags != null and bondYesFlags.contains('redemption')">
+                  AND COALESCE(bond.redemption_flag, 0) = 1
+              </if>
+              <if test="bondYesFlags != null and bondYesFlags.contains('stdCredit')">
+                  AND bond.std_credit_flag = 1
+              </if>
+              <if test="bondYesFlags != null and bondYesFlags.contains('yx')">
+                  AND COALESCE(bond.yx_flag, 0) = 1
+              </if>
+              <if test="bondYesFlags != null and bondYesFlags.contains('private')">
+                  AND COALESCE(bond.private_flag, 0) = 1
+              </if>
+              <if test="bondYesFlags != null and bondYesFlags.contains('abs')">
+                  AND COALESCE(bond.abs_flag, 0) = 1
+              </if>
+              <if test="bondYesFlags != null and bondYesFlags.contains('cj')">
+                  AND COALESCE(bond.cj_flag, 0) = 1
+              </if>
+        )
+        <!-- 3. 查询目标池已生效的 CRMW 组合 -->
         , existing_crmw (crmw_scode, security_code) AS (
             SELECT DISTINCT ips.crmw_scode
                    , ips.security_code
@@ -217,7 +334,7 @@
               AND ips.crmw_scode IS NOT NULL
               AND ips.security_code IS NOT NULL
         )
-        <!-- 5. 债券侧按主键回表并叠加筛选条件，与 CRMW 组合后排除目标池已生效组合 -->
+        <!-- 4. 将 CRMW 凭证与非 CRMW 债券做笛卡尔积，排除目标池已生效组合 -->
         SELECT bond.wind_code AS securityCode
                , bond.short_name AS securityShortName
                , bond.security_type
@@ -245,75 +362,12 @@
                , bond.guarantor
                , bond.guarantor_id
                , bond.inner_guarantor_rating
-        FROM product_pool_security pps_bond
-        INNER JOIN rrs_securityinfo bond ON bond.wind_code = pps_bond.security_code
-        INNER JOIN dict_security_type dst ON dst.security_type = bond.security_type
-                                         AND dst.is_deleted = 0
-                                         AND dst.category_type = 'bond'
-        CROSS JOIN crmw_candidates crmw
+        FROM crmw_candidates crmw
+        CROSS JOIN bond_candidates bond
         LEFT JOIN existing_crmw existing ON existing.crmw_scode = crmw.wind_code
                                         AND existing.security_code = bond.wind_code
         <where>
-            AND bond.security_type != 'crmw'
-            AND bond.security_status != 'D'
             AND existing.crmw_scode IS NULL
-            <if test="securityCode != null and securityCode != ''">
-                AND bond.wind_code LIKE CONCAT(#{securityCode}, '%')
-            </if>
-            <if test="securityShortName != null and securityShortName != ''">
-                AND bond.short_name LIKE CONCAT('%', #{securityShortName}, '%')
-            </if>
-            <if test="marketCodes != null and marketCodes.size() > 0">
-                AND (
-                    <foreach collection="marketCodes" item="marketCode" separator=" OR ">
-                        (
-                            (
-                                bond.security_source = 'temporary'
-                                AND EXISTS (
-                                    SELECT 1
-                                    FROM rrs_temp_security_code t
-                                    WHERE t.temp_security_code = bond.wind_code
-                                      AND t.temp_security_market = #{marketCode}
-                                )
-                            )
-                            OR (
-                                (
-                                    bond.security_source IS NULL
-                                    OR bond.security_source != 'temporary'
-                                )
-                                AND TRIM(bond.market) = #{marketCode}
-                            )
-                        )
-                    </foreach>
-                )
-            </if>
-            <if test="bondYesFlags != null and bondYesFlags.contains('guarant')">
-                AND COALESCE(bond.guarant_flag, 0) = 1
-            </if>
-            <if test="bondYesFlags != null and bondYesFlags.contains('inright')">
-                AND COALESCE(bond.inright_flag, 0) = 1
-            </if>
-            <if test="bondYesFlags != null and bondYesFlags.contains('repurchase')">
-                AND COALESCE(bond.repurchase_flag, 0) = 1
-            </if>
-            <if test="bondYesFlags != null and bondYesFlags.contains('redemption')">
-                AND COALESCE(bond.redemption_flag, 0) = 1
-            </if>
-            <if test="bondYesFlags != null and bondYesFlags.contains('stdCredit')">
-                AND bond.std_credit_flag = 1
-            </if>
-            <if test="bondYesFlags != null and bondYesFlags.contains('yx')">
-                AND COALESCE(bond.yx_flag, 0) = 1
-            </if>
-            <if test="bondYesFlags != null and bondYesFlags.contains('private')">
-                AND COALESCE(bond.private_flag, 0) = 1
-            </if>
-            <if test="bondYesFlags != null and bondYesFlags.contains('abs')">
-                AND COALESCE(bond.abs_flag, 0) = 1
-            </if>
-            <if test="bondYesFlags != null and bondYesFlags.contains('cj')">
-                AND COALESCE(bond.cj_flag, 0) = 1
-            </if>
         </where>
         ORDER BY crmw.wind_code ASC
                  , bond.wind_code ASC
