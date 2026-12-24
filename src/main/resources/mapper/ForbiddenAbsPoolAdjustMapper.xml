@@ -613,20 +613,20 @@
           AND ips.entry_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
     </select>
 
-    <!-- 新增入池状态记录（直通流程：start→end 跳过审批，直接写入已生效状态） -->
+    <!-- 新增已生效入池状态（直通或终审通过时写入，审核时间取当前时间） -->
     <insert id="addPoolStatus">
         INSERT INTO ip_pool_status (
             security_code, security_short_name, security_type, crmw_name, crmw_scode, crmw_mktcode
             , crmw_stype, adjust_type, adjust_mode, adjust_batch_no, adjust_log_id, target_pool_id
             , target_pool_name, pool_type, flow_id, flow_key, flow_type, audit_status
-            , adjuster_id, adjuster_name, adjust_reason, adjust_advice, submit_time, entry_time
-            , is_deleted, crte_time, updt_time
+            , adjuster_id, adjuster_name, adjust_reason, adjust_advice, submit_time, audit_time
+            , entry_time, is_deleted, crte_time, updt_time
         ) VALUES (
             #{securityCode}, #{securityShortName}, #{securityType}, #{crmwName}, #{crmwScode}, #{crmwMktcode}
             , #{crmwStype}, #{adjustType}, #{adjustMode}, #{adjustBatchNo}, #{adjustLogId}, #{targetPoolId}
             , #{targetPoolName}, #{poolType}, #{flowId}, #{flowKey}, #{flowType}, #{auditStatus}
             , #{adjusterId}, #{adjusterName}, #{adjustReason}, #{adjustAdvice}, NOW(), NOW()
-            , 0, NOW(), NOW()
+            , NOW(), 0, NOW(), NOW()
         )
     </insert>
 
