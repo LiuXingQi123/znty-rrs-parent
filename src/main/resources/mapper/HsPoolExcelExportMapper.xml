@@ -93,15 +93,18 @@
         ) export_row
     </select>
 
-    <!-- 合并普通调库日志与 CRMW 调库日志，查询时间窗口内审批通过的调入、调出事件 -->
-    <select id="queryIncrementExportRowList" resultType="com.znty.rrs.entity.schedule.HsPoolExportRowDto">
+    <!-- 增量主查询：合并普通调库日志与 CRMW 调库日志，支持按 export_flag 与审核时间过滤 -->
+    <select id="queryIncrementMainRowList" resultType="com.znty.rrs.entity.schedule.HsPoolExportRowDto">
         SELECT export_row.target_pool_id AS poolId
+               , export_row.adjustLogId
                , export_row.securityShortName
                , export_row.security_code
                , export_row.operationType
         FROM (
-            <!-- 普通证券增量：含 ip_pool_status 中 crmw 跟债日志；不校验当前仍在池，按主档排除失效临时代码 -->
+            <!-- 普通证券增量：含 ip_pool_status 中 crmw 跟债日志；按主档排除失效临时代码 -->
             SELECT al.target_pool_id
+                   , al.id AS adjustLogId
+                   , al.audit_time AS auditTime
                    , COALESCE(si.short_name, al.security_short_name) AS securityShortName
                    , al.security_code
                    , CASE WHEN al.adjust_mode = '调出' THEN '删除' ELSE '' END AS operationType
@@ -116,20 +119,22 @@
               AND al.is_deleted = 0
               AND al.audit_status = '20'
               AND al.adjust_mode IN ('调入', '调出')
-              <choose>
-                  <when test="startInclusive">
-                      AND al.audit_time >= #{startTime}
-                  </when>
-                  <otherwise>
-                      AND al.audit_time > #{startTime}
-                  </otherwise>
-              </choose>
-              AND al.audit_time &lt;= #{endTime}
+              <if test="onlyUnexported">
+                  AND (al.export_flag IS NULL OR al.export_flag != 1)
+              </if>
+              <if test="startTime != null">
+                  AND al.audit_time >= #{startTime}
+              </if>
+              <if test="endTime != null">
+                  AND al.audit_time &lt;= #{endTime}
+              </if>
               AND dst.category_type = 'bond'
               AND NOT (si.security_source = 'temporary' AND si.security_status = 'D')
             UNION ALL
             <!-- CRMW 增量：同一调库日志按凭证信息生成调入或删除记录，按主档排除失效临时代码 -->
             SELECT al.target_pool_id
+                   , al.id AS adjustLogId
+                   , al.audit_time AS auditTime
                    , COALESCE(crmw_si.short_name, al.crmw_name) AS securityShortName
                    , al.crmw_scode AS security_code
                    , CASE WHEN al.adjust_mode = '调出' THEN '删除' ELSE '' END AS operationType
@@ -142,17 +147,152 @@
               AND al.is_deleted = 0
               AND al.audit_status = '20'
               AND al.adjust_mode IN ('调入', '调出')
-              <choose>
-                  <when test="startInclusive">
-                      AND al.audit_time >= #{startTime}
-                  </when>
-                  <otherwise>
-                      AND al.audit_time > #{startTime}
-                  </otherwise>
-              </choose>
-              AND al.audit_time &lt;= #{endTime}
+              <if test="onlyUnexported">
+                  AND (al.export_flag IS NULL OR al.export_flag != 1)
+              </if>
+              <if test="startTime != null">
+                  AND al.audit_time >= #{startTime}
+              </if>
+              <if test="endTime != null">
+                  AND al.audit_time &lt;= #{endTime}
+              </if>
               AND al.crmw_scode IS NOT NULL
               AND NOT (crmw_si.security_source = 'temporary' AND crmw_si.security_status = 'D')
         ) export_row
+        ORDER BY export_row.auditTime ASC, export_row.adjustLogId ASC
     </select>
+
+    <!-- 重复导出①：指定天数内临时代码转正变动且仍在池的历史已导出调入记录 -->
+    <select id="queryIncrementTempChangedRowList" resultType="com.znty.rrs.entity.schedule.HsPoolExportRowDto">
+        SELECT ranked.poolId
+               , ranked.adjustLogId
+               , ranked.securityShortName
+               , ranked.securityCode
+               , ranked.operationType
+        FROM (
+            SELECT al.target_pool_id AS poolId
+                   , al.id AS adjustLogId
+                   , COALESCE(si.short_name, al.security_short_name) AS securityShortName
+                   , al.security_code AS securityCode
+                   , '' AS operationType
+                   , ROW_NUMBER() OVER (
+                       PARTITION BY al.target_pool_id, al.security_code
+                       ORDER BY al.audit_time DESC, al.id DESC
+                   ) AS row_num
+            FROM rrs_temp_security_code tsc
+            INNER JOIN ip_adjust_log al ON al.security_code = tsc.security_code
+            LEFT JOIN rrs_securityinfo si ON si.wind_code = al.security_code
+            LEFT JOIN dict_security_type dst ON dst.security_type = al.security_type
+                                                AND dst.is_deleted = 0
+            WHERE tsc.is_deleted = 0
+              AND tsc.status = 'updated'
+              AND tsc.security_code IS NOT NULL
+              AND tsc.update_time >= #{repeatStartTime}
+              AND al.target_pool_id IN
+              <foreach collection="poolIds" item="poolId" open="(" separator="," close=")">
+                  #{poolId}
+              </foreach>
+              AND al.is_deleted = 0
+              AND al.export_flag = 1
+              AND al.adjust_mode = '调入'
+              AND al.audit_status IN ('00', '20')
+              AND dst.category_type = 'bond'
+              AND EXISTS (
+                  SELECT 1
+                  FROM ip_pool_status ips
+                  WHERE ips.target_pool_id = al.target_pool_id
+                    AND ips.security_code = al.security_code
+                    AND ips.is_deleted = 0
+                    AND ips.audit_status = '20'
+              )
+        ) ranked
+        WHERE ranked.row_num = 1
+        ORDER BY ranked.poolId ASC, ranked.securityCode ASC
+    </select>
+
+    <!-- 重复导出②：指定天数内新发债上市（含未上市未来日期）且仍在池的历史已导出调入记录 -->
+    <select id="queryIncrementNewBondRowList" resultType="com.znty.rrs.entity.schedule.HsPoolExportRowDto">
+        SELECT ranked.poolId
+               , ranked.adjustLogId
+               , ranked.securityShortName
+               , ranked.securityCode
+               , ranked.operationType
+        FROM (
+            SELECT al.target_pool_id AS poolId
+                   , al.id AS adjustLogId
+                   , COALESCE(si.short_name, al.security_short_name) AS securityShortName
+                   , al.security_code AS securityCode
+                   , '' AS operationType
+                   , ROW_NUMBER() OVER (
+                       PARTITION BY al.target_pool_id, al.security_code
+                       ORDER BY al.audit_time DESC, al.id DESC
+                   ) AS row_num
+            FROM ip_adjust_log al
+            LEFT JOIN rrs_securityinfo si ON si.wind_code = al.security_code
+            LEFT JOIN dict_security_type dst ON dst.security_type = al.security_type
+                                                AND dst.is_deleted = 0
+            WHERE al.target_pool_id IN
+            <foreach collection="poolIds" item="poolId" open="(" separator="," close=")">
+                #{poolId}
+            </foreach>
+              AND si.list_date >= #{listDateCutoff}
+              AND al.is_deleted = 0
+              AND al.export_flag = 1
+              AND al.adjust_mode = '调入'
+              AND al.audit_status IN ('00', '20')
+              AND dst.category_type = 'bond'
+              AND EXISTS (
+                  SELECT 1
+                  FROM ip_pool_status ips
+                  WHERE ips.target_pool_id = al.target_pool_id
+                    AND ips.security_code = al.security_code
+                    AND ips.is_deleted = 0
+                    AND ips.audit_status = '20'
+              )
+        ) ranked
+        WHERE ranked.row_num = 1
+        ORDER BY ranked.poolId ASC, ranked.securityCode ASC
+    </select>
+
+    <!-- 重复导出③：指定天数内提交的 CRMW 在池记录，不限制 export_flag 和 adjust_mode -->
+    <select id="queryIncrementCrmwLatestRowList" resultType="com.znty.rrs.entity.schedule.HsPoolExportRowDto">
+        SELECT ranked.poolId
+               , ranked.adjustLogId
+               , ranked.securityShortName
+               , ranked.securityCode
+               , ranked.operationType
+        FROM (
+            SELECT ips.target_pool_id AS poolId
+                   , ips.adjust_log_id AS adjustLogId
+                   , COALESCE(crmw_si.short_name, ips.crmw_name) AS securityShortName
+                   , ips.crmw_scode AS securityCode
+                   , '' AS operationType
+                   , ROW_NUMBER() OVER (
+                       PARTITION BY ips.target_pool_id, ips.crmw_scode
+                       ORDER BY ips.audit_time DESC, ips.id DESC
+                   ) AS row_num
+            FROM ip_pool_status_crmw ips
+            LEFT JOIN rrs_securityinfo crmw_si ON crmw_si.wind_code = ips.crmw_scode
+            WHERE ips.target_pool_id IN
+            <foreach collection="poolIds" item="poolId" open="(" separator="," close=")">
+                #{poolId}
+            </foreach>
+              AND ips.is_deleted = 0
+              AND ips.audit_status = '20'
+              AND ips.submit_time >= #{repeatStartTime}
+              AND ips.crmw_scode IS NOT NULL
+        ) ranked
+        WHERE ranked.row_num = 1
+        ORDER BY ranked.poolId ASC, ranked.securityCode ASC
+    </select>
+
+    <!-- 批量回填增量主查询已导出调库日志的 export_flag -->
+    <update id="updateAdjustLogExportFlag">
+        UPDATE ip_adjust_log
+        SET export_flag = 1
+        WHERE id IN
+        <foreach collection="adjustLogIds" item="adjustLogId" open="(" separator="," close=")">
+            #{adjustLogId}
+        </foreach>
+    </update>
 </mapper>

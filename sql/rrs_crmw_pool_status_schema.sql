@@ -44,7 +44,7 @@ CREATE TABLE `ip_pool_status_crmw`
     `adjust_reason`       VARCHAR(1000) DEFAULT NULL COMMENT '调整原因',
     `adjust_advice`       VARCHAR(1000) DEFAULT NULL COMMENT '调整意见',
     `submit_time`         DATETIME     DEFAULT NULL COMMENT '提交时间',
-    `audit_time`          DATETIME     DEFAULT NULL COMMENT '审核时间（生效审批通过时间）',
+    `audit_time`          DATETIME     DEFAULT NULL COMMENT '审核时间（生效审批通过时间：直通/自动调库/代码转换/临时代码转正/终审通过时写入）',
     `entry_time`          DATETIME     DEFAULT NULL COMMENT '入池时间',
     `is_deleted`          TINYINT(1)   DEFAULT NULL COMMENT '逻辑删除标志：0=正常 / 1=已删除',
     `crte_time`           DATETIME     DEFAULT NULL COMMENT '创建时间',

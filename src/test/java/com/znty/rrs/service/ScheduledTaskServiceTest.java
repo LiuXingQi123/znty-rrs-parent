@@ -182,9 +182,8 @@ public class ScheduledTaskServiceTest {
         HsPoolIncrementExcelExportService increment = new HsPoolIncrementExcelExportService();
 
         assertThat(includingExpired.getParamDefaults()).isEqualTo(full.getParamDefaults());
-        assertThat(increment.getParamDefaults()).hasSize(6).containsAllEntriesOf(full.getParamDefaults())
-                .containsEntry("lookbackDays", 14)
-                .containsEntry("initialStartTime", null);
+        assertThat(increment.getParamDefaults()).hasSize(5).containsAllEntriesOf(full.getParamDefaults())
+                .containsEntry("repeatExportDays", 14);
     }
 
     @Test

@@ -32,13 +32,33 @@ public class HsPoolManualExportServiceTest {
         Date endTime = parse("2026-08-02 18:30:00");
         CommonFileDto expected = new CommonFileDto();
         expected.setFileName("hs_pool_increment_20260802_183000.xlsx");
-        when(incrementService.exportManual(req.getPoolIds(), startTime, endTime)).thenReturn(expected);
+        when(incrementService.exportManual(req.getPoolIds(), startTime, endTime, false, 14)).thenReturn(expected);
 
         CommonFileDto result = service.exportHsPoolExcel(req);
 
         assertThat(result).isSameAs(expected);
-        verify(incrementService).exportManual(req.getPoolIds(), startTime, endTime);
+        verify(incrementService).exportManual(req.getPoolIds(), startTime, endTime, false, 14);
         verify(fullService, never()).exportManual(req.getPoolIds(), startTime, endTime);
+    }
+
+    /** 验证增量模式可自定义 onlyUnexported 与 repeatExportDays */
+    @Test
+    public void incrementExportShouldPassOnlyUnexportedAndRepeatExportDays() throws Exception {
+        HsPoolFullExcelExportService fullService = mock(HsPoolFullExcelExportService.class);
+        HsPoolIncrementExcelExportService incrementService = mock(HsPoolIncrementExcelExportService.class);
+        HsPoolManualExportService service = createService(fullService, incrementService);
+        HsPoolManualExportReq req = request("increment", "2026-08-01 09:00:00", "2026-08-02 18:30:00");
+        req.setOnlyUnexported(true);
+        req.setRepeatExportDays(7);
+        Date startTime = parse("2026-08-01 09:00:00");
+        Date endTime = parse("2026-08-02 18:30:00");
+        CommonFileDto expected = new CommonFileDto();
+        when(incrementService.exportManual(null, startTime, endTime, true, 7)).thenReturn(expected);
+
+        CommonFileDto result = service.exportHsPoolExcel(req);
+
+        assertThat(result).isSameAs(expected);
+        verify(incrementService).exportManual(null, startTime, endTime, true, 7);
     }
 
     /** 验证全量模式调用全量实现，未选择投资池时传递空池范围。 */

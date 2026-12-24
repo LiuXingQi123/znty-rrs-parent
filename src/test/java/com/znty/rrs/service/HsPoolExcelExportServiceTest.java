@@ -23,6 +23,7 @@ import java.nio.file.Paths;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
@@ -203,36 +204,65 @@ public class HsPoolExcelExportServiceTest {
         }
     }
 
-    /** 验证首次增量使用配置时间作为窗口下界，并导出调出删除记录。 */
+    /** 验证增量任务主查询按 export_flag 执行，并叠加 3 类重复导出、去重后仅回填主查询日志 ID */
     @Test
-    public void firstIncrementExportShouldUseConfiguredInitialWindow() throws Exception {
+    public void incrementExportShouldQueryMainAndThreeRepeatsThenUpdateExportFlag() throws Exception {
         HsPoolExcelExportMapper exportMapper = mock(HsPoolExcelExportMapper.class);
         ScheduledTaskMapper taskMapper = mock(ScheduledTaskMapper.class);
         HsPoolIncrementExcelExportService service = new HsPoolIncrementExcelExportService();
         Path outputDir = Files.createTempDirectory("hs-pool-first-increment-test");
         try {
             inject(service, exportMapper, taskMapper, outputDir);
-            String initialText = "2026-08-01 00:00:00";
-            Date initialTime = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").parse(initialText);
-            SysScheduledTaskBo task = task("恒生池增量数据导出",
-                    "{\"lookbackDays\":-999,\"initialStartTime\":\"" + initialText + "\"}");
-            when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE)).thenReturn(task);
+            when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
+                    .thenReturn(task("恒生池增量数据导出", null));
             HsPoolExportPoolDto bondPool = pool(1L, "恒生债池");
             when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(bondPool));
-            HsPoolExportRowDto exportRow = row();
-            exportRow.setOperationType("删除");
-            when(exportMapper.queryIncrementExportRowList(eq(Collections.singletonList(1L)), eq(initialTime), any(Date.class), eq(false)))
-                    .thenReturn(Collections.singletonList(exportRow));
+
+            ZoneId shanghai = ZoneId.of("Asia/Shanghai");
+            LocalDate cutoffDate = LocalDate.now(shanghai).minusDays(14);
+            Date expectedRepeatStart = Date.from(cutoffDate.atStartOfDay(shanghai).toInstant());
+            String expectedListDateCutoff = cutoffDate.format(DateTimeFormatter.BASIC_ISO_DATE);
+
+            HsPoolExportRowDto mainRow = row();
+            mainRow.setAdjustLogId(101L);
+            mainRow.setOperationType("删除");
+            HsPoolExportRowDto tempRow = row();
+            tempRow.setAdjustLogId(102L);
+            tempRow.setSecurityCode("110002.SH");
+            tempRow.setSecurityShortName("临时转正债");
+            HsPoolExportRowDto newBondRow = row();
+            newBondRow.setAdjustLogId(103L);
+            newBondRow.setSecurityCode("110002.SH");
+            newBondRow.setSecurityShortName("新发债重复");
+            HsPoolExportRowDto crmwRow = row();
+            crmwRow.setAdjustLogId(104L);
+            crmwRow.setSecurityCode("CRMW01.IB");
+            crmwRow.setSecurityShortName("CRMW凭证");
+
+            when(exportMapper.queryIncrementMainRowList(eq(Collections.singletonList(1L)), eq(null), any(Date.class), eq(true)))
+                    .thenReturn(Collections.singletonList(mainRow));
+            when(exportMapper.queryIncrementTempChangedRowList(Collections.singletonList(1L), expectedRepeatStart))
+                    .thenReturn(Collections.singletonList(tempRow));
+            when(exportMapper.queryIncrementNewBondRowList(Collections.singletonList(1L), expectedListDateCutoff))
+                    .thenReturn(Collections.singletonList(newBondRow));
+            when(exportMapper.queryIncrementCrmwLatestRowList(Collections.singletonList(1L), expectedRepeatStart))
+                    .thenReturn(Collections.singletonList(crmwRow));
+            when(exportMapper.updateAdjustLogExportFlag(Arrays.asList(101L, 102L, 104L))).thenReturn(3);
 
             ScheduledTaskResult result = service.execute();
 
             assertThat(result.isSuccess()).isTrue();
-            assertThat(result.getMessage()).contains("首次增量");
-            verify(exportMapper).queryIncrementExportRowList(eq(Collections.singletonList(1L)), eq(initialTime), any(Date.class), eq(false));
+            assertThat(result.getDetailLog()).contains("主查询=1", "临时代码变动=1", "新发债上市=0", "CRMW在池=1", "回填export_flag=3");
+            verify(exportMapper).queryIncrementMainRowList(eq(Collections.singletonList(1L)), eq(null), any(Date.class), eq(true));
+            verify(exportMapper).queryIncrementTempChangedRowList(Collections.singletonList(1L), expectedRepeatStart);
+            verify(exportMapper).queryIncrementNewBondRowList(Collections.singletonList(1L), expectedListDateCutoff);
+            verify(exportMapper).queryIncrementCrmwLatestRowList(Collections.singletonList(1L), expectedRepeatStart);
+            verify(exportMapper).updateAdjustLogExportFlag(Arrays.asList(101L, 102L, 104L));
             verify(exportMapper, never()).queryFullExportRowList(anyList(), eq(false));
             String filePath = result.getMessage().substring(result.getMessage().indexOf('：') + 1);
             assertThat(Paths.get(filePath).getFileName().toString()).isEqualTo("hs_pool_increment.xlsx");
             try (XSSFWorkbook workbook = new XSSFWorkbook(new FileInputStream(filePath))) {
+                assertThat(workbook.getSheet("恒生债池").getLastRowNum()).isEqualTo(3);
                 assertThat(workbook.getSheet("恒生债池").getRow(1).getCell(2).getStringCellValue()).isEqualTo("删除");
                 assertThat(workbook.getSheet("恒生债池").getRow(1).getCell(1).getStringCellValue()).isEqualTo("110001");
                 assertThat(workbook.getSheet("恒生债池").getRow(1).getCell(3).getStringCellValue()).isEqualTo("1");
@@ -309,29 +339,29 @@ public class HsPoolExcelExportServiceTest {
         }
     }
 
-    /** 验证后续增量继续使用上一次成功执行开始时间作为水位线。 */
+    /** 验证 repeatExportDays 填负数时跳过 3 类重复导出，仅执行主查询。 */
     @Test
-    public void incrementExportShouldUseLastSuccessStartTimeAsWatermark() throws Exception {
+    public void incrementExportShouldSkipRepeatQueriesWhenRepeatDaysNegative() throws Exception {
         HsPoolExcelExportMapper exportMapper = mock(HsPoolExcelExportMapper.class);
         ScheduledTaskMapper taskMapper = mock(ScheduledTaskMapper.class);
         HsPoolIncrementExcelExportService service = new HsPoolIncrementExcelExportService();
         Path outputDir = Files.createTempDirectory("hs-pool-increment-test");
         try {
-            Date watermark = new Date(System.currentTimeMillis() - 60000L);
             inject(service, exportMapper, taskMapper, outputDir);
             when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
-                    .thenReturn(task("恒生池增量数据导出", "{\"lookbackDays\":-999}"));
-            when(taskMapper.queryLastSuccessStartTime(HsPoolIncrementExcelExportService.TASK_CODE))
-                    .thenReturn(watermark);
+                    .thenReturn(task("恒生池增量数据导出", "{\"repeatExportDays\":-1}"));
             HsPoolExportPoolDto bondPool = pool(1L, "恒生债池");
             when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(bondPool));
-            when(exportMapper.queryIncrementExportRowList(eq(Collections.singletonList(1L)), eq(watermark), any(Date.class), eq(false)))
+            when(exportMapper.queryIncrementMainRowList(eq(Collections.singletonList(1L)), eq(null), any(Date.class), eq(true)))
                     .thenReturn(Collections.singletonList(row(1L)));
 
             ScheduledTaskResult result = service.execute();
 
             assertThat(result.isSuccess()).isTrue();
-            verify(exportMapper).queryIncrementExportRowList(eq(Collections.singletonList(1L)), eq(watermark), any(Date.class), eq(false));
+            verify(exportMapper).queryIncrementMainRowList(eq(Collections.singletonList(1L)), eq(null), any(Date.class), eq(true));
+            verify(exportMapper, never()).queryIncrementTempChangedRowList(anyList(), any(Date.class));
+            verify(exportMapper, never()).queryIncrementNewBondRowList(anyList(), any());
+            verify(exportMapper, never()).queryIncrementCrmwLatestRowList(anyList(), any(Date.class));
         } finally {
             deleteDirectory(outputDir);
         }
@@ -372,14 +402,13 @@ public class HsPoolExcelExportServiceTest {
             List<AbstractHsPoolExcelExportService> services = Arrays.asList(new HsPoolFullExcelExportService(),
                     new HsPoolFullIncludingExpiredExcelExportService(), new HsPoolIncrementExcelExportService());
             List<Long> poolIds = Arrays.asList(1L, 2L, 3L, 4L);
-            Date initialTime = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").parse("2026-08-01 00:00:00");
             for (AbstractHsPoolExcelExportService service : services) {
                 HsPoolExcelExportMapper exportMapper = mock(HsPoolExcelExportMapper.class);
                 ScheduledTaskMapper taskMapper = mock(ScheduledTaskMapper.class);
                 inject(service, exportMapper, taskMapper, outputDir);
                 when(taskMapper.queryTaskByCode(service.getTaskCode())).thenReturn(task("恒生池导出",
                         "{\"poolIds\":[1,2,3,4],\"exportEmptyPool\":true,\"exportPoolWithoutHsName\":false,"
-                                + "\"lookbackDays\":-999,\"initialStartTime\":\"2026-08-01 00:00:00\"}"));
+                                + "\"repeatExportDays\":-1}"));
                 when(exportMapper.queryExportPoolList(poolIds)).thenReturn(Arrays.asList(
                         pool(1L, null), pool(2L, ""), pool(3L, "  "), pool(4L, "已命名空池")));
 
@@ -393,8 +422,8 @@ public class HsPoolExcelExportServiceTest {
                 ).doesNotContain("投资池 4-池4：恒生池名称为空，已跳过导出");
                 verify(exportMapper).queryExportPoolList(poolIds);
                 if (service.isIncrement()) {
-                    verify(exportMapper).queryIncrementExportRowList(
-                            eq(Collections.singletonList(4L)), eq(initialTime), any(Date.class), eq(false));
+                    verify(exportMapper).queryIncrementMainRowList(
+                            eq(Collections.singletonList(4L)), eq(null), any(Date.class), eq(true));
                 } else {
                     verify(exportMapper).queryFullExportRowList(
                             Collections.singletonList(4L), service.includeExpiredForFullExport());
@@ -437,100 +466,68 @@ public class HsPoolExcelExportServiceTest {
         HsPoolIncrementExcelExportService service = new HsPoolIncrementExcelExportService();
         Path outputDir = Files.createTempDirectory("hs-pool-trade-day-test");
         try {
-            Date watermark = new Date(System.currentTimeMillis() - 60000L);
             inject(service, exportMapper, taskMapper, outputDir);
             when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
-                    .thenReturn(task("恒生池增量数据导出", "{\"lookbackDays\":-1}"));
-            when(taskMapper.queryLastSuccessStartTime(HsPoolIncrementExcelExportService.TASK_CODE))
-                    .thenReturn(watermark);
+                    .thenReturn(task("恒生池增量数据导出", "{\"repeatExportDays\":-1}"));
             when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(pool(1L, "恒生债池")));
-            when(exportMapper.queryIncrementExportRowList(eq(Collections.singletonList(1L)), eq(watermark), any(Date.class), eq(false)))
+            when(exportMapper.queryIncrementMainRowList(eq(Collections.singletonList(1L)), eq(null), any(Date.class), eq(true)))
                     .thenReturn(Collections.singletonList(row(1L)));
 
             ScheduledTaskResult result = service.execute();
 
             assertThat(result.isSuccess()).isTrue();
-            verify(exportMapper).queryIncrementExportRowList(eq(Collections.singletonList(1L)), eq(watermark), any(Date.class), eq(false));
+            verify(exportMapper).queryIncrementMainRowList(eq(Collections.singletonList(1L)), eq(null), any(Date.class), eq(true));
         } finally {
             deleteDirectory(outputDir);
         }
     }
 
-    /** 验证未配置 lookbackDays 时默认按 14 天前自然日 00:00:00 闭区间回溯，无需 initialStartTime */
+    /** 验证 repeatExportDays 支持 0 与自定义正整数 */
     @Test
-    public void incrementExportShouldDefaultToFourteenLookbackDaysAtMidnight() throws Exception {
+    public void incrementExportShouldSupportZeroAndCustomRepeatExportDays() throws Exception {
         HsPoolExcelExportMapper exportMapper = mock(HsPoolExcelExportMapper.class);
         ScheduledTaskMapper taskMapper = mock(ScheduledTaskMapper.class);
         HsPoolIncrementExcelExportService service = new HsPoolIncrementExcelExportService();
-        Path outputDir = Files.createTempDirectory("hs-pool-lookback-default-test");
-        try {
-            inject(service, exportMapper, taskMapper, outputDir);
-            when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
-                    .thenReturn(task("恒生池增量数据导出", null));
-            when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(pool(1L, "恒生债池")));
-            ZoneId shanghai = ZoneId.of("Asia/Shanghai");
-            Date expectedStart = Date.from(LocalDate.now(shanghai).minusDays(14).atStartOfDay(shanghai).toInstant());
-            when(exportMapper.queryIncrementExportRowList(
-                    eq(Collections.singletonList(1L)), eq(expectedStart), any(Date.class), eq(true)))
-                    .thenReturn(Collections.singletonList(row(1L)));
-
-            ScheduledTaskResult result = service.execute();
-
-            assertThat(result.isSuccess()).isTrue();
-            assertThat(result.getDetailLog()).contains("（近14天）");
-            verify(exportMapper).queryIncrementExportRowList(
-                    eq(Collections.singletonList(1L)), eq(expectedStart), any(Date.class), eq(true));
-            verify(taskMapper, never()).queryLastSuccessStartTime(any());
-        } finally {
-            deleteDirectory(outputDir);
-        }
-    }
-
-    /** 验证 lookbackDays 支持 0（当天 00:00:00）与正整数（如 1 表示昨天 00:00:00） */
-    @Test
-    public void incrementExportShouldSupportZeroAndCustomLookbackDays() throws Exception {
-        HsPoolExcelExportMapper exportMapper = mock(HsPoolExcelExportMapper.class);
-        ScheduledTaskMapper taskMapper = mock(ScheduledTaskMapper.class);
-        HsPoolIncrementExcelExportService service = new HsPoolIncrementExcelExportService();
-        Path outputDir = Files.createTempDirectory("hs-pool-lookback-custom-test");
+        Path outputDir = Files.createTempDirectory("hs-pool-repeat-custom-test");
         try {
             inject(service, exportMapper, taskMapper, outputDir);
             ZoneId shanghai = ZoneId.of("Asia/Shanghai");
             when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(pool(1L, "恒生债池")));
-            for (int days : new int[]{0, 1}) {
-                Date expectedStart = Date.from(LocalDate.now(shanghai).minusDays(days).atStartOfDay(shanghai).toInstant());
+            for (int days : new int[]{0, 7}) {
+                LocalDate cutoffDate = LocalDate.now(shanghai).minusDays(days);
+                Date expectedStart = Date.from(cutoffDate.atStartOfDay(shanghai).toInstant());
+                String expectedListDateCutoff = cutoffDate.format(DateTimeFormatter.BASIC_ISO_DATE);
                 when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
-                        .thenReturn(task("恒生池增量数据导出", "{\"lookbackDays\":" + days + "}"));
-                when(exportMapper.queryIncrementExportRowList(
-                        eq(Collections.singletonList(1L)), eq(expectedStart), any(Date.class), eq(true)))
+                        .thenReturn(task("恒生池增量数据导出", "{\"repeatExportDays\":" + days + "}"));
+                when(exportMapper.queryIncrementMainRowList(eq(Collections.singletonList(1L)), eq(null), any(Date.class), eq(true)))
                         .thenReturn(Collections.emptyList());
 
                 ScheduledTaskResult result = service.execute();
 
                 assertThat(result.isSuccess()).isTrue();
-                assertThat(result.getDetailLog()).contains("（近" + days + "天）");
-                verify(exportMapper).queryIncrementExportRowList(
-                        eq(Collections.singletonList(1L)), eq(expectedStart), any(Date.class), eq(true));
+                verify(exportMapper).queryIncrementTempChangedRowList(Collections.singletonList(1L), expectedStart);
+                verify(exportMapper).queryIncrementNewBondRowList(Collections.singletonList(1L), expectedListDateCutoff);
+                verify(exportMapper).queryIncrementCrmwLatestRowList(Collections.singletonList(1L), expectedStart);
             }
         } finally {
             deleteDirectory(outputDir);
         }
     }
 
-    /** 验证 lookbackDays 非整数时直接报错拦截 */
+    /** 验证 repeatExportDays 非整数时直接报错拦截 */
     @Test
-    public void incrementExportShouldRejectNonIntegerLookbackDays() {
+    public void incrementExportShouldRejectNonIntegerRepeatExportDays() {
         HsPoolExcelExportMapper exportMapper = mock(HsPoolExcelExportMapper.class);
         ScheduledTaskMapper taskMapper = mock(ScheduledTaskMapper.class);
         HsPoolIncrementExcelExportService service = new HsPoolIncrementExcelExportService();
         inject(service, exportMapper, taskMapper, Paths.get("target"));
         when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
-                .thenReturn(task("恒生池增量数据导出", "{\"lookbackDays\":\"14\"}"));
+                .thenReturn(task("恒生池增量数据导出", "{\"repeatExportDays\":\"14\"}"));
 
         ScheduledTaskResult result = service.execute();
 
         assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getMessage()).contains("lookbackDays 必须为整数");
+        assertThat(result.getMessage()).contains("repeatExportDays 必须为整数");
         verifyNoInteractions(exportMapper);
     }
 
@@ -617,6 +614,49 @@ public class HsPoolExcelExportServiceTest {
         params.put("includeExpired", true);
         String includingExpiredSql = configuration.getMappedStatement(statement).getBoundSql(params).getSql();
         assertThat(includingExpiredSql).doesNotContain("security_status", "delist_date", "maturity_date");
+    }
+
+    /** 验证增量 1 主 + 3 重复导出及回填 export_flag 的 SQL 均可正常解析且关键条件正确 */
+    @Test
+    public void incrementExportSqlStatementsShouldBeValid() throws Exception {
+        String resource = "mapper/HsPoolExcelExportMapper.xml";
+        Configuration configuration = new Configuration();
+        try (InputStream stream = getClass().getClassLoader().getResourceAsStream(resource)) {
+            new XMLMapperBuilder(stream, configuration, resource, configuration.getSqlFragments()).parse();
+        }
+        String ns = HsPoolExcelExportMapper.class.getName() + ".";
+        Map<String, Object> params = new HashMap<>();
+        params.put("poolIds", Arrays.asList(15L, 16L));
+        params.put("startTime", new Date());
+        params.put("endTime", new Date());
+        params.put("onlyUnexported", true);
+        params.put("repeatStartTime", new Date());
+        params.put("listDateCutoff", "20261209");
+        params.put("adjustLogIds", Arrays.asList(1L, 2L));
+
+        assertThat(configuration.getMappedStatement(ns + "queryIncrementMainRowList").getBoundSql(params).getSql())
+                .contains("al.export_flag IS NULL OR al.export_flag != 1")
+                .contains("al.audit_time >=")
+                .contains("al.audit_time <=")
+                .contains("ORDER BY export_row.auditTime ASC, export_row.adjustLogId ASC");
+        assertThat(configuration.getMappedStatement(ns + "queryIncrementTempChangedRowList").getBoundSql(params).getSql())
+                .contains("rrs_temp_security_code tsc")
+                .contains("tsc.status = 'updated'")
+                .contains("al.export_flag = 1")
+                .contains("al.audit_status IN ('00', '20')")
+                .contains("ORDER BY ranked.poolId ASC, ranked.securityCode ASC");
+        assertThat(configuration.getMappedStatement(ns + "queryIncrementNewBondRowList").getBoundSql(params).getSql())
+                .contains("si.list_date >=")
+                .contains("al.export_flag = 1")
+                .contains("al.audit_status IN ('00', '20')")
+                .contains("ORDER BY ranked.poolId ASC, ranked.securityCode ASC");
+        assertThat(configuration.getMappedStatement(ns + "queryIncrementCrmwLatestRowList").getBoundSql(params).getSql())
+                .contains("ip_pool_status_crmw ips")
+                .contains("ips.submit_time >=")
+                .contains("ORDER BY ranked.poolId ASC, ranked.securityCode ASC");
+        assertThat(configuration.getMappedStatement(ns + "updateAdjustLogExportFlag").getBoundSql(params).getSql())
+                .contains("UPDATE ip_adjust_log")
+                .contains("SET export_flag = 1");
     }
 
     /** 验证恒生市场编码与外部市场定义一致。 */

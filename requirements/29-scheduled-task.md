@@ -4,11 +4,11 @@
 
 - `hs_pool_full_excel_export`：对应老系统 `ExportStatusToHsJob`，导出指定叶子池当前已生效的非主体证券及 CRMW；普通证券排除主档状态为 D 的记录，独立 CRMW 组合按在池状态导出；未指定 `poolIds` 时导出全部叶子池。
 - `hs_pool_full_including_expired_excel_export`：对应老系统 `ExportStatusToHsJob2`，与上一任务使用相同池范围和 Excel 结构，但普通证券包含已到期数据；独立 CRMW 组合不校验摘牌日。
-- `hs_pool_increment_excel_export`：支持通过 `lookbackDays`（默认 `14`）控制开始时间：当 `lookbackDays >= 0` 时，按北京时间自然日 `00:00:00` 往前推 N 天作为闭区间下界（`0`=今天 `00:00:00`，`1`=昨天 `00:00:00`，`audit_time >= 下界` 且 `<= 本次开始时间`）；当 `lookbackDays < 0`（如 `-999`）时，走水位模式（首次以 `initialStartTime` 为下界，后续以上次成功执行开始时间为下界，`audit_time > 下界` 且 `<= 本次开始时间`）。导出窗口内审批通过的调入/调出事件，不要求证券当前仍在池。老系统通过调库日志 `exportflag` 控制增量，新系统不更新业务调库日志。
+- `hs_pool_increment_excel_export`：采用「1 个主查询 + 3 个重复导出查询」结构。主查询按 `export_flag`（`NULL` 或 `!= 1`）导出审批通过的调入/调出事件（排除已失效临时代码）。当 `repeatExportDays`（默认 `14`）`>= 0` 时，额外重复导出：① 近 N 天临时代码转正变动（`rrs_temp_security_code.status='updated'`、`update_time >= N天前00:00`）的历史已导出在池调入记录（`export_flag=1`、`audit_status IN ('00','20')`、`EXISTS ip_pool_status`）；② 近 N 天新发债上市（`rrs_securityinfo.list_date >= 今天-N天`，对齐老系统无上界）的历史已导出在池调入记录；③ 近 N 天提交的 CRMW 在池记录（`ip_pool_status_crmw.submit_time >= N天前00:00`，不限 `export_flag`/`adjust_mode`）。合并后按 `(poolId, securityCode, operationType)` 对重复导出行去重；主文件写入并替换成功后，按每批 500 条将**实际写入 Excel 行**的来源调库日志 `export_flag` 回填为 `1`（失败不回填）。启用前须先将存量 `ip_adjust_log.export_flag` 初始化为 `1`。
 - 三个任务均使用五列表头：证券名称、证券代码、操作类型、市场名称、备注；调出操作类型写“删除”，备注留空。市场名称列先按 `HsMarketCode` 映射基础市场编码，再按老系统恒生导出规则转为最终写入值：沪市 `1`、深市 `2`、港交所 `o`（`3 --> o`）、银行间 `5`（`4 --> 5`）、场外 `6`（`5 --> 6`）、北交所 `r`（`6 --> r`）、境外债 `400`、QDII 及其他市场 `99999`，市场缺失或未知时兜底输出 `0` 并记过程 `WARN` 日志、不阻断整份导出；证券代码去掉首个 `.` 及其后的市场后缀，按实际在池记录或日志中的代码及所属市场输出，不再次展开同券其他市场代码。
 - 恒生池名称支持用竖线拆分多个 Sheet；名称超过 31 位截断，同名 Sheet 合并追加并写过程警告日志。老系统页面手动导出会合并同名 Sheet，但老系统定时任务未做重名判断、直接创建时可能抛异常；新系统采用页面导出的容错方式。
 - 增量任务已预留交易日日期列表入口；当前列表固定为空，表示尚未启用过滤，因此交易日和非交易日均正常执行。交易日数据源、查询异常策略和非交易日强制执行配置后续确认。
-- 三个任务的「扩展参数」会预填缺失字段：`poolIds: []`（从全部叶子池中筛选）、`exportEmptyPool: true`（保留无数据池的 Sheet）、`exportPoolWithoutHsName: false`（跳过恒生池名称为空的池）、`outputDir: null`（使用 `rrs.hs-pool-export.storage-path`）。增量任务还会预填 `lookbackDays: 14`（`>= 0` 按自然日零点回推，`< 0` 如 `-999` 走上次成功时间水位）与 `initialStartTime: null`（仅 `lookbackDays < 0` 且首次执行前须按 `yyyy-MM-dd HH:mm:ss` 填写）。已保存的值优先，Demo 沿用预置参数。
+- 三个任务的「扩展参数」会预填缺失字段：`poolIds: []`（从全部叶子池中筛选）、`exportEmptyPool: true`（保留无数据池的 Sheet）、`exportPoolWithoutHsName: false`（跳过恒生池名称为空的池）、`outputDir: null`（使用 `rrs.hs-pool-export.storage-path`）。增量任务还会预填 `repeatExportDays: 14`（`>= 0` 开启 3 类重复导出，`< 0` 关闭）。已保存的值优先，Demo 沿用预置参数。
 - `exportPoolWithoutHsName` 须填写 JSON 布尔值。省略或设为 `false` 时，跳过 `hs_pool_name` 为 NULL、空字符串或纯空白的池，即使 `poolIds` 显式包含该池。逐池生成工作簿时，过程日志会记下被跳过的投资池 ID、名称及原因。设为 `true` 时，恒生池名称为空的池使用投资池完整名称生成 Sheet。`exportEmptyPool` 设为 `false` 时跳过无数据的池。筛选后若未生成任何 Sheet，仍保留「（空池）」表头页。
 - 三个定时任务在 `输出根目录/yyyyMMdd` 下分别使用固定文件名 `hs_pool_full.xlsx`、`hs_pool_full_including_expired.xlsx`、`hs_pool_increment.xlsx`。每次执行（含当日首次执行）都会先将本次生成的工作簿同步备份到同日 `bak` 目录，再替换主文件。历史文件使用 `任务文件前缀_yyyyMMdd_HHmmss.xlsx`，同秒重名时追加序号。完成日志显示本次「历史备份」路径。FTP 暂未接入。
 
@@ -61,7 +61,7 @@
 | `bond_issuer_not_in_company_pool_reminder` | 主体库内债券主体不在池债邮件提醒（仅债券） | `0 0 9 * * ?` | 每天 09:00 执行；`poolIds` 支持同池，`mappings` 支持债券池与主体池跨池映射；扫描发行主体不在对应主体池的在池债券，排除 CRMW。当前仅生成候选与过程日志，通知通道待接入 |
 | `crmw_rule_alert` | CRMW规则提醒 | `0 13 9 * * ?` | 每天09:13；凭证创设方最新内评低于3档或已在观察/重点观察名单时生成独立待办，只提醒不改池，详见[47](47-crmw-rule-alert.md) |
 | `crmw_forbidden_auto_out` | CRMW关联禁投自动出库 | `0 7/10 * * * ?` | 每10分钟第7分；标的债券、标的发行主体、凭证或创设／保护主体任一在有效禁止库时清退对应组合，一次读取、单组合事务，单条失败继续，只写CRMW出库日志，详见[48](48-crmw-forbidden-auto-out.md) |
-| `hs_pool_increment_excel_export` | 恒生池增量数据导出 | `0 */6 * * * ?` | 每 6 分钟执行一次；`lookbackDays` 默认 `14`（`>= 0` 按自然日 `00:00:00` 回推，`< 0` 如 `-999` 走上次成功时间水位，首次用 `initialStartTime`）；导出窗口内审批通过的调入和调出，调出标记“删除”；按证券主档排除已失效临时代码的转正出库记录；交易日过滤暂未启用 |
+| `hs_pool_increment_excel_export` | 恒生池增量数据导出 | `0 */6 * * * ?` | 每 6 分钟执行一次；主查询按 `export_flag`（`NULL` 或 `!= 1`）导出审批通过的调入和调出；`repeatExportDays` 默认 `14`，叠加近 N 天临时代码变动、新发债上市及 CRMW 在池记录；主文件成功后回填实际写入 Excel 行的来源日志 `export_flag=1`；交易日过滤暂未启用 |
 | `wind_code_sync` | Wind代码变更同步（仅债券） | `0 2/10 * * * ?` | `{"scanDays":1}`，scanDays 为正整数，省略默认 1 天。每小时第 2/12/22/32/42/52 分钟执行；按唯一 SEC_ID 拆分旧临时代码失效主档和新代码主档，按四类来源准备登记，复用单码业务转换；修改普通池、CRMW及在途申请，须与其他调库错开 |
 
 > Demo 行与 id 按上表顺序排列，且全部 `schedule_enabled=0`（默认关闭）。Demo **cron** 须与下方「执行顺序」一致；新增或改 cron 时必须先读第 4.1 节。三项恒生池 Excel 导出任务不改池状态；Wind 换码会修改池状态，Demo 与其他调库错开，已有数据库配置须在页面自行调整，不由程序自动覆盖。

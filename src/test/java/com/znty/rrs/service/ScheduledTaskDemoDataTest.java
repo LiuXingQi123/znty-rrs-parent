@@ -30,7 +30,7 @@ public class ScheduledTaskDemoDataTest {
             assertThat(row).contains("\"poolIds\": []", "\"exportEmptyPool\": true", "\"exportPoolWithoutHsName\": false",
                     "\"outputDir\": null", "exportPoolWithoutHsName 默认 false");
             if (HsPoolIncrementExcelExportService.TASK_CODE.equals(taskCode)) {
-                assertThat(row).contains("\"lookbackDays\": 14", "\"initialStartTime\": \"2026-01-01 00:00:00\"");
+                assertThat(row).contains("\"repeatExportDays\": 14");
             }
         }
     }

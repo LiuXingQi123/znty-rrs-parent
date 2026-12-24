@@ -28,6 +28,9 @@ public class HsPoolManualExportService {
     /** 增量模式 */
     private static final String MODE_INCREMENT = "increment";
 
+    /** 手动增量导出默认重复导出回溯天数 */
+    private static final int DEFAULT_REPEAT_EXPORT_DAYS = 14;
+
     /** 恒生池全量导出实现 */
     @Resource
     private HsPoolFullExcelExportService fullExportService;
@@ -67,11 +70,13 @@ public class HsPoolManualExportService {
         if (endTime.before(startTime)) {
             throw new BizException("结束时间不能早于开始时间");
         }
-        // 4. 按指定的全量或增量模式生成恒生格式 Excel
+        // 4. 按指定的全量或增量模式生成恒生格式 Excel（手动导出固定不回填 export_flag）
+        boolean onlyUnexported = Boolean.TRUE.equals(req.getOnlyUnexported());
+        int repeatExportDays = req.getRepeatExportDays() == null ? DEFAULT_REPEAT_EXPORT_DAYS : req.getRepeatExportDays();
         try {
             // 根据导出模式复用查询和工作簿格式
             return MODE_INCREMENT.equals(req.getExportMode())
-                    ? incrementExportService.exportManual(req.getPoolIds(), startTime, endTime)
+                    ? incrementExportService.exportManual(req.getPoolIds(), startTime, endTime, onlyUnexported, repeatExportDays)
                     : fullExportService.exportManual(req.getPoolIds(), startTime, endTime);
         } catch (BizException e) {
             throw e;

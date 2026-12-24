@@ -11,6 +11,9 @@ public class HsPoolExportRowDto {
     /** 所属目标投资池 ID */
     private Long poolId;
 
+    /** 来源调库日志 ID（增量查询有值，供实际写入 Excel 后回填 export_flag） */
+    private Long adjustLogId;
+
     /** 证券简称 */
     private String securityShortName;
 
