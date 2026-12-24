@@ -37,6 +37,7 @@ import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.UUID;
 
@@ -103,7 +104,8 @@ public class DemoRuntimeConsistencyTest {
                 BatchCrmwPoolAdjustReq req = new BatchCrmwPoolAdjustReq();
                 req.setPoolId(18L);
                 BatchCrmwPoolAdjustMapper crmwMapper = session.getMapper(BatchCrmwPoolAdjustMapper.class);
-                req.setProductPoolIds(crmwMapper.queryProductPoolIds("bond_product1_root"));
+                req.setProductPoolIds(crmwMapper.queryProductPoolIds(Arrays.asList(
+                        "bond_product1_tty_pledge_black_s", "bond_product1_tty_pledge_black_l")));
                 assertThat(crmwMapper.queryInboundCandidatePage(req))
                         .as("基础 Demo 应有双方均在债券产品库1的可调入 CRMW 组合").isNotEmpty();
             }

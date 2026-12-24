@@ -166,26 +166,27 @@
                  , ips.security_code ASC
     </select>
 
-    <!-- 递归查询指定根池编码及其全部未删除子池 ID -->
+    <!-- 按池编码列表查询未删除的投资池 ID -->
     <select id="queryProductPoolIds" resultType="java.lang.Long">
-        WITH RECURSIVE product_pool_scope (id) AS (
-            SELECT p.id
-            FROM ip_investment_pool p
-            WHERE p.pool_code = #{poolCode}
-              AND p.is_deleted = 0
-            UNION
-            SELECT child.id
-            FROM ip_investment_pool child
-            INNER JOIN product_pool_scope parent ON parent.id = child.parent_id
-            WHERE child.is_deleted = 0
-        )
-        SELECT id
-        FROM product_pool_scope
+        SELECT p.id
+        FROM ip_investment_pool p
+        WHERE p.is_deleted = 0
+          <choose>
+              <when test="poolCodes != null and poolCodes.size() > 0">
+                  AND p.pool_code IN
+                  <foreach collection="poolCodes" item="poolCode" open="(" separator=", " close=")">
+                      #{poolCode}
+                  </foreach>
+              </when>
+              <otherwise>
+                  AND p.pool_code IS NULL
+              </otherwise>
+          </choose>
     </select>
 
-    <!-- 分页查询债券产品库1中的凭证与非 CRMW 债券组合，排除目标池已有组合 -->
+    <!-- 分页查询来源池（质押库黑名单小/质押库黑名单大）中的凭证与非 CRMW 债券组合，排除目标池已有组合 -->
     <select id="queryInboundCandidatePage" resultType="com.znty.rrs.entity.batchcrmwpooladjust.BatchCrmwCandidateDto">
-        <!-- 1. 查询债券产品库1及其子池下的有效 CRMW 凭证 -->
+        <!-- 1. 查询来源池下的有效 CRMW 凭证 -->
         WITH crmw_candidates AS (
             SELECT DISTINCT crmw.wind_code
                    , crmw.short_name
@@ -214,7 +215,7 @@
                   AND crmw.short_name LIKE CONCAT('%', #{crmwName}, '%')
               </if>
         )
-        <!-- 2. 查询债券产品库1及其子池下的有效非 CRMW 债券 -->
+        <!-- 2. 查询来源池下的有效非 CRMW 债券 -->
         , bond_candidates AS (
             SELECT DISTINCT bond.wind_code
                    , bond.short_name

@@ -126,7 +126,7 @@ public class BatchCrmwPoolAdjustService {
      *
      * 执行顺序：
      * 1. 校验目标池及用户调整权限
-     * 2. 查询债券产品库1及其全部未删除子池 ID，为空时直接返回空页
+     * 2. 查询质押库黑名单小、质押库黑名单大对应的未删除池 ID，为空时直接返回空页
      * 3. 按筛选条件分页查询调入候选
      * 4. 补齐候选展示字段
      *
@@ -139,8 +139,9 @@ public class BatchCrmwPoolAdjustService {
         // 校验目标投资池调整权限
         validatePoolPermission(req);
 
-        // 2. 查询债券产品库1及其全部未删除子池 ID
-        List<Long> productPoolIds = batchCrmwPoolAdjustMapper.queryProductPoolIds("bond_product1_root");
+        // 2. 查询质押库黑名单小、质押库黑名单大对应的未删除池 ID
+        List<Long> productPoolIds = batchCrmwPoolAdjustMapper.queryProductPoolIds(Arrays.asList(
+                "bond_product1_tty_pledge_black_s", "bond_product1_tty_pledge_black_l"));
         if (productPoolIds == null || productPoolIds.isEmpty()) {
             return new PageResult<>(
                     new ArrayList<>(), 0L, req.getPageIndex(), req.getPageSize());

@@ -26,6 +26,7 @@ import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 
 import java.io.InputStream;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Properties;
@@ -72,8 +73,8 @@ public class BatchCrmwPoolAdjustMapperTest {
                 + "security_source VARCHAR(20), market VARCHAR(20))");
         jdbc.update("INSERT INTO ip_investment_pool VALUES (101, NULL, 'bond_product_root', 0), "
                 + "(102, 101, 'product_a', 0), (103, 102, 'nested_a', 0), "
-                + "(201, NULL, 'bond_product1_root', 0), (202, 201, 'product_b', 0), "
-                + "(203, 202, 'nested_b', 0), (204, 201, 'deleted_product', 1), (205, 201, 'product_c', 0), "
+                + "(201, NULL, 'bond_product1_root', 0), (202, 201, 'bond_product1_tty_pledge_black_s', 0), "
+                + "(203, 202, 'nested_b', 0), (204, 201, 'deleted_product', 1), (205, 201, 'bond_product1_tty_pledge_black_l', 0), "
                 + "(301, NULL, 'other_product_root', 0)");
         jdbc.update("INSERT INTO dict_security_type VALUES ('bond', '债券', 'bond', 0, 1), "
                 + "('abs', 'ABS', 'bond', 0, 2), ('crmw', 'CRMW', 'bond', 0, 3), "
@@ -95,8 +96,8 @@ public class BatchCrmwPoolAdjustMapperTest {
                 + "('COMPANY', '主体', 'company', 'L', 'NIB', 0, 0), "
                 + "('STOCK', '股票', 'stock', 'L', 'SSE', 0, 0), "
                 + "('FUND', '基金', 'fund', 'L', 'SSE', 0, 0)");
-        jdbc.update("INSERT INTO ip_pool_status VALUES ('B1', 203, '20', 0), ('B1', 205, '20', 0), "
-                + "('B2', 205, '20', 0), ('C1', 202, '20', 0), ('C1', 203, '20', 0), ('C2', 201, '20', 0), "
+        jdbc.update("INSERT INTO ip_pool_status VALUES ('B1', 202, '20', 0), ('B1', 205, '20', 0), "
+                + "('B2', 205, '20', 0), ('C1', 202, '20', 0), ('C1', 205, '20', 0), ('C2', 205, '20', 0), "
                 + "('OUT_B', 301, '20', 0), ('OUT_C', 301, '20', 0), ('DELETED_B', 202, '20', 1), "
                 + "('PENDING_C', 202, '00', 0), ('DELETED_POOL_B', 204, '20', 0), "
                 + "('D_B', 202, '20', 0), ('D_C', 202, '20', 0), ('COMPANY', 202, '20', 0), "
@@ -123,7 +124,8 @@ public class BatchCrmwPoolAdjustMapperTest {
     public void shouldCombineAllProductBondsAndCertificatesWithoutDuplicates() {
         BatchCrmwPoolAdjustReq req = new BatchCrmwPoolAdjustReq();
         req.setPoolId(900L);
-        req.setProductPoolIds(mapper.queryProductPoolIds("bond_product1_root"));
+        req.setProductPoolIds(mapper.queryProductPoolIds(Arrays.asList(
+                "bond_product1_tty_pledge_black_s", "bond_product1_tty_pledge_black_l")));
         assertThat(mapper.queryInboundCandidatePage(req))
                 .extracting(row -> row.getCrmwScode() + "|" + row.getSecurityCode())
                 .containsExactly("C1|B1", "C1|B2", "C2|B1", "C2|B2");
@@ -138,7 +140,8 @@ public class BatchCrmwPoolAdjustMapperTest {
                 + "('OLD_C', 101, '20', 0), ('OLD_C', 102, '20', 0)");
         BatchCrmwPoolAdjustReq req = new BatchCrmwPoolAdjustReq();
         req.setPoolId(900L);
-        req.setProductPoolIds(mapper.queryProductPoolIds("bond_product1_root"));
+        req.setProductPoolIds(mapper.queryProductPoolIds(Arrays.asList(
+                "bond_product1_tty_pledge_black_s", "bond_product1_tty_pledge_black_l")));
         assertThat(mapper.queryInboundCandidatePage(req))
                 .extracting(row -> row.getCrmwScode() + "|" + row.getSecurityCode())
                 .containsExactly("C1|B1", "C1|B2", "C2|B1", "C2|B2");
@@ -154,7 +157,8 @@ public class BatchCrmwPoolAdjustMapperTest {
                 + "('B2', 'C2', 'crmw', 900, '20', 1, 'crmw', '凭证二')");
         BatchCrmwPoolAdjustReq req = new BatchCrmwPoolAdjustReq();
         req.setPoolId(900L);
-        req.setProductPoolIds(mapper.queryProductPoolIds("bond_product1_root"));
+        req.setProductPoolIds(mapper.queryProductPoolIds(Arrays.asList(
+                "bond_product1_tty_pledge_black_s", "bond_product1_tty_pledge_black_l")));
         assertThat(mapper.queryInboundCandidatePage(req))
                 .extracting(row -> row.getCrmwScode() + "|" + row.getSecurityCode())
                 .containsExactly("C1|B2", "C2|B1", "C2|B2");
@@ -165,7 +169,8 @@ public class BatchCrmwPoolAdjustMapperTest {
     public void shouldFilterAndPageProductCombinations() {
         BatchCrmwPoolAdjustReq req = new BatchCrmwPoolAdjustReq();
         req.setPoolId(900L);
-        req.setProductPoolIds(mapper.queryProductPoolIds("bond_product1_root"));
+        req.setProductPoolIds(mapper.queryProductPoolIds(Arrays.asList(
+                "bond_product1_tty_pledge_black_s", "bond_product1_tty_pledge_black_l")));
         PageHelper.startPage(2, 2);
         List<BatchCrmwCandidateDto> page = mapper.queryInboundCandidatePage(req);
         assertThat(new PageInfo<>(page).getTotal()).isEqualTo(4);
