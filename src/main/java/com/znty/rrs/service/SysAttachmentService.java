@@ -789,11 +789,11 @@ public class SysAttachmentService {
      *
      * 执行顺序：
      * 1. 按目标池研报限制校验研究报告必填与内部报告库来源，豁免时跳过必填仅复核已引用来源
-     * 2. 按目标池其他材料限制校验其他材料必填与内部报告库来源，不走6个月豁免
+     * 2. 按目标池其他材料限制校验其他材料必填与内部报告库来源，不走180天豁免
      *
      * @param pool 目标投资池
      * @param reportRestriction 当前调整方向的研报限制
-     * @param reportExempt 当前调库项是否命中研报必填豁免（如6个月内带报告入池或快速材料豁免）
+     * @param reportExempt 当前调库项是否命中研报必填豁免（如180天内带报告入池或快速材料豁免）
      * @param hasReportFile 是否已上传本地报告文件
      * @param reportSourceIds 已选择的报告库附件 ID 列表
      * @param stockCodeForReport 股票调库时传入股票代码用于校验报告归属，其他链路传 null
@@ -843,7 +843,7 @@ public class SysAttachmentService {
                 failures.add(e.getMessage());
             }
         }
-        // 2. 其他材料限制校验（不走6个月豁免）：配置非 none 时校验必填，internal 必须从内部报告库选择
+        // 2. 其他材料限制校验（不走180天豁免）：配置非 none 时校验必填，internal 必须从内部报告库选择
         boolean hasMaterialSrc = materialSourceIds != null && !materialSourceIds.isEmpty();
         boolean hasMaterial = Boolean.TRUE.equals(hasMaterialFile) || hasMaterialSrc;
         boolean needMaterial = materialRestriction != null

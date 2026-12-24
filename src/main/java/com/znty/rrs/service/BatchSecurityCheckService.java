@@ -164,7 +164,7 @@ public class BatchSecurityCheckService {
      * 执行顺序：
      * 1. 按目标池和方向索引请求中的附件状态，未传入时直接跳过
      * 2. 识别同组命中快速材料豁免的分组
-     * 3. 对非关联码项按方向校验研报限制（含6个月豁免）与其他材料限制（无豁免）
+     * 3. 对非关联码项按方向校验研报限制（含180天豁免）与其他材料限制（无豁免）
      *
      * @param req 单券调库校验请求
      * @param data 本批共用校验数据
@@ -200,7 +200,7 @@ public class BatchSecurityCheckService {
                 exemptGroups.add(ri.getAdjustGroupKey());
             }
         }
-        // 3. 对非关联码项按方向校验研报限制（含6个月豁免）与其他材料限制（无豁免），写入失败原因
+        // 3. 对非关联码项按方向校验研报限制（含180天豁免）与其他材料限制（无豁免），写入失败原因
         for (AdjustCheckDto.CheckResultItem ri : resultItems) {
             // 关联码项由同组手工项承担报告与其他材料要求，不重复校验
             if (ItemType.RELATED.getCode().equals(ri.getItemTag())) {
@@ -217,7 +217,7 @@ public class BatchSecurityCheckService {
             boolean groupExempt = ri.getAdjustGroupKey() != null && exemptGroups.contains(ri.getAdjustGroupKey());
             String reportRestriction = inbound ? pool.getInReportRestriction() : pool.getOutReportRestriction();
             String materialRestriction = groupExempt ? null : (inbound ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction());
-            // 仅研报限制支持同主体6个月内带报告入池豁免（受开关控制），其他材料限制不参与豁免
+            // 仅研报限制支持同主体180天内带报告入池豁免（受开关控制），其他材料限制不参与豁免
             String secCode = ri.getSecurityCode() != null && !ri.getSecurityCode().isEmpty()
                     ? ri.getSecurityCode() : req.getSecurityCode();
             boolean reportExempt = groupExempt || (BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED
@@ -566,7 +566,7 @@ public class BatchSecurityCheckService {
                 return;
             }
             if (!excelCompany && !ItemType.RELATED.getCode().equals(item.getItemTag()) && primary.getMaterialExemptionType() == null
-                    // 按调入或调出方向判断该池是否要求其他材料（不走6个月豁免）
+                    // 按调入或调出方向判断该池是否要求其他材料（不走180天豁免）
                     && requiresReport(inbound ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction())) {
                 // 定时任务无法人工上传其他材料，缺少材料则跳过整组
                 rejectScheduledItem(item, "目标池要求其他材料且定时任务无法提供其他材料");
@@ -974,7 +974,7 @@ public class BatchSecurityCheckService {
                 });
             }
         }
-        // 4. 定时任务涉及报告限制且启用6个月报告豁免开关时，加载发行主体的报告豁免信息
+        // 4. 定时任务涉及报告限制且启用180天报告豁免开关时，加载发行主体的报告豁免信息
         if (BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED && data.scheduled
                 && pools.stream().anyMatch(pool -> requiresReport(pool.getInReportRestriction())
                 // 判断池是否要求研究报告

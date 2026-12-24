@@ -507,11 +507,13 @@
           )
     </select>
 
-    <!-- 按调入日志创建时间批量查询有近期有效主体分析的发行人 -->
+    <!-- 按实际入库时间批量查询有近期有效主体分析的发行人（已出池软删历史仍计） -->
     <select id="queryRecentAnalysisIssuers" resultType="java.lang.String">
         SELECT DISTINCT si.issuer_code
-        FROM ip_adjust_log l
-        INNER JOIN rrs_securityinfo si ON si.wind_code = l.security_code
+        FROM ip_pool_status ips
+        INNER JOIN ip_adjust_log l ON l.id = ips.adjust_log_id
+                                 AND l.security_code = ips.security_code
+        INNER JOIN rrs_securityinfo si ON si.wind_code = ips.security_code
         INNER JOIN ip_adjust_security_snapshot snap ON snap.adjust_log_id = l.id
                                                     AND snap.wind_code = l.security_code
                                                     AND snap.is_deleted = 0
@@ -520,15 +522,18 @@
             #{code}
         </foreach>
           AND si.issuer_code IS NOT NULL
+          AND ips.adjust_mode = '调入'
+          AND ips.audit_status = '20'
+          AND ips.entry_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
+          AND ips.entry_time &lt;= NOW()
           AND l.adjust_mode = '调入'
           AND l.audit_status = '20'
           AND l.is_deleted = 0
-          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
           AND snap.issuer_analysis IS NOT NULL
           AND TRIM(snap.issuer_analysis) != ''
     </select>
 
-    <!-- 查询满足同发行人信评报告豁免条件的主体，按调入日志创建时间筛选，起点为从当前时刻往前推六个月（近六个自然月） -->
+    <!-- 查询满足同发行人信评报告豁免条件的主体，按调入日志创建时间筛选，起点为从当前时刻往前推180天 -->
     <select id="queryReportExemptIssuers" resultType="java.lang.String">
         SELECT DISTINCT si.issuer_code
         FROM ip_adjust_log l
@@ -536,7 +541,7 @@
         WHERE l.audit_status = '20'
           AND l.adjust_mode = '调入'
           AND l.is_deleted = 0
-          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL 6 MONTH)
+          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL 180 DAY)
           AND si.issuer_code IN
         <foreach collection="companyCodes" item="code" open="(" separator="," close=")">
             #{code}

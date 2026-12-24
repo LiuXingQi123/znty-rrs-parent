@@ -133,7 +133,7 @@ public class SecurityPoolExcelImportService {
     /** JSON 序列化/反序列化（option_json、result_json） */
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    /** 调库研报限制是否允许同主体近6个月带报告入池记录豁免 */
+    /** 调库研报限制是否允许同主体近180天带报告入池记录豁免 */
     private boolean recentInboundReportExemptEnabled = BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED;
 
     /** 导入校验结果明细存储 */
@@ -2210,12 +2210,12 @@ public class SecurityPoolExcelImportService {
     }
 
     /**
-     * 按单笔出库口径核对调出研究报告必填（含六个月豁免）与调出其他材料必填（无豁免）
+     * 按单笔出库口径核对调出研究报告必填（含180天豁免）与调出其他材料必填（无豁免）
      *
      * 执行顺序：
      * 1. 一次查询涉及的调出目标池，分别筛出要求调出研究报告和要求调出其他材料的池集合
-     * 2. 校验调出研究报告要求，同主体六个月内已有带报告入池记录时豁免
-     * 3. 校验调出其他材料要求，不走六个月豁免，配置非 none 时拦截提示单笔处理
+     * 2. 校验调出研究报告要求，同主体180天内已有带报告入池记录时豁免
+     * 3. 校验调出其他材料要求，不走180天豁免，配置非 none 时拦截提示单笔处理
      *
      * @param items 已勾选的校验项
      */
@@ -2239,7 +2239,7 @@ public class SecurityPoolExcelImportService {
                 // 判断字符串是否为 null 或空白
                 .filter(pool -> !isBlank(pool.getOutMaterialRestriction()) && !"none".equals(pool.getOutMaterialRestriction()))
                 .map(InvestmentPoolBo::getId).collect(Collectors.toSet());
-        // 2. 校验调出研究报告要求（6个月带报告入池豁免受开关控制）
+        // 2. 校验调出研究报告要求（180天带报告入池豁免受开关控制）
         List<SecurityPoolExcelImportCheckItemDto> requiresReport = outbound.stream()
                 .filter(item -> reportPools.contains(item.getTargetPoolId())).collect(Collectors.toList());
         List<String> codes = requiresReport.stream().map(SecurityPoolExcelImportCheckItemDto::getSecurityCode)
@@ -2259,7 +2259,7 @@ public class SecurityPoolExcelImportService {
                 item.setFailReasons(Collections.singletonList("需提供调出研究报告，请通过单笔调库处理"));
             }
         }
-        // 3. 校验调出其他材料要求（不走6个月豁免，凡配置非 none 的调出池一律拦截提示单笔处理）
+        // 3. 校验调出其他材料要求（不走180天豁免，凡配置非 none 的调出池一律拦截提示单笔处理）
         for (SecurityPoolExcelImportCheckItemDto item : outbound) {
             if (materialPools.contains(item.getTargetPoolId())) {
                 List<String> reasons = item.isCanAdjust() || item.getFailReasons() == null

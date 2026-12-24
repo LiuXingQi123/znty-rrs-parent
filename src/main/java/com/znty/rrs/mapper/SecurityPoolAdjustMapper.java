@@ -418,15 +418,15 @@ public interface SecurityPoolAdjustMapper {
                                                @Param("targetPoolId") Long targetPoolId);
 
     /**
-     * 查找同发行主体近 6 个月已通过且关联有效信评附件的调入记录
+     * 查找同发行主体近 180 天已通过且关联有效信评附件的调入记录
      *
      * @param securityCode 证券代码
-     * @return 存在近 6 个月已通过且关联有效信评附件的调入记录时返回 true
+     * @return 存在近 180 天已通过且关联有效信评附件的调入记录时返回 true
      */
     boolean queryHasRecentInboundWithReport(@Param("securityCode") String securityCode);
 
     /**
-     * 查询近6个月当前券最近一条「审批通过+调入+挂有信评报告」的调库日志 ID
+     * 查询近180天当前券最近一条「审批通过+调入+挂有信评报告」的调库日志 ID
      * （对齐老系统 findInvestPoolAdjustHistoryByScodeOrCompancode 券维度）
      *
      * @param securityCode 证券代码
@@ -435,7 +435,7 @@ public interface SecurityPoolAdjustMapper {
     Long queryLastInboundLogIdWithCreditReportBySecurity(@Param("securityCode") String securityCode);
 
     /**
-     * 查询近6个月同主体最近一条「审批通过+调入+挂有信评报告」的调库日志 ID
+     * 查询近180天同主体最近一条「审批通过+调入+挂有信评报告」的调库日志 ID
      * （对齐老系统主体兜底；不含当前券时的其他主体债）
      *
      * @param securityCode 证券代码
@@ -501,7 +501,7 @@ public interface SecurityPoolAdjustMapper {
                                                       @Param("days") int days);
 
     /**
-     * 按调入日志创建时间查询同发行人已通过的调入业务是否有有效主体分析
+     * 按实际入库时间查询同发行人已通过的调入业务是否有有效主体分析
      *
      * @param securityCode 证券代码
      * @param days 向前查询的天数
@@ -511,7 +511,7 @@ public interface SecurityPoolAdjustMapper {
                                                    @Param("days") int days);
 
     /**
-     * 按调入日志创建时间查询同发行人已通过的调入业务中最新的有效主体分析
+     * 按实际入库时间查询同发行人已通过的调入业务中最新的有效主体分析
      *
      * @param securityCode 证券代码
      * @param days 向前查询的天数

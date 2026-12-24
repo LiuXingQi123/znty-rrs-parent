@@ -201,14 +201,21 @@ public class SecurityPoolAdjustSimpleHistoryMapperSqlTest {
         }
     }
 
-    /** 按调入日志创建时间选最新正文，单笔和批量资格只认可同券码的有效快照 */
+    /** 按实际入库时间选最新正文，单笔和批量资格只认可同券码的有效快照（已出池软删仍计） */
     @Test
     public void shouldUseAdjustLogDateAndActiveSnapshotForRecentAnalysis() {
-        // 1. 准备近期和过期日志，以及券码不同或已删除的快照
+        // 1. 准备入池记录、近期和过期日志，以及券码不同或已删除的快照
+        jdbc.execute("ALTER TABLE ip_pool_status ADD COLUMN adjust_log_id BIGINT");
         jdbc.execute("CREATE TABLE ip_adjust_log (id BIGINT, security_code VARCHAR(40), adjust_mode VARCHAR(20),"
                 + " audit_status VARCHAR(10), is_deleted INT, crte_time TIMESTAMP)");
         jdbc.execute("CREATE TABLE ip_adjust_security_snapshot (id BIGINT, adjust_log_id BIGINT, wind_code VARCHAR(40),"
                 + " issuer_analysis VARCHAR(100), is_deleted INT)");
+        jdbc.update("INSERT INTO ip_pool_status (adjust_log_id, security_code, security_type, target_pool_id,"
+                + " pool_type, adjust_mode, flow_type, audit_status, entry_time, is_deleted) VALUES"
+                + " (1,'SAME_ISSUER','company_bond',2,'credit_bond','调入','normal','20','2026-10-07 12:00:00',0),"
+                + " (2,'SAME_ISSUER','company_bond',2,'credit_bond','调入','normal','20','2026-09-01 12:00:00',0),"
+                + " (3,'SAME_ISSUER','company_bond',2,'credit_bond','调入','normal','20','2026-10-06 12:00:00',1),"
+                + " (4,'OTHER_ISSUER','company_bond',2,'credit_bond','调入','normal','20','2026-04-01 12:00:00',0)");
         jdbc.update("INSERT INTO ip_adjust_log VALUES"
                 + " (1,'SAME_ISSUER','调入','20',0,'2026-10-07 12:00:00'),"
                 + " (2,'SAME_ISSUER','调入','20',0,'2026-09-01 12:00:00'),"

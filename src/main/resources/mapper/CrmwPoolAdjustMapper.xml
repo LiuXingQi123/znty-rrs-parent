@@ -401,14 +401,14 @@
           AND si.date_exists IS NOT NULL
     </select>
 
-    <!-- 查询6个月内同主体有审批通过调入记录且真实关联有效信评报告 -->
+    <!-- 查询180天内同主体有审批通过调入记录且真实关联有效信评报告 -->
     <select id="queryHasRecentInboundWithReport" resultType="boolean">
         SELECT COUNT(1) > 0
         FROM ip_adjust_log l
         WHERE l.audit_status = '20'
           AND l.adjust_mode = '调入'
           AND l.is_deleted = 0
-          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL 6 MONTH)
+          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL 180 DAY)
           AND l.security_code IN (
               SELECT si.wind_code FROM rrs_securityinfo si
               WHERE si.issuer_code = (SELECT issuer_code FROM rrs_securityinfo WHERE wind_code = #{securityCode} LIMIT 1)

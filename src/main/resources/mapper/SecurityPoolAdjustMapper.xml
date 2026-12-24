@@ -720,14 +720,14 @@
           AND si.date_exists IS NOT NULL
     </select>
 
-    <!-- 查询6个月内同主体有审批通过调入记录且调入日志真实关联有效信评报告 -->
+    <!-- 查询180天内同主体有审批通过调入记录且调入日志真实关联有效信评报告 -->
     <select id="queryHasRecentInboundWithReport" resultType="boolean">
         SELECT COUNT(1) > 0
         FROM ip_adjust_log l
         WHERE l.audit_status = '20'
           AND l.adjust_mode = '调入'
           AND l.is_deleted = 0
-          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL 6 MONTH)
+          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL 180 DAY)
           AND l.security_code IN (
               SELECT si.wind_code FROM rrs_securityinfo si
               WHERE si.issuer_code = (SELECT issuer_code FROM rrs_securityinfo WHERE wind_code = #{securityCode} LIMIT 1)
@@ -742,14 +742,14 @@
           )
     </select>
 
-    <!-- 近6个月当前券最近一条有信评报告的审批通过调入日志（对齐老 getLastReprotDocs 券优先） -->
+    <!-- 近180天当前券最近一条有信评报告的审批通过调入日志（对齐老 getLastReprotDocs 券优先） -->
     <select id="queryLastInboundLogIdWithCreditReportBySecurity" resultType="java.lang.Long">
         SELECT l.id
         FROM ip_adjust_log l
         WHERE l.audit_status = '20'
           AND l.adjust_mode = '调入'
           AND l.is_deleted = 0
-          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL 6 MONTH)
+          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL 180 DAY)
           AND l.security_code = #{securityCode}
           AND EXISTS (
               SELECT 1
@@ -764,14 +764,14 @@
         LIMIT 1
     </select>
 
-    <!-- 近6个月同主体最近一条有信评报告的审批通过调入日志（券查不到时兜底） -->
+    <!-- 近180天同主体最近一条有信评报告的审批通过调入日志（券查不到时兜底） -->
     <select id="queryLastInboundLogIdWithCreditReportByIssuer" resultType="java.lang.Long">
         SELECT l.id
         FROM ip_adjust_log l
         WHERE l.audit_status = '20'
           AND l.adjust_mode = '调入'
           AND l.is_deleted = 0
-          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL 6 MONTH)
+          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL 180 DAY)
           AND l.security_code IN (
               SELECT si.wind_code
               FROM rrs_securityinfo si
@@ -946,11 +946,13 @@
           )
     </select>
 
-    <!-- 按调入日志创建时间判断同发行人是否有近期有效主体分析 -->
+    <!-- 按实际入库时间判断同发行人是否有近期有效主体分析（已出池软删历史仍计） -->
     <select id="queryIssuerHasRecentAnalysisWithinDays" resultType="boolean">
         SELECT COUNT(1) > 0
-        FROM ip_adjust_log l
-        INNER JOIN rrs_securityinfo si ON si.wind_code = l.security_code
+        FROM ip_pool_status ips
+        INNER JOIN ip_adjust_log l ON l.id = ips.adjust_log_id
+                                 AND l.security_code = ips.security_code
+        INNER JOIN rrs_securityinfo si ON si.wind_code = ips.security_code
         INNER JOIN ip_adjust_security_snapshot snap ON snap.adjust_log_id = l.id
                                                     AND snap.wind_code = l.security_code
                                                     AND snap.is_deleted = 0
@@ -961,19 +963,24 @@
             LIMIT 1
         )
           AND si.issuer_code IS NOT NULL
+          AND ips.adjust_mode = '调入'
+          AND ips.audit_status = '20'
+          AND ips.entry_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
+          AND ips.entry_time &lt;= NOW()
           AND l.adjust_mode = '调入'
           AND l.audit_status = '20'
           AND l.is_deleted = 0
-          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
           AND snap.issuer_analysis IS NOT NULL
           AND TRIM(snap.issuer_analysis) != ''
     </select>
 
-    <!-- 按调入日志创建时间取同发行人已通过调入业务的最新有效主体分析 -->
+    <!-- 按实际入库时间取同发行人已通过调入业务的最新有效主体分析（已出池软删历史仍计） -->
     <select id="queryLatestAnalysisByIssuerWithinDays" resultType="java.lang.String">
         SELECT snap.issuer_analysis
-        FROM ip_adjust_log l
-        INNER JOIN rrs_securityinfo si ON si.wind_code = l.security_code
+        FROM ip_pool_status ips
+        INNER JOIN ip_adjust_log l ON l.id = ips.adjust_log_id
+                                 AND l.security_code = ips.security_code
+        INNER JOIN rrs_securityinfo si ON si.wind_code = ips.security_code
         INNER JOIN ip_adjust_security_snapshot snap ON snap.adjust_log_id = l.id
                                                     AND snap.wind_code = l.security_code
                                                     AND snap.is_deleted = 0
@@ -984,13 +991,16 @@
             LIMIT 1
         )
           AND si.issuer_code IS NOT NULL
+          AND ips.adjust_mode = '调入'
+          AND ips.audit_status = '20'
+          AND ips.entry_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
+          AND ips.entry_time &lt;= NOW()
           AND l.adjust_mode = '调入'
           AND l.audit_status = '20'
           AND l.is_deleted = 0
-          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL #{days} DAY)
           AND snap.issuer_analysis IS NOT NULL
           AND TRIM(snap.issuer_analysis) != ''
-        ORDER BY l.crte_time DESC
+        ORDER BY ips.entry_time DESC
                  , l.id DESC
                  , snap.id DESC
         LIMIT 1

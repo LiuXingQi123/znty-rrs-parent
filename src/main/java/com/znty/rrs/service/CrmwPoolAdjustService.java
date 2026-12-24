@@ -1510,7 +1510,7 @@ public class CrmwPoolAdjustService {
         if (pool == null || reportRestriction == null || reportRestriction.isEmpty() || "none".equals(reportRestriction)) {
             return;
         }
-        // 同主体半年内有审批通过调入且真实关联有效报告时跳过本次报告校验（受开关控制）
+        // 同主体180天内有审批通过调入且真实关联有效报告时跳过本次报告校验（受开关控制）
         if (BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED
                 && securityCode != null && !securityCode.isEmpty()
                 && crmwPoolAdjustMapper.queryHasRecentInboundWithReport(securityCode)) {
@@ -1538,7 +1538,7 @@ public class CrmwPoolAdjustService {
     /**
      * 规则：其他材料必填（in_material_restriction / out_material_restriction）
      *
-     * 按目标池配置校验其他材料附件，不走6个月入池报告豁免
+     * 按目标池配置校验其他材料附件，不走180天入池报告豁免
      *
      * 执行顺序：
      * 1. 不限制其他材料时仅校验主动引用的报告库附件有效性
@@ -1672,7 +1672,7 @@ public class CrmwPoolAdjustService {
                 checkReportRequired(item, reportPool, reportPool != null ? reportPool.getInReportRestriction() : null,
                         // 取得当前调整项的实际标的代码
                         resolveItemSecurityCode(req, item));
-                // 普通入口按目标池要求检查其他材料必填（不走6个月豁免）
+                // 普通入口按目标池要求检查其他材料必填（不走180天豁免）
                 checkMaterialRequired(item, reportPool, reportPool != null ? reportPool.getInMaterialRestriction() : null);
             }
             if (!EXCEL_IMPORT_ADJUST_TYPE.equals(req.getAdjustType())) {
@@ -1796,7 +1796,7 @@ public class CrmwPoolAdjustService {
                 checkReportRequired(item, reportPool, reportPool != null ? reportPool.getOutReportRestriction() : null,
                         // 取得当前调整项的实际标的代码
                         resolveItemSecurityCode(req, item));
-                // 普通入口按目标池要求检查其他材料必填（不走6个月豁免）
+                // 普通入口按目标池要求检查其他材料必填（不走180天豁免）
                 checkMaterialRequired(item, reportPool, reportPool != null ? reportPool.getOutMaterialRestriction() : null);
             }
             if (!EXCEL_IMPORT_ADJUST_TYPE.equals(req.getAdjustType())) {
@@ -2285,7 +2285,7 @@ public class CrmwPoolAdjustService {
      *
      * 执行顺序：
      * 1. 检查请求中是否携带附件状态，未携带时保持旧口径直接跳过
-     * 2. 对非关联码项按目标池方向校验研报限制（含6个月豁免）与其他材料限制（无豁免）
+     * 2. 对非关联码项按目标池方向校验研报限制（含180天豁免）与其他材料限制（无豁免）
      *
      * @param req 调库校验请求
      * @param shared 本次校验共享数据
@@ -2312,7 +2312,7 @@ public class CrmwPoolAdjustService {
         if (!hasAttachmentPayload) {
             return;
         }
-        // 2. 对非关联码项按目标池方向校验研报限制（含6个月豁免）与其他材料限制（无豁免），写入失败原因
+        // 2. 对非关联码项按目标池方向校验研报限制（含180天豁免）与其他材料限制（无豁免），写入失败原因
         for (AdjustCheckDto.CheckResultItem ri : resultItems) {
             // 关联码项由同组手工项承担报告与其他材料要求，不重复校验
             if (ItemType.RELATED.getCode().equals(ri.getItemTag())) {
@@ -2327,7 +2327,7 @@ public class CrmwPoolAdjustService {
             boolean inbound = AdjustMode.IN.getCode().equals(ri.getAdjustMode());
             String reportRestriction = inbound ? pool.getInReportRestriction() : pool.getOutReportRestriction();
             String materialRestriction = inbound ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction();
-            // 仅研报限制支持同主体6个月内带报告入池豁免（受开关控制），其他材料限制不参与豁免
+            // 仅研报限制支持同主体180天内带报告入池豁免（受开关控制），其他材料限制不参与豁免
             String secCode = ri.getSecurityCode() != null && !ri.getSecurityCode().isEmpty()
                     ? ri.getSecurityCode() : req.getSecurityCode();
             boolean reportExempt = BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED

@@ -264,15 +264,15 @@ public interface ForbiddenAbsPoolAdjustMapper {
                                                @Param("targetPoolId") Long targetPoolId);
 
     /**
-     * 查询6个月内同主体有审批通过调入记录且真实关联有效信评报告
+     * 查询180天内同主体有审批通过调入记录且真实关联有效信评报告
      *
      * @param securityCode 证券代码
-     * @return 存在近 6 个月已通过且关联有效信评附件的调入记录时返回 true
+     * @return 存在近 180 天已通过且关联有效信评附件的调入记录时返回 true
      */
     boolean queryHasRecentInboundWithReport(@Param("securityCode") String securityCode);
 
     /**
-     * 查询近6个月当前券最近一条「审批通过+调入+挂有信评报告」的调库日志 ID
+     * 查询近180天当前券最近一条「审批通过+调入+挂有信评报告」的调库日志 ID
      * （对齐老系统 findInvestPoolAdjustHistoryByScodeOrCompancode 券维度）
      *
      * @param securityCode 证券代码
@@ -281,7 +281,7 @@ public interface ForbiddenAbsPoolAdjustMapper {
     Long queryLastInboundLogIdWithCreditReportBySecurity(@Param("securityCode") String securityCode);
 
     /**
-     * 查询近6个月同主体最近一条「审批通过+调入+挂有信评报告」的调库日志 ID
+     * 查询近180天同主体最近一条「审批通过+调入+挂有信评报告」的调库日志 ID
      * （对齐老系统主体兜底；不含当前券时的其他主体债）
      *
      * @param securityCode 证券代码

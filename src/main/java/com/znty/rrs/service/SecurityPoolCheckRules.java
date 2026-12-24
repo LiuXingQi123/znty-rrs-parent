@@ -1793,7 +1793,7 @@ class SecurityPoolCheckRules {
      * 1. 当前规则唯一允许的层级为信用债一至三级，且目标池本身在准入范围内
      * 2. 同发行人债券近180天以非简易入库流程进入过信用债大库任意层级，含升库和降库
      * 3. 信评附件开关开启时，检查同发行人近 180 天实际入库的调入业务是否有信评附件
-     * 4. 检查同发行人近 180 天创建的已通过调入日志是否有有效主体分析
+     * 4. 检查同发行人近 180 天实际入库的调入业务是否有有效主体分析
      * 5. 按永续、次级、标准信用债的顺序匹配一类附加要求
      *
      * @param req 调库校验请求
@@ -1860,9 +1860,9 @@ class SecurityPoolCheckRules {
                         req.getSecurityCode(), SIMPLE_INBOUND_HISTORY_DAYS)
                 : batchData.nonSimpleInboundIssuers.contains(issuer);
         if (hasNonSimpleInbound) {
-            matchReasons.add("同发行人半年内以非简易入库流程进入过信用债大库");
+            matchReasons.add("同发行人180天内以非简易入库流程进入过信用债大库");
         } else {
-            unmatchReasons.add("同发行人半年内未以非简易入库流程进入信用债大库");
+            unmatchReasons.add("同发行人180天内未以非简易入库流程进入信用债大库");
         }
 
         // 3. 信评附件按所属调入业务的实际入库时间计算180天，手工上传和内外部引用均计入（由开关控制是否强制要求）
@@ -1876,7 +1876,7 @@ class SecurityPoolCheckRules {
             }
         }
 
-        // 4. 主体分析按调入日志创建时间计算 180 天，快照须有有效正文
+        // 4. 主体分析按实际入库时间计算 180 天，快照须有有效正文
         if (batchData == null ? securityPoolAdjustMapper.queryIssuerHasRecentAnalysisWithinDays(
                 req.getSecurityCode(), SIMPLE_INBOUND_HISTORY_DAYS) : batchData.recentAnalysisIssuers.contains(issuer)) {
             matchReasons.add("同发行人180天内已入库的调入业务有有效主体分析");

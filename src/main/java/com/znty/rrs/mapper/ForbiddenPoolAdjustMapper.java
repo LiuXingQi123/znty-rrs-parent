@@ -302,10 +302,10 @@ public interface ForbiddenPoolAdjustMapper {
                                                @Param("targetPoolId") Long targetPoolId);
 
     /**
-     * 查询指定主体近 6 个月已通过且关联有效信评附件的主体调入记录
+     * 查询指定主体近 180 天已通过且关联有效信评附件的主体调入记录
      *
      * @param securityCode 主体代码
-     * @return 存在近 6 个月已通过且关联有效信评附件的调入记录时返回 true
+     * @return 存在近 180 天已通过且关联有效信评附件的调入记录时返回 true
      */
     boolean queryHasRecentInboundWithReport(@Param("securityCode") String securityCode);
 

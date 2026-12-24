@@ -1824,7 +1824,7 @@ public class ForbiddenPoolAdjustService {
      * 对应老项目 rschDocMode/rschDocOutMode 报告校验。在提交阶段校验（checkAdjust 阶段无报告信息）
      *
      * 执行顺序：
-     * 1. 同主体半年内存在真实有效调入报告时允许豁免
+     * 1. 同主体180天内存在真实有效调入报告时允许豁免
      * 2. 校验报告库附件真实来源、分类和有效状态
      *
      * @param item 调库项
@@ -1844,7 +1844,7 @@ public class ForbiddenPoolAdjustService {
         if (pool == null || reportRestriction == null || reportRestriction.isEmpty() || "none".equals(reportRestriction)) {
             return;
         }
-        // 1. 同主体半年内存在真实有效调入报告时允许豁免（受开关控制）
+        // 1. 同主体180天内存在真实有效调入报告时允许豁免（受开关控制）
         if (BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED
                 && securityCode != null && !securityCode.isEmpty()
                 && forbiddenPoolAdjustMapper.queryHasRecentInboundWithReport(securityCode)) {
@@ -1870,7 +1870,7 @@ public class ForbiddenPoolAdjustService {
     /**
      * 规则：其他材料必填（in_material_restriction / out_material_restriction）
      *
-     * 按目标池配置校验其他材料附件，不走6个月入池报告豁免
+     * 按目标池配置校验其他材料附件，不走180天入池报告豁免
      *
      * 执行顺序：
      * 1. Excel 入口免必填其他材料，仅校验已填写的报告库来源引用
@@ -1965,7 +1965,7 @@ public class ForbiddenPoolAdjustService {
             checkReportRequired(item, reportPool, reportPool != null ? reportPool.getInReportRestriction() : null,
                     // 解析调库项实际调整对象：调库项代码优先，否则回退请求级主体代码
                     resolveItemSecurityCode(req, item), req.getAdjustType());
-            // 规则：其他材料必填（in_material_restriction / out_material_restriction，不走6个月豁免）
+            // 规则：其他材料必填（in_material_restriction / out_material_restriction，不走180天豁免）
             checkMaterialRequired(item, reportPool, reportPool != null ? reportPool.getInMaterialRestriction() : null,
                     req.getAdjustType());
             // 获取同组手工调库项，联动/互斥项按手工项共用流程和批次号
@@ -2077,7 +2077,7 @@ public class ForbiddenPoolAdjustService {
             checkReportRequired(item, reportPool, reportPool != null ? reportPool.getOutReportRestriction() : null,
                     // 解析调库项实际调整对象：调库项代码优先，否则回退请求级主体代码
                     resolveItemSecurityCode(req, item), req.getAdjustType());
-            // 规则：其他材料必填（in_material_restriction / out_material_restriction，不走6个月豁免）
+            // 规则：其他材料必填（in_material_restriction / out_material_restriction，不走180天豁免）
             checkMaterialRequired(item, reportPool, reportPool != null ? reportPool.getOutMaterialRestriction() : null,
                     req.getAdjustType());
             // 获取同组手工调库项，联动/互斥项按手工项共用流程和批次号
@@ -2414,7 +2414,7 @@ public class ForbiddenPoolAdjustService {
      *
      * 执行顺序：
      * 1. 检查请求中是否携带附件状态，未携带时保持旧口径直接跳过
-     * 2. 按目标池方向校验研报限制（含6个月豁免）与其他材料限制（无豁免），将失败原因写入 failReasons
+     * 2. 按目标池方向校验研报限制（含180天豁免）与其他材料限制（无豁免），将失败原因写入 failReasons
      *
      * @param req 调库校验请求
      * @param shared 本次校验共享数据
@@ -2441,7 +2441,7 @@ public class ForbiddenPoolAdjustService {
         if (!hasAttachmentPayload) {
             return;
         }
-        // 2. 按目标池方向校验研报限制（含6个月豁免）与其他材料限制（无豁免），写入失败原因
+        // 2. 按目标池方向校验研报限制（含180天豁免）与其他材料限制（无豁免），写入失败原因
         for (AdjustCheckDto.CheckResultItem ri : resultItems) {
             InvestmentPoolBo pool = shared.getPoolMap().get(ri.getTargetPoolId());
             if (pool == null) {
@@ -2452,7 +2452,7 @@ public class ForbiddenPoolAdjustService {
             boolean inbound = AdjustMode.IN.getCode().equals(ri.getAdjustMode());
             String reportRestriction = inbound ? pool.getInReportRestriction() : pool.getOutReportRestriction();
             String materialRestriction = inbound ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction();
-            // 仅研报限制支持同主体6个月内带报告入池豁免（受开关控制），其他材料限制不参与豁免
+            // 仅研报限制支持同主体180天内带报告入池豁免（受开关控制），其他材料限制不参与豁免
             String secCode = ri.getSecurityCode() != null && !ri.getSecurityCode().isEmpty()
                     ? ri.getSecurityCode() : req.getSecurityCode();
             boolean reportExempt = BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED

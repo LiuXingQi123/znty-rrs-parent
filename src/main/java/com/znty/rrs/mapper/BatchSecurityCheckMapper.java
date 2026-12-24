@@ -180,14 +180,14 @@ public interface BatchSecurityCheckMapper {
      * 按发行人批量查询简易资格所需的历史主体分析
      *
      * @param companyCodes 发行主体代码列表
-     * @param days 按调入日志创建时间回溯的天数
+     * @param days 按实际入库时间回溯的天数
      * @return 存在有效主体分析的发行人代码列表
      */
     List<String> queryRecentAnalysisIssuers(@Param("companyCodes") List<String> companyCodes,
             @Param("days") int days);
 
     /**
-     * 查询满足同发行人信评报告豁免条件的主体，按调入日志创建时间筛选，起点为从当前时刻往前推六个月（近六个自然月）
+     * 查询满足同发行人信评报告豁免条件的主体，按调入日志创建时间筛选，起点为从当前时刻往前推180天
      *
      * @param companyCodes 发行主体或担保人代码
      * @return 对应的数据库记录

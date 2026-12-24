@@ -272,14 +272,14 @@ public class ForbiddenAbsPoolAdjustService {
     }
 
     /**
-     * 查询近 6 个月最近一条可回填的信评报告（对齐老系统 getLastReprotDocs）
+     * 查询近 180 天最近一条可回填的信评报告（对齐老系统 getLastReprotDocs）
      *
      * 查询顺序：当前券 → 同主体；仅审批通过调入且日志挂有内部/外部库信评附件，
      * 或手工信评附件；
      * 反查报告库附件后供禁投 ABS 选池页面预填
      *
      * 执行顺序：
-     * 1. 先按当前券查近 6 个月最近一条有信评报告的审批通过调入日志
+     * 1. 先按当前券查近 180 天最近一条有信评报告的审批通过调入日志
      * 2. 券维度无记录时，按同主体兜底（对齐老 findInvestPoolAdjustHistoryByScodeOrCompancode 主体分支）
      * 3. 优先手工信评附件，其次内部库、外部库，同类附件取 ID 最大的一份
      * 4. 复制绑定时复用 file_name，可反查报告库原附件供提交校验
@@ -293,7 +293,7 @@ public class ForbiddenAbsPoolAdjustService {
             throw new BizException("证券代码不能为空");
         }
         String securityCode = req.getSecurityCode().trim();
-        // 1. 先按当前券查近 6 个月最近一条有信评报告的审批通过调入日志
+        // 1. 先按当前券查近 180 天最近一条有信评报告的审批通过调入日志
         Long adjustLogId = forbiddenAbsPoolAdjustMapper.queryLastInboundLogIdWithCreditReportBySecurity(securityCode);
         // 2. 券维度无记录时，按同主体兜底（对齐老 findInvestPoolAdjustHistoryByScodeOrCompancode 主体分支）
         if (adjustLogId == null) {
@@ -1573,7 +1573,7 @@ public class ForbiddenAbsPoolAdjustService {
                 checkReportRequired(item, reportPool, reportPool != null ? reportPool.getInReportRestriction() : null,
                         // 解析调库项实际证券代码：item 级优先，否则回退请求级主券代码
                         resolveItemSecurityCode(req, item));
-                // 规则：其他材料必填（in_material_restriction / out_material_restriction，不走6个月豁免）
+                // 规则：其他材料必填（in_material_restriction / out_material_restriction，不走180天豁免）
                 checkMaterialRequired(item, reportPool, reportPool != null ? reportPool.getInMaterialRestriction() : null);
             }
             // 获取同组手工调库项，联动/互斥/关联项按手工项共用流程和批次号
@@ -1670,7 +1670,7 @@ public class ForbiddenAbsPoolAdjustService {
                 checkReportRequired(item, reportPool, reportPool != null ? reportPool.getOutReportRestriction() : null,
                         // 解析调库项实际证券代码：item 级优先，否则回退请求级主券代码
                         resolveItemSecurityCode(req, item));
-                // 规则：其他材料必填（in_material_restriction / out_material_restriction，不走6个月豁免）
+                // 规则：其他材料必填（in_material_restriction / out_material_restriction，不走180天豁免）
                 checkMaterialRequired(item, reportPool, reportPool != null ? reportPool.getOutMaterialRestriction() : null);
             }
             // 获取同组手工调库项，联动/互斥/关联项按手工项共用流程和批次号
@@ -2022,7 +2022,7 @@ public class ForbiddenAbsPoolAdjustService {
      *
      * 执行顺序：
      * 1. 检查请求中是否携带附件状态，未携带时保持旧口径直接跳过
-     * 2. 对非关联码项按目标池方向校验研报限制（含6个月豁免）与其他材料限制（无豁免）
+     * 2. 对非关联码项按目标池方向校验研报限制（含180天豁免）与其他材料限制（无豁免）
      *
      * @param req 调库校验请求
      * @param shared 本次校验共享数据
@@ -2049,7 +2049,7 @@ public class ForbiddenAbsPoolAdjustService {
         if (!hasAttachmentPayload) {
             return;
         }
-        // 2. 对非关联码项按目标池方向校验研报限制（含6个月豁免）与其他材料限制（无豁免），写入失败原因
+        // 2. 对非关联码项按目标池方向校验研报限制（含180天豁免）与其他材料限制（无豁免），写入失败原因
         for (AdjustCheckDto.CheckResultItem ri : resultItems) {
             // 关联码项由同组手工项承担报告与其他材料要求，不重复校验
             if (ItemType.RELATED.getCode().equals(ri.getItemTag())) {
@@ -2064,7 +2064,7 @@ public class ForbiddenAbsPoolAdjustService {
             boolean inbound = AdjustMode.IN.getCode().equals(ri.getAdjustMode());
             String reportRestriction = inbound ? pool.getInReportRestriction() : pool.getOutReportRestriction();
             String materialRestriction = inbound ? pool.getInMaterialRestriction() : pool.getOutMaterialRestriction();
-            // 仅研报限制支持同主体6个月内带报告入池豁免（受开关控制），其他材料限制不参与豁免
+            // 仅研报限制支持同主体180天内带报告入池豁免（受开关控制），其他材料限制不参与豁免
             String secCode = ri.getSecurityCode() != null && !ri.getSecurityCode().isEmpty()
                     ? ri.getSecurityCode() : req.getSecurityCode();
             boolean reportExempt = BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED
@@ -4832,7 +4832,7 @@ public class ForbiddenAbsPoolAdjustService {
      * 对应老项目 rschDocMode 报告校验。在 addAdjustLog 提交阶段校验（checkAdjust 阶段无报告信息）
      *
      * 执行顺序：
-     * 1. 6个月内入池报告标记（对齐老系统 bondfileflag）：同主体半年内有审批通过调入且确有报告才跳过
+     * 1. 180天内入池报告标记（对齐老系统 bondfileflag）：同主体180天内有审批通过调入且确有报告才跳过
      * 2. internal 要求从内部报告库选择，手工上传或外部报告不能替代
      * 3. 校验报告库附件真实存在、未删除且来源分类匹配
      *
@@ -4845,7 +4845,7 @@ public class ForbiddenAbsPoolAdjustService {
         if (pool == null || reportRestriction == null || reportRestriction.isEmpty() || "none".equals(reportRestriction)) {
             return;
         }
-        // 1. 6个月内入池报告标记（对齐老系统 bondfileflag，受开关控制）：同主体半年内有审批通过调入且确有报告才跳过
+        // 1. 180天内入池报告标记（对齐老系统 bondfileflag，受开关控制）：同主体180天内有审批通过调入且确有报告才跳过
         if (BusinessSwitches.RECENT_INBOUND_REPORT_EXEMPT_ENABLED
                 && securityCode != null && !securityCode.isEmpty()
                 && forbiddenAbsPoolAdjustMapper.queryHasRecentInboundWithReport(securityCode)) {
@@ -4873,7 +4873,7 @@ public class ForbiddenAbsPoolAdjustService {
     /**
      * 规则：其他材料必填（in_material_restriction / out_material_restriction）
      *
-     * 按目标池配置校验其他材料附件，不走6个月入池报告豁免
+     * 按目标池配置校验其他材料附件，不走180天入池报告豁免
      *
      * 执行顺序：
      * 1. 不限制其他材料时仅校验主动引用的报告库附件有效性
