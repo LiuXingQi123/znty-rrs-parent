@@ -1629,7 +1629,7 @@ public class ForbiddenAbsPoolAdjustService {
                     boolean flowFinished = createInitialSteps(bo.getId(), adjustBatchNo, snapshot, req.getAdjusterId(), req.getAdjusterName());
                     if (flowFinished) {
                         bo.setAuditStatus(AuditStatus.APPROVED.getCode());
-                        forbiddenAbsPoolAdjustMapper.editAdjustLogAuditStatus(bo.getId(), adjustBatchNo, AuditStatus.APPROVED.getCode());
+                        forbiddenAbsPoolAdjustMapper.editAdjustLogAuditStatus(bo.getId(), adjustBatchNo, AuditStatus.APPROVED.getCode(), new Date());
                         bo.setAdjustLogId(bo.getId());
                         directApplyLogs.add(bo);
                     }
@@ -1723,7 +1723,7 @@ public class ForbiddenAbsPoolAdjustService {
                     // 为新建的调库记录创建初始流程步骤（懒创建）  仅创建前 3 步：开始节点→提交人节点→下一审批节点（待处理）， 后续节点在审批动作执行时按需创建，因为流程走向不确定（可能通过也可能驳回）
                     boolean flowFinished = createInitialSteps(bo.getId(), adjustBatchNo, snapshot, req.getAdjusterId(), req.getAdjusterName());
                     if (flowFinished) {
-                        forbiddenAbsPoolAdjustMapper.editAdjustLogAuditStatus(bo.getId(), adjustBatchNo, AuditStatus.APPROVED.getCode());
+                        forbiddenAbsPoolAdjustMapper.editAdjustLogAuditStatus(bo.getId(), adjustBatchNo, AuditStatus.APPROVED.getCode(), new Date());
                         directApplyLogs.add(bo);
                     }
                 }

@@ -1271,7 +1271,7 @@ public class TempSecurityCodeBusinessConverter {
             if (crmwPool) {
                 IpPoolStatusBo formalState = new IpPoolStatusBo();
                 BeanUtils.copyProperties(in, formalState, "id");
-                formalState.setEntryTime(mapping.getUpdateTime());
+                formalState.setEntryTime(in.getEntryTime());
                 formalState.setCrteTime(mapping.getUpdateTime());
                 formalState.setUpdtTime(mapping.getUpdateTime());
                 if (tempSecurityCodeMapper.addCrmwPoolStatus(formalState) != 1) {

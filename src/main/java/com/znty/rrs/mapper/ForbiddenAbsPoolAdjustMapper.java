@@ -446,11 +446,13 @@ public interface ForbiddenAbsPoolAdjustMapper {
      * @param adjustLogId 调库日志 ID
      * @param adjustBatchNo 调库批次号
      * @param auditStatus 审批状态代码
+     * @param auditTime 审核时间（为空时不更新原值）
      * @return 受影响的行数
      */
     int editAdjustLogAuditStatus(@Param("adjustLogId") Long adjustLogId,
                                  @Param("adjustBatchNo") String adjustBatchNo,
-                                 @Param("auditStatus") String auditStatus);
+                                 @Param("auditStatus") String auditStatus,
+                                 @Param("auditTime") Date auditTime);
 
     /**
      * 将流程中或驳回待修改的调库记录更新为最终状态

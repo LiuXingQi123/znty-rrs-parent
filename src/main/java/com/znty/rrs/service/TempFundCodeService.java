@@ -841,6 +841,8 @@ public class TempFundCodeService {
                             FundAdjustLogBo out = new FundAdjustLogBo();
                             BeanUtils.copyProperties(original, out);
                             out.setId(null);
+                            out.setAuditTime(null);
+                            out.setEntryTime(null);
                             out.setFundCode(bo.getFundCode());
                             out.setFundName(bo.getFundName());
                             out.setFundShortName(bo.getFundShortName());

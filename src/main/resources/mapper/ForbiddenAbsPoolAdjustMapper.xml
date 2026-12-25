@@ -947,7 +947,9 @@
     <update id="editAdjustLogAuditStatus">
         UPDATE ip_adjust_log
         SET audit_status = #{auditStatus}
-           , audit_time = NOW()
+           <if test="auditTime != null">
+           , audit_time = #{auditTime}
+           </if>
            <if test="auditStatus == '20'">
            , entry_time = NOW()
            </if>

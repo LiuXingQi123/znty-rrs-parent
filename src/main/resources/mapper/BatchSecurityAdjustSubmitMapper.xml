@@ -104,7 +104,7 @@
                 #{row.securityCode}, #{row.securityShortName}, #{row.securityType}, #{row.crmwName}, #{row.crmwScode}, #{row.crmwMktcode}
                 , #{row.crmwStype}, #{row.adjustType}, #{row.adjustMode}, #{row.adjustBatchNo}, #{row.adjustLogId}, #{row.targetPoolId}
                 , #{row.targetPoolName}, #{row.poolType}, #{row.flowId}, #{row.flowKey}, #{row.flowType}, #{row.auditStatus}
-                , #{row.adjusterId}, #{row.adjusterName}, #{row.adjustReason}, #{row.adjustAdvice}, NOW(), NOW()
+                , #{row.adjusterId}, #{row.adjusterName}, #{row.adjustReason}, #{row.adjustAdvice}, #{row.submitTime}, NOW()
                 , NOW(), 0, NOW(), NOW()
             )
         </foreach>
