@@ -37,7 +37,7 @@ public class BondReminderDto {
     /** 调整模式 */
     private String adjustMode;
 
-    /** 审核通过时间 */
+    /** 出入池时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
-    private Date auditTime;
+    private Date entryTime;
 }

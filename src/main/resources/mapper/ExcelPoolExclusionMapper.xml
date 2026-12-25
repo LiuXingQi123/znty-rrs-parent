@@ -86,6 +86,7 @@
              , al.security_code
              , al.target_pool_id
              , al.adjust_mode
+             , al.entry_time
              , al.audit_time
              , al.crte_time
         FROM ip_adjust_log al

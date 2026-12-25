@@ -20,7 +20,7 @@
               , al.target_pool_id
               , al.target_pool_name
               , al.adjust_mode
-              , al.audit_time
+              , al.entry_time
         FROM ip_adjust_log al
         INNER JOIN dict_security_type dst ON dst.security_type = al.security_type
                                          AND dst.is_deleted = 0

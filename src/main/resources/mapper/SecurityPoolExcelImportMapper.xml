@@ -482,7 +482,7 @@
             WHERE l.adjust_mode = '调入'
               AND l.audit_status = '20'
               AND l.is_deleted = 0
-              AND l.crte_time >= TIMESTAMPADD(DAY, -180, NOW())
+              AND l.entry_time >= TIMESTAMPADD(DAY, -180, NOW())
         )
         <!-- 返回符合报告豁免条件的主体和同一发行主体的候选债券代码 -->
         SELECT security_code

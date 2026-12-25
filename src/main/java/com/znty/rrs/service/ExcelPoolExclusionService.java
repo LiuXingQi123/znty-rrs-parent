@@ -23,7 +23,7 @@ import java.util.stream.Collectors;
  * 判断定时调库应避开哪些 Excel 人工调整记录
  *
  * 按主体或证券、目标池汇总最近一次生效的 Excel 导入或清空决定，提供自动补入和跟随出池等场景使用
- * 优先按审核时间比较，缺少审核时间时使用创建时间，时间相同时用调库日志 ID 确认先后
+ * 优先按出入池时间比较，缺少时依次回退审核时间、创建时间，时间相同时用调库日志 ID 确认先后
  */
 @Service
 public class ExcelPoolExclusionService {
@@ -126,12 +126,12 @@ public class ExcelPoolExclusionService {
     /**
      * 保存各主体在各目标池的最新生效 Excel 决定
      *
-     * 优先按审核时间比较，缺少审核时间时使用创建时间，再以日志 ID 区分先后
+     * 优先按出入池时间比较，缺少时依次回退审核时间、创建时间，再以日志 ID 区分先后
      * 供后续判断主体旗下债券能否随主体自动入池或出池
      */
     static final class CompanyDecisions {
 
-        /** 按审核时间、创建时间回退和日志 ID 比较生效先后 */
+        /** 按出入池时间、审核时间、创建时间回退和日志 ID 比较生效先后 */
         private static final Comparator<IpAdjustLogBo> EFFECTIVE_ORDER = Comparator
                 .comparing(CompanyDecisions::effectiveTime, Comparator.nullsFirst(Comparator.naturalOrder()))
                 .thenComparing(IpAdjustLogBo::getId);
@@ -289,12 +289,15 @@ public class ExcelPoolExclusionService {
          * 取得用于比较 Excel 流水先后的时间
          *
          * 执行顺序：
-         * 1. 优先取审核时间，缺失时取创建时间
+         * 1. 优先取出入池时间，缺失时依次回退审核时间、创建时间
          *
          * @param action 已生效的主体调整流水
          * @return 流水用于排序的时间
          */
         private static Date effectiveTime(IpAdjustLogBo action) {
+            if (action.getEntryTime() != null) {
+                return action.getEntryTime();
+            }
             return action.getAuditTime() == null ? action.getCrteTime() : action.getAuditTime();
         }
     }

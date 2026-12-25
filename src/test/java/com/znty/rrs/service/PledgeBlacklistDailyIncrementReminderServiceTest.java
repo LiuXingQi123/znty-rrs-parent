@@ -115,7 +115,7 @@ public class PledgeBlacklistDailyIncrementReminderServiceTest {
                     + " issuer VARCHAR(20), security_status VARCHAR(2), delist_date VARCHAR(8))");
             sql.execute("CREATE TABLE ip_adjust_log (id BIGINT, security_code VARCHAR(20), security_short_name VARCHAR(20),"
                     + " security_type VARCHAR(20), target_pool_id BIGINT, target_pool_name VARCHAR(20), adjust_mode VARCHAR(10),"
-                    + " audit_time TIMESTAMP, is_deleted INT, audit_status VARCHAR(2), adjust_type VARCHAR(32),"
+                    + " entry_time TIMESTAMP, is_deleted INT, audit_status VARCHAR(2), adjust_type VARCHAR(32),"
                     + " adjust_batch_no VARCHAR(32), adjust_reason VARCHAR(128))");
             sql.execute("INSERT INTO dict_security_type VALUES ('company','company',0)");
             sql.execute("INSERT INTO ip_adjust_log (id,security_code,security_type,target_pool_id,adjust_mode,is_deleted,"
@@ -128,8 +128,8 @@ public class PledgeBlacklistDailyIncrementReminderServiceTest {
                     + "(5,'A','company',17,'调出',0,'20','自动调整','FOLLOW_OUT','（依据：主体Excel调出（主体依据池 [17]））'),"
                     + "(6,'A','company',17,'调入',0,'20','手工调整','MANUAL_6',NULL),"
                     + "(7,'A','company',17,'调出',0,'20','Excel导入','EARLIER_EXCEL',NULL)");
-            sql.execute("UPDATE ip_adjust_log SET audit_time=TIMESTAMP '2026-11-26 09:00:00'");
-            sql.execute("UPDATE ip_adjust_log SET audit_time=TIMESTAMP '2026-11-25 09:00:00' WHERE id=7");
+            sql.execute("UPDATE ip_adjust_log SET entry_time=TIMESTAMP '2026-11-26 09:00:00'");
+            sql.execute("UPDATE ip_adjust_log SET entry_time=TIMESTAMP '2026-11-25 09:00:00' WHERE id=7");
             String h2Sql = bound.getSql().replace("DATE_FORMAT(CURDATE(), '%Y%m%d')", "FORMATDATETIME(CURDATE(), 'yyyyMMdd')");
             List<Long> candidateIds = new ArrayList<>();
             try (PreparedStatement query = database.prepareStatement(h2Sql)) {

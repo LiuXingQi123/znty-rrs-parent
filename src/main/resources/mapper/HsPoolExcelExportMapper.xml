@@ -162,7 +162,7 @@
         ORDER BY export_row.entryTime ASC, export_row.adjustLogId ASC
     </select>
 
-    <!-- 重复导出①：指定天数内临时代码转正变动且仍在池的历史已导出调入记录 -->
+    <!-- 重复导出①：指定天数内临时代码转正变动且仍在池的历史已导出调入记录（含 00 在途单，按 entry_time 优先、缺失回退 audit_time 排序） -->
     <select id="queryIncrementTempChangedRowList" resultType="com.znty.rrs.entity.schedule.HsPoolExportRowDto">
         SELECT ranked.poolId
                , ranked.adjustLogId
@@ -177,7 +177,7 @@
                    , '' AS operationType
                    , ROW_NUMBER() OVER (
                        PARTITION BY al.target_pool_id, al.security_code
-                       ORDER BY al.audit_time DESC, al.id DESC
+                       ORDER BY COALESCE(al.entry_time, al.audit_time) DESC, al.id DESC
                    ) AS row_num
             FROM rrs_temp_security_code tsc
             INNER JOIN ip_adjust_log al ON al.security_code = tsc.security_code
@@ -210,7 +210,7 @@
         ORDER BY ranked.poolId ASC, ranked.securityCode ASC
     </select>
 
-    <!-- 重复导出②：指定天数内新发债上市（含未上市未来日期）且仍在池的历史已导出调入记录 -->
+    <!-- 重复导出②：指定天数内新发债上市（含未上市未来日期）且仍在池的历史已导出调入记录（含 00 在途单，按 entry_time 优先、缺失回退 audit_time 排序） -->
     <select id="queryIncrementNewBondRowList" resultType="com.znty.rrs.entity.schedule.HsPoolExportRowDto">
         SELECT ranked.poolId
                , ranked.adjustLogId
@@ -225,7 +225,7 @@
                    , '' AS operationType
                    , ROW_NUMBER() OVER (
                        PARTITION BY al.target_pool_id, al.security_code
-                       ORDER BY al.audit_time DESC, al.id DESC
+                       ORDER BY COALESCE(al.entry_time, al.audit_time) DESC, al.id DESC
                    ) AS row_num
             FROM ip_adjust_log al
             LEFT JOIN rrs_securityinfo si ON si.wind_code = al.security_code

@@ -272,7 +272,7 @@ public class PledgeBlacklistDailyIncrementReminderService implements RrsSchedule
             return;
         }
         for (BondReminderDto row : rows) {
-            // 1. 将可空字段和审核时间格式化为可读文本
+            // 1. 将可空字段和出入池时间格式化为可读文本
             detail.line("提醒候选：池=" + row.getTargetPoolName()
                     + "，证券=" + row.getSecurityShortName() + "(" + row.getSecurityCode() + ")"
                     // 将空字符串字段安全输出到过程日志
@@ -280,7 +280,7 @@ public class PledgeBlacklistDailyIncrementReminderService implements RrsSchedule
                     // 将空字符串字段安全输出到过程日志
                     + "，方向=" + nullToEmpty(row.getAdjustMode())
                     // 格式化时间
-                    + "，审核时间=" + formatTime(row.getAuditTime()));
+                    + "，出入池时间=" + formatTime(row.getEntryTime()));
         }
     }
 
@@ -290,8 +290,8 @@ public class PledgeBlacklistDailyIncrementReminderService implements RrsSchedule
      * 执行顺序：
      * 1. 输入为 null 时返回空字符串，否则按 yyyy-MM-dd HH:mm:ss 输出
      *
-     * @param value 入池时间
-     * @return yyyy-MM-dd HH:mm:ss 格式的入池时间，输入为 null 时返回空字符串
+     * @param value 出入池时间
+     * @return yyyy-MM-dd HH:mm:ss 格式的出入池时间，输入为 null 时返回空字符串
      */
     private String formatTime(Date value) {
         return value == null ? "" : new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(value);

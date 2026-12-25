@@ -271,7 +271,8 @@
                   AND al.audit_status NOT IN ('-1', '20', '21', '99')
               </otherwise>
           </choose>
-        ORDER BY al.crte_time DESC
+        ORDER BY al.submit_time DESC
+                 , al.id DESC
     </select>
 
     <!-- 查询证券当前有效所在池 ID 列表 -->

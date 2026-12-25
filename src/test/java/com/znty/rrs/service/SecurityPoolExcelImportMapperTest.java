@@ -285,13 +285,13 @@ public class SecurityPoolExcelImportMapperTest {
         try (SqlSession session = openSession("clear_report_exempt");
              Statement statement = session.getConnection().createStatement()) {
             statement.execute("CREATE TABLE ip_adjust_log (id BIGINT, security_code VARCHAR(40), security_type VARCHAR(20),"
-                    + " adjust_mode VARCHAR(10), audit_status VARCHAR(4), is_deleted INT, crte_time TIMESTAMP)");
+                    + " adjust_mode VARCHAR(10), audit_status VARCHAR(4), is_deleted INT, entry_time TIMESTAMP)");
             statement.execute("CREATE TABLE sys_attachment (main_id BIGINT, table_name VARCHAR(40),"
                     + " attachment_category VARCHAR(40), is_deleted INT)");
             statement.execute("CREATE TABLE rrs_securityinfo (wind_code VARCHAR(40), issuer_code VARCHAR(40))");
             statement.execute("INSERT INTO ip_adjust_log VALUES (1, 'C1', 'company', '调入', '20', 0, NOW()),"
                     + " (2, 'OLD.IB', 'bond', '调入', '20', 0, NOW()),"
-                    + " (3, 'C2', 'company', '调入', '20', 0, TIMESTAMPADD(MONTH, -7, NOW()))");
+                    + " (3, 'C2', 'company', '调入', '20', 0, TIMESTAMPADD(DAY, -181, NOW()))");
             statement.execute("INSERT INTO sys_attachment VALUES (1, 'ip_adjust_log', 'credit_report_in', 0),"
                     + " (2, 'ip_adjust_log', 'credit_report_hand', 0), (3, 'ip_adjust_log', 'credit_report_in', 0)");
             statement.execute("INSERT INTO rrs_securityinfo VALUES ('OLD.IB', 'C3'), ('NEW.IB', 'C3'), ('OTHER.IB', 'C1')");
