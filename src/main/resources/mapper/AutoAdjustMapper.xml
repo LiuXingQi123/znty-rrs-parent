@@ -562,9 +562,10 @@
         ORDER BY bond.wind_code ASC
     </select>
 
-    <!-- 读取生效的债券跟随记录，供服务核对主体依据后按记录 ID 撤销 -->
+    <!-- 批量读取多个目标池生效的债券跟随记录，供服务核对主体依据后按记录 ID 撤销 -->
     <select id="queryCompanyFollowedBondsForAutoOut" resultType="com.znty.rrs.entity.schedule.ScheduledAdjustCandidateDto">
         SELECT ps.id AS pool_status_id
+             , ps.target_pool_id
              , bond.wind_code AS security_code
              , bond.short_name AS security_short_name
              , bond.security_type
@@ -576,7 +577,10 @@
         INNER JOIN dict_security_type dst ON dst.security_type = bond.security_type
                                          AND dst.category_type = 'bond'
                                          AND dst.is_deleted = 0
-        WHERE ps.target_pool_id = #{bondPoolId}
+        WHERE ps.target_pool_id IN
+        <foreach collection="bondPoolIds" item="bondPoolId" open="(" separator="," close=")">
+            #{bondPoolId}
+        </foreach>
           AND ps.audit_status = '20'
           AND ps.is_deleted = 0
           AND ps.adjust_mode = '调入'

@@ -74,15 +74,17 @@ public class CompanyNotInPoolBondAutoOutServiceTest {
         when(investmentPoolMapper.queryPoolList()).thenReturn(Collections.singletonList(pool));
 
         ScheduledAdjustCandidateDto bond = new ScheduledAdjustCandidateDto();
+        bond.setTargetPoolId(15L);
         bond.setSecurityCode("B001");
         bond.setPoolStatusId(123L);
         bond.setSecurityShortName("某债");
         bond.setIssuerCode("C001");
         bond.setIssuerName("测试集团");
         ScheduledAdjustCandidateDto pending = new ScheduledAdjustCandidateDto();
+        pending.setTargetPoolId(15L);
         pending.setSecurityCode("B002");
         pending.setPoolStatusId(124L);
-        when(autoAdjustMapper.queryCompanyFollowedBondsForAutoOut(15L))
+        when(autoAdjustMapper.queryCompanyFollowedBondsForAutoOut(Collections.singleton(15L)))
                 .thenReturn(Arrays.asList(bond, pending));
         when(autoAdjustMapper.deleteCompanyFollowedBondStatus(123L)).thenReturn(1);
         PoolSecurityRowDto inPool = new PoolSecurityRowDto();

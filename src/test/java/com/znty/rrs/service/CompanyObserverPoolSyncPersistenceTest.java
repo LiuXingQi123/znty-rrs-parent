@@ -496,7 +496,7 @@ public class CompanyObserverPoolSyncPersistenceTest {
                 .collect(Collectors.groupingBy(PoolSecurityRowDto::getSecurityCode,
                         Collectors.mapping(PoolSecurityRowDto::getPoolId, Collectors.toSet())));
         List<ScheduledAdjustCandidateDto> candidates = ExcelPoolExclusionService.excludeProtectedRows(
-                autoAdjustMapper.queryCompanyFollowedBondsForAutoOut(poolId),
+                autoAdjustMapper.queryCompanyFollowedBondsForAutoOut(Collections.singletonList(poolId)),
                 exclusions.loadProtectedStatusIds(Collections.singletonList(poolId), false));
         return exclusions.loadCompanyDecisions(sources, null).filterOutbound(candidates, poolId, sources, activePools);
     }

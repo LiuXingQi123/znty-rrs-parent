@@ -227,11 +227,12 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
      * 执行顺序：
      * 1. 合并出池配置、历来有主体的同池范围和补债映射，按债券池整理全部主体依据
      * 2. 读取投资池、池关系和本轮批次信息
-     * 3. 按目标池查询已失去全部主体依据的跟随记录
-     * 4. 批量读取在池状态和在途流程，为 17 池候选批量判断主体条件
-     * 5. 逐只检查出池保护，只撤销符合条件的跟随记录
-     * 6. 目标池最后一条生效记录被撤销时写出池日志
-     * 7. 按目标池汇总实际出池数量
+     * 3. 一次读取本轮全部债券池的跟随记录，按目标池分组
+     * 4. 按目标池检查该池的全部主体依据并过滤候选
+     * 5. 批量读取在池状态和在途流程，为 17 池候选批量判断主体条件
+     * 6. 逐只检查出池保护，只撤销符合条件的跟随记录
+     * 7. 目标池最后一条生效记录被撤销时写出池日志
+     * 8. 按目标池汇总实际出池数量
      *
      * @param taskName 任务展示名称
      * @param detail 过程日志
@@ -306,7 +307,11 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
         Map<String, Set<Long>> activeCompanyPools = autoAdjustMapper.queryActiveCompanyPoolRows(sourcePools).stream()
                 .collect(Collectors.groupingBy(PoolSecurityRowDto::getSecurityCode,
                         Collectors.mapping(PoolSecurityRowDto::getPoolId, Collectors.toSet())));
-        // 3. 按目标池一次检查该池的全部主体依据
+        // 3. 一次读取本轮全部债券池的跟随记录，按目标池分组
+        Map<Long, List<ScheduledAdjustCandidateDto>> followedBondsByPool =
+                autoAdjustMapper.queryCompanyFollowedBondsForAutoOut(companyPoolsByBondPool.keySet()).stream()
+                        .collect(Collectors.groupingBy(ScheduledAdjustCandidateDto::getTargetPoolId));
+        // 4. 按目标池一次检查该池的全部主体依据
         for (Map.Entry<Long, Set<Long>> entry : companyPoolsByBondPool.entrySet()) {
             Long bondPoolId = entry.getKey();
             Set<Long> companyPoolIds = entry.getValue();
@@ -323,7 +328,8 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
                         + "]为 CRMW 组合池，主体旗下证券不能通过普通池状态调出，跳过该映射");
                 continue;
             }
-            List<ScheduledAdjustCandidateDto> bonds = autoAdjustMapper.queryCompanyFollowedBondsForAutoOut(bondPoolId);
+            List<ScheduledAdjustCandidateDto> bonds = followedBondsByPool.getOrDefault(
+                    bondPoolId, Collections.emptyList());
             // Excel 独立入池继续保留，主体跟随记录按主体依据过滤
             bonds = ExcelPoolExclusionService.excludeProtectedRows(bonds, protectedStatusIds);
             bonds = decisions.filterOutbound(bonds, bondPoolId, companyPoolIds, activeCompanyPools);
@@ -350,7 +356,7 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
                     bondPoolId, RelationType.OUT_RESTRICT.getCode(), relations);
             List<Long> mutexPools = AutoAdjustRestrictHelper.resolveRelationPoolIds(
                     bondPoolId, RelationType.OUT_MUTEX.getCode(), relations);
-            // 4. 批量读取生效池状态、在途流程和 17 池候选的主体判定
+            // 5. 批量读取生效池状态、在途流程和 17 池候选的主体判定
             List<String> candidateCodes = AutoAdjustRestrictHelper.candidateCodes(bonds);
             Map<String, List<Long>> poolsByCode = AutoAdjustRestrictHelper.queryActivePools(autoAdjustMapper, candidateCodes);
             Set<String> pendingCodes = AutoAdjustRestrictHelper.queryPendingCodes(autoAdjustMapper, candidateCodes);
@@ -364,7 +370,7 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
                 blacklistDecisions.load(ordinaryIssuers);
             }
             int pairCount = 0;
-            // 5. 检查每只债券的出池保护，只撤销符合条件的跟随记录
+            // 6. 检查每只债券的出池保护，只撤销符合条件的跟随记录
             for (ScheduledAdjustCandidateDto bond : bonds) {
                 if (bond == null || !StringUtils.hasText(bond.getSecurityCode())) {
                     continue;
@@ -396,7 +402,7 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
                     infoDetail(detail, "债券[" + bond.getSecurityCode() + "]撤销跟随依据，其他在池记录仍生效");
                     continue;
                 }
-                // 6. 最后一条生效记录被撤销时，生成批次号并写出池日志
+                // 7. 最后一条生效记录被撤销时，生成批次号并写出池日志
                 bond.setAdjustType("自动调整");
                 bond.setAdjustMode(AdjustMode.OUT.getCode());
                 bond.setTargetPoolId(bondPoolId);
@@ -422,7 +428,7 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
                 }
                 pairCount++;
             }
-            // 7. 记录本池实际出池的数量和主体依据池
+            // 8. 记录本池实际出池的数量和主体依据池
             summary.addPool(bondPool.getPoolName(), companyPoolIds, pairCount);
             // 记录普通执行信息
             infoDetail(detail, "债券池[" + bondPool.getPoolName() + "](" + bondPoolId

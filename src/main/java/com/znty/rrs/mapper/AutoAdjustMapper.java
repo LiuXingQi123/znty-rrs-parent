@@ -206,12 +206,12 @@ public interface AutoAdjustMapper {
             @Param("bondTypeScope") CompanyBondTypeScopeBo bondTypeScope);
 
     /**
-     * 查询当前有效的普通债跟随记录
+     * 批量查询多个目标池当前有效的普通债跟随记录
      *
-     * @param bondPoolId 待检查的债券目标池 ID
-     * @return 跟随记录，含池状态记录 ID 和发行主体信息
+     * @param bondPoolIds 待检查的债券目标池 ID 集合，不能为空
+     * @return 跟随记录，含目标池 ID、池状态记录 ID 和发行主体信息
      */
-    List<ScheduledAdjustCandidateDto> queryCompanyFollowedBondsForAutoOut(@Param("bondPoolId") Long bondPoolId);
+    List<ScheduledAdjustCandidateDto> queryCompanyFollowedBondsForAutoOut(@Param("bondPoolIds") Collection<Long> bondPoolIds);
 
     /**
      * 按池批量读取生效主体
