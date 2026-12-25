@@ -34,13 +34,15 @@ public interface BatchCrmwPoolAdjustMapper {
     List<BatchCrmwPoolTypeCountDto> queryPoolCurrentCountByTypeList(@Param("poolIds") List<Long> poolIds);
 
     /**
-     * 按池编码列表查询未删除的投资池 ID
-     * 列表未传或为空时返回空列表
+     * 递归查询指定根池编码及其全部未删除子池 ID，并可按子池编码进一步限定范围
+     * subPoolCodes 为空或未传时默认返回根池及其全部未删除子池 ID
      *
-     * @param poolCodes 投资池编码列表
+     * @param poolCode 根投资池编码
+     * @param subPoolCodes 限定的子池编码列表，为空时返回全部
      * @return 符合条件的未删除投资池 ID 列表
      */
-    List<Long> queryProductPoolIds(@Param("poolCodes") List<String> poolCodes);
+    List<Long> queryProductPoolIds(@Param("poolCode") String poolCode,
+                                   @Param("subPoolCodes") List<String> subPoolCodes);
 
     /**
      * 分页查询目标池可调入候选组合

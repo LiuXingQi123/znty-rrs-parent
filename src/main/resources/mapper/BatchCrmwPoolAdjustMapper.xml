@@ -166,22 +166,31 @@
                  , ips.security_code ASC
     </select>
 
-    <!-- 按池编码列表查询未删除的投资池 ID -->
+    <!-- 递归查询指定根池编码及其全部未删除子池 ID，可选按 subPoolCodes 限定具体子池，为空时默认全部 -->
     <select id="queryProductPoolIds" resultType="java.lang.Long">
-        SELECT p.id
-        FROM ip_investment_pool p
-        WHERE p.is_deleted = 0
-          <choose>
-              <when test="poolCodes != null and poolCodes.size() > 0">
-                  AND p.pool_code IN
-                  <foreach collection="poolCodes" item="poolCode" open="(" separator=", " close=")">
-                      #{poolCode}
-                  </foreach>
-              </when>
-              <otherwise>
-                  AND p.pool_code IS NULL
-              </otherwise>
-          </choose>
+        WITH RECURSIVE product_pool_scope (id, pool_code) AS (
+            SELECT p.id
+                   , p.pool_code
+            FROM ip_investment_pool p
+            WHERE p.pool_code = #{poolCode}
+              AND p.is_deleted = 0
+            UNION
+            SELECT child.id
+                   , child.pool_code
+            FROM ip_investment_pool child
+            INNER JOIN product_pool_scope parent ON parent.id = child.parent_id
+            WHERE child.is_deleted = 0
+        )
+        SELECT id
+        FROM product_pool_scope
+        <where>
+            <if test="subPoolCodes != null and subPoolCodes.size() > 0">
+                AND pool_code IN
+                <foreach collection="subPoolCodes" item="subPoolCode" open="(" separator=", " close=")">
+                    #{subPoolCode}
+                </foreach>
+            </if>
+        </where>
     </select>
 
     <!-- 分页查询来源池（质押库黑名单小/质押库黑名单大）中的凭证与非 CRMW 债券组合，排除目标池已有组合 -->

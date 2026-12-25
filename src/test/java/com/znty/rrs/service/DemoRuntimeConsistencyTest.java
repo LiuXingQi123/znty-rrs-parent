@@ -104,8 +104,9 @@ public class DemoRuntimeConsistencyTest {
                 BatchCrmwPoolAdjustReq req = new BatchCrmwPoolAdjustReq();
                 req.setPoolId(18L);
                 BatchCrmwPoolAdjustMapper crmwMapper = session.getMapper(BatchCrmwPoolAdjustMapper.class);
-                req.setProductPoolIds(crmwMapper.queryProductPoolIds(Arrays.asList(
-                        "bond_product1_tty_pledge_black_s", "bond_product1_tty_pledge_black_l")));
+                req.setProductPoolIds(crmwMapper.queryProductPoolIds(
+                        "bond_product1_root",
+                        Arrays.asList("bond_product1_tty_pledge_black_s", "bond_product1_tty_pledge_black_l")));
                 assertThat(crmwMapper.queryInboundCandidatePage(req))
                         .as("基础 Demo 应有双方均在债券产品库1的可调入 CRMW 组合").isNotEmpty();
             }
