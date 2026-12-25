@@ -294,5 +294,6 @@
         <foreach collection="adjustLogIds" item="adjustLogId" open="(" separator="," close=")">
             #{adjustLogId}
         </foreach>
+          AND (export_flag IS NULL OR export_flag != 1)
     </update>
 </mapper>

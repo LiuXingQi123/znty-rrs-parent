@@ -6,11 +6,11 @@
 --   2. 覆盖 2026-12-19 ~ 2026-12-25 期间 9 张表的字段备注调整（无新增/删除/重命名列）
 --   3. 重点修复调库日志表与当前池状态表的 audit_time / entry_time / submit_time 历史数据，对齐新时间口径：
 --      - ip_adjust_log*.audit_time：最近一次审批处理时间（待审批未处理为空；重提/撤回不变）
---      - ip_adjust_log*.entry_time：仅 audit_status = '20' 且实际出入池时有值，其余状态为空（支撑近 180 天信评报告回填/豁免、简易入库资格、恒生增量主导出时间窗口统一按 entry_time 判断）
+--      - ip_adjust_log*.entry_time：仅 audit_status = '20' 且实际出入池时有值，其余状态为空（支撑近 180 天信评报告回填/豁免、简易入库资格、恒生增量主导出、质押黑名单库每日增量提醒时间窗口统一按 entry_time 判断）
 --      - ip_pool_status*.audit_time：修复此前写入漏填的审核时间
---      - ip_pool_status*.entry_time：兜底补齐空值（支撑近 180 天主体分析及恒生 CRMW 重复导出③ 按实际入池时间判断）
---      - ip_pool_status / ip_pool_status_crmw.submit_time：修复此前 addPoolStatus 误写为 NOW() 的问题，从来源调库日志回填原始提交时间
---   4. 修复顺序要求：先取步骤表补日志 audit_time → 清空非终审日志 entry_time → 从池状态表回填终审日志 entry_time → 兜底补齐终审日志 audit_time 和 entry_time → 补齐池状态表 audit_time 和 entry_time → 回填 ip_pool_status / ip_pool_status_crmw 原始 submit_time
+--      - ip_pool_status*.entry_time：兜底补齐空值（支撑近 180 天主体分析及恒生 CRMW 重复导出③ 按实际入池时间判断）；并对齐临时代码转正 CRMW 状态表的 entry_time
+--      - ip_pool_status / ip_pool_status_crmw.submit_time：修复此前 addPoolStatus 及批量直通入池 SQL 误写为 NOW() 的问题，从来源调库日志回填原始提交时间
+--   4. 修复顺序要求：先取人工审批/驳回步骤补日志 audit_time（先按 adjust_log_id 再按 adjust_batch_no，避开 start/condition/notify 等 auto_process 节点）→ 清空非终审日志 entry_time → 从池状态表回填终审日志 entry_time → 终审日志再取直通 auto_process（approval/auto/end）步骤补 audit_time → 兜底补齐终审日志 audit_time 和 entry_time → 先回填 ip_pool_status / ip_pool_status_crmw 原始 submit_time → 补齐池状态表 audit_time 和 entry_time → 对齐临时代码转正 CRMW 状态表 entry_time
 --   5. 本脚本为一次性存量升级工具，不参与 ScriptTool 初始化/重置白名单（已登记排除清单）
 -- ============================================================
 
@@ -86,13 +86,14 @@ ALTER TABLE `ip_pool_status_stock`
 -- 2.1 普通/禁投/CRMW 链路（ip_adjust_log、ip_pool_status、ip_pool_status_crmw）
 -- ------------------------------------------------------------
 
--- 1. 修复 ip_adjust_log.audit_time：优先取审批步骤表中最近一次审批/驳回/自动处理的 process_time（不覆盖已有值，不含提交/撤回步骤）
+-- 1. 修复 ip_adjust_log.audit_time：优先按 adjust_log_id 取最近一次人工审批/驳回（approve/reject）的 process_time（不含 start/condition/notify/submit/canceled 等非人工审核步骤）
 UPDATE `ip_adjust_log` l
 INNER JOIN (
     SELECT `adjust_log_id`
          , MAX(`process_time`) AS `last_audit_time`
     FROM `ip_adjust_step`
-    WHERE `step_status` IN ('approve', 'reject', 'auto_process')
+    WHERE `adjust_log_id` IS NOT NULL
+      AND `step_status` IN ('approve', 'reject')
       AND `process_time` IS NOT NULL
     GROUP BY `adjust_log_id`
 ) s
@@ -100,13 +101,31 @@ INNER JOIN (
 SET l.`audit_time` = s.`last_audit_time`
 WHERE l.`audit_time` IS NULL;
 
--- 2. 修复 ip_adjust_log.entry_time：非审批通过（audit_status != '20'）的记录按新口径清空出入池时间
+-- 2. 修复 ip_adjust_log.audit_time：联动/互斥/关联等配套日志及无 adjust_log_id 步骤，继续按 adjust_batch_no 取最近一次人工审批/驳回时间
+UPDATE `ip_adjust_log` l
+INNER JOIN (
+    SELECT `adjust_batch_no`
+         , MAX(`process_time`) AS `last_audit_time`
+    FROM `ip_adjust_step`
+    WHERE `adjust_batch_no` IS NOT NULL
+      AND `adjust_batch_no` != ''
+      AND `step_status` IN ('approve', 'reject')
+      AND `process_time` IS NOT NULL
+    GROUP BY `adjust_batch_no`
+) s
+    ON s.`adjust_batch_no` = l.`adjust_batch_no`
+SET l.`audit_time` = s.`last_audit_time`
+WHERE l.`audit_time` IS NULL
+  AND l.`adjust_batch_no` IS NOT NULL
+  AND l.`adjust_batch_no` != '';
+
+-- 3. 修复 ip_adjust_log.entry_time：非审批通过（audit_status != '20'）的记录按新口径清空出入池时间
 UPDATE `ip_adjust_log`
 SET `entry_time` = NULL
 WHERE (`audit_status` IS NULL OR `audit_status` != '20')
   AND `entry_time` IS NOT NULL;
 
--- 3. 修复 ip_adjust_log.entry_time：审批通过但为空的记录，优先从 ip_pool_status（含已软删历史）回填
+-- 4. 修复 ip_adjust_log.entry_time：审批通过但为空的记录，优先从 ip_pool_status（含已软删历史）回填
 UPDATE `ip_adjust_log` l
 INNER JOIN (
     SELECT `adjust_log_id`
@@ -121,7 +140,7 @@ SET l.`entry_time` = ips.`max_entry_time`
 WHERE l.`audit_status` = '20'
   AND l.`entry_time` IS NULL;
 
--- 4. 修复 ip_adjust_log.entry_time：CRMW 日志继续从 ip_pool_status_crmw（含已软删历史）回填
+-- 5. 修复 ip_adjust_log.entry_time：CRMW 日志继续从 ip_pool_status_crmw（含已软删历史）回填
 UPDATE `ip_adjust_log` l
 INNER JOIN (
     SELECT `adjust_log_id`
@@ -136,61 +155,58 @@ SET l.`entry_time` = ipc.`max_entry_time`
 WHERE l.`audit_status` = '20'
   AND l.`entry_time` IS NULL;
 
--- 5. 修复 ip_adjust_log.audit_time：已通过但无步骤记录的直通/自动调库/代码转换/Excel导入记录，优先用已回填的 entry_time，再用提交/修改/创建时间兜底
+-- 6. 修复 ip_adjust_log.audit_time：已通过但无人工审批步骤的直通流程，按 adjust_log_id 取 approval/auto/end 的 auto_process 时间
+UPDATE `ip_adjust_log` l
+INNER JOIN (
+    SELECT `adjust_log_id`
+         , MAX(`process_time`) AS `last_audit_time`
+    FROM `ip_adjust_step`
+    WHERE `adjust_log_id` IS NOT NULL
+      AND `step_status` = 'auto_process'
+      AND `node_type` IN ('approval', 'auto', 'end')
+      AND `process_time` IS NOT NULL
+    GROUP BY `adjust_log_id`
+) s
+    ON s.`adjust_log_id` = l.`id`
+SET l.`audit_time` = s.`last_audit_time`
+WHERE l.`audit_status` = '20'
+  AND l.`audit_time` IS NULL;
+
+-- 7. 修复 ip_adjust_log.audit_time：已通过直通流程配套日志，继续按 adjust_batch_no 取 approval/auto/end 的 auto_process 时间
+UPDATE `ip_adjust_log` l
+INNER JOIN (
+    SELECT `adjust_batch_no`
+         , MAX(`process_time`) AS `last_audit_time`
+    FROM `ip_adjust_step`
+    WHERE `adjust_batch_no` IS NOT NULL
+      AND `adjust_batch_no` != ''
+      AND `step_status` = 'auto_process'
+      AND `node_type` IN ('approval', 'auto', 'end')
+      AND `process_time` IS NOT NULL
+    GROUP BY `adjust_batch_no`
+) s
+    ON s.`adjust_batch_no` = l.`adjust_batch_no`
+SET l.`audit_time` = s.`last_audit_time`
+WHERE l.`audit_status` = '20'
+  AND l.`audit_time` IS NULL
+  AND l.`adjust_batch_no` IS NOT NULL
+  AND l.`adjust_batch_no` != '';
+
+-- 8. 修复 ip_adjust_log.audit_time：已通过但无步骤记录的直通/自动调库/代码转换/Excel导入记录，优先用已回填的 entry_time，再用提交/修改/创建时间兜底
 UPDATE `ip_adjust_log`
 SET `audit_time` = COALESCE(`entry_time`, `submit_time`, `updt_time`, `crte_time`)
 WHERE `audit_status` = '20'
   AND `audit_time` IS NULL
   AND COALESCE(`entry_time`, `submit_time`, `updt_time`, `crte_time`) IS NOT NULL;
 
--- 6. 修复 ip_adjust_log.entry_time：仍为空的已通过记录（如出池日志或无状态表记录），用审核/提交/修改/创建时间兜底
+-- 9. 修复 ip_adjust_log.entry_time：仍为空的已通过记录（如出池日志或无状态表记录），用审核/提交/修改/创建时间兜底
 UPDATE `ip_adjust_log`
 SET `entry_time` = COALESCE(`audit_time`, `submit_time`, `updt_time`, `crte_time`)
 WHERE `audit_status` = '20'
   AND `entry_time` IS NULL
   AND COALESCE(`audit_time`, `submit_time`, `updt_time`, `crte_time`) IS NOT NULL;
 
--- 7. 修复 ip_pool_status.audit_time：此前写入语句漏填 audit_time，优先取来源调库日志 audit_time
-UPDATE `ip_pool_status` ips
-INNER JOIN `ip_adjust_log` l
-    ON l.`id` = ips.`adjust_log_id`
-SET ips.`audit_time` = l.`audit_time`
-WHERE ips.`audit_time` IS NULL
-  AND l.`audit_time` IS NOT NULL;
-
--- 8. 修复 ip_pool_status.audit_time：无来源日志或日志仍为空时，用入池/提交/创建/修改时间兜底
-UPDATE `ip_pool_status`
-SET `audit_time` = COALESCE(`entry_time`, `submit_time`, `crte_time`, `updt_time`)
-WHERE `audit_time` IS NULL
-  AND COALESCE(`entry_time`, `submit_time`, `crte_time`, `updt_time`) IS NOT NULL;
-
--- 9. 修复 ip_pool_status.entry_time：兜底补齐空值（支撑近 180 天主体分析按实际入库时间判断）
-UPDATE `ip_pool_status`
-SET `entry_time` = COALESCE(`audit_time`, `submit_time`, `crte_time`, `updt_time`)
-WHERE `entry_time` IS NULL
-  AND COALESCE(`audit_time`, `submit_time`, `crte_time`, `updt_time`) IS NOT NULL;
-
--- 10. 修复 ip_pool_status_crmw.audit_time：此前写入语句漏填 audit_time，优先取来源调库日志 audit_time
-UPDATE `ip_pool_status_crmw` ipc
-INNER JOIN `ip_adjust_log` l
-    ON l.`id` = ipc.`adjust_log_id`
-SET ipc.`audit_time` = l.`audit_time`
-WHERE ipc.`audit_time` IS NULL
-  AND l.`audit_time` IS NOT NULL;
-
--- 11. 修复 ip_pool_status_crmw.audit_time：无来源日志或日志仍为空时，用入池/提交/创建/修改时间兜底
-UPDATE `ip_pool_status_crmw`
-SET `audit_time` = COALESCE(`entry_time`, `submit_time`, `crte_time`, `updt_time`)
-WHERE `audit_time` IS NULL
-  AND COALESCE(`entry_time`, `submit_time`, `crte_time`, `updt_time`) IS NOT NULL;
-
--- 12. 修复 ip_pool_status_crmw.entry_time：兜底补齐空值（支撑恒生 CRMW 重复导出③ 按实际入池时间判断）
-UPDATE `ip_pool_status_crmw`
-SET `entry_time` = COALESCE(`audit_time`, `submit_time`, `crte_time`, `updt_time`)
-WHERE `entry_time` IS NULL
-  AND COALESCE(`audit_time`, `submit_time`, `crte_time`, `updt_time`) IS NOT NULL;
-
--- 13. 修复 ip_pool_status.submit_time：此前 addPoolStatus 误写为 NOW()，从来源调库日志回填原始提交时间
+-- 10. 修复 ip_pool_status.submit_time：此前 addPoolStatus 及批量直通入池 SQL 误写为 NOW()，须在兜底补齐前从来源调库日志回填原始提交时间
 UPDATE `ip_pool_status` ips
 INNER JOIN `ip_adjust_log` l
     ON l.`id` = ips.`adjust_log_id`
@@ -198,7 +214,27 @@ SET ips.`submit_time` = l.`submit_time`
 WHERE l.`submit_time` IS NOT NULL
   AND (ips.`submit_time` IS NULL OR ips.`submit_time` != l.`submit_time`);
 
--- 14. 修复 ip_pool_status_crmw.submit_time：此前 addPoolStatus 误写为 NOW()，从来源调库日志回填原始提交时间
+-- 11. 修复 ip_pool_status.audit_time：此前写入语句漏填 audit_time，优先取来源调库日志 audit_time
+UPDATE `ip_pool_status` ips
+INNER JOIN `ip_adjust_log` l
+    ON l.`id` = ips.`adjust_log_id`
+SET ips.`audit_time` = l.`audit_time`
+WHERE ips.`audit_time` IS NULL
+  AND l.`audit_time` IS NOT NULL;
+
+-- 12. 修复 ip_pool_status.audit_time：无来源日志或日志仍为空时，用入池/提交/创建/修改时间兜底
+UPDATE `ip_pool_status`
+SET `audit_time` = COALESCE(`entry_time`, `submit_time`, `crte_time`, `updt_time`)
+WHERE `audit_time` IS NULL
+  AND COALESCE(`entry_time`, `submit_time`, `crte_time`, `updt_time`) IS NOT NULL;
+
+-- 13. 修复 ip_pool_status.entry_time：兜底补齐空值（支撑近 180 天主体分析按实际入库时间判断）
+UPDATE `ip_pool_status`
+SET `entry_time` = COALESCE(`audit_time`, `submit_time`, `crte_time`, `updt_time`)
+WHERE `entry_time` IS NULL
+  AND COALESCE(`audit_time`, `submit_time`, `crte_time`, `updt_time`) IS NOT NULL;
+
+-- 14. 修复 ip_pool_status_crmw.submit_time：此前 addPoolStatus 误写为 NOW()，须在兜底补齐前从来源调库日志回填原始提交时间
 UPDATE `ip_pool_status_crmw` ipc
 INNER JOIN `ip_adjust_log` l
     ON l.`id` = ipc.`adjust_log_id`
@@ -206,17 +242,51 @@ SET ipc.`submit_time` = l.`submit_time`
 WHERE l.`submit_time` IS NOT NULL
   AND (ipc.`submit_time` IS NULL OR ipc.`submit_time` != l.`submit_time`);
 
+-- 15. 修复 ip_pool_status_crmw.audit_time：此前写入语句漏填 audit_time，优先取来源调库日志 audit_time
+UPDATE `ip_pool_status_crmw` ipc
+INNER JOIN `ip_adjust_log` l
+    ON l.`id` = ipc.`adjust_log_id`
+SET ipc.`audit_time` = l.`audit_time`
+WHERE ipc.`audit_time` IS NULL
+  AND l.`audit_time` IS NOT NULL;
+
+-- 16. 修复 ip_pool_status_crmw.audit_time：无来源日志或日志仍为空时，用入池/提交/创建/修改时间兜底
+UPDATE `ip_pool_status_crmw`
+SET `audit_time` = COALESCE(`entry_time`, `submit_time`, `crte_time`, `updt_time`)
+WHERE `audit_time` IS NULL
+  AND COALESCE(`entry_time`, `submit_time`, `crte_time`, `updt_time`) IS NOT NULL;
+
+-- 17. 修复 ip_pool_status_crmw.entry_time：兜底补齐空值（支撑恒生 CRMW 重复导出③ 按实际入池时间判断）
+UPDATE `ip_pool_status_crmw`
+SET `entry_time` = COALESCE(`audit_time`, `submit_time`, `crte_time`, `updt_time`)
+WHERE `entry_time` IS NULL
+  AND COALESCE(`audit_time`, `submit_time`, `crte_time`, `updt_time`) IS NOT NULL;
+
+-- 18. 修复 ip_pool_status_crmw.entry_time：临时代码转正此前误写为 mapping.updateTime（与 submit_time/crte_time 相同），对齐来源调库日志 entry_time
+UPDATE `ip_pool_status_crmw` ipc
+INNER JOIN `ip_adjust_log` l
+    ON l.`id` = ipc.`adjust_log_id`
+SET ipc.`entry_time` = l.`entry_time`
+WHERE l.`audit_status` = '20'
+  AND l.`entry_time` IS NOT NULL
+  AND l.`entry_time` = l.`audit_time`
+  AND ipc.`entry_time` IS NOT NULL
+  AND ipc.`entry_time` = ipc.`submit_time`
+  AND ipc.`entry_time` = ipc.`crte_time`
+  AND l.`entry_time` > ipc.`entry_time`;
+
 -- ------------------------------------------------------------
 -- 2.2 基金链路（ip_adjust_log_fund、ip_pool_status_fund）
 -- ------------------------------------------------------------
 
--- 1. 修复 ip_adjust_log_fund.audit_time：优先取审批步骤表最近一次审批/驳回/自动处理的 process_time（不含提交/撤回步骤）
+-- 1. 修复 ip_adjust_log_fund.audit_time：优先按 adjust_log_id 取最近一次人工审批/驳回（approve/reject）的 process_time（不含 start/condition/notify/submit/canceled）
 UPDATE `ip_adjust_log_fund` l
 INNER JOIN (
     SELECT `adjust_log_id`
          , MAX(`process_time`) AS `last_audit_time`
     FROM `ip_adjust_step_fund`
-    WHERE `step_status` IN ('approve', 'reject', 'auto_process')
+    WHERE `adjust_log_id` IS NOT NULL
+      AND `step_status` IN ('approve', 'reject')
       AND `process_time` IS NOT NULL
     GROUP BY `adjust_log_id`
 ) s
@@ -224,13 +294,31 @@ INNER JOIN (
 SET l.`audit_time` = s.`last_audit_time`
 WHERE l.`audit_time` IS NULL;
 
--- 2. 修复 ip_adjust_log_fund.entry_time：非审批通过记录清空出入池时间
+-- 2. 修复 ip_adjust_log_fund.audit_time：联动/互斥/关联配套日志及 Excel 导入步骤（adjust_log_id 为空），继续按 adjust_batch_no 取最近一次人工审批/驳回时间
+UPDATE `ip_adjust_log_fund` l
+INNER JOIN (
+    SELECT `adjust_batch_no`
+         , MAX(`process_time`) AS `last_audit_time`
+    FROM `ip_adjust_step_fund`
+    WHERE `adjust_batch_no` IS NOT NULL
+      AND `adjust_batch_no` != ''
+      AND `step_status` IN ('approve', 'reject')
+      AND `process_time` IS NOT NULL
+    GROUP BY `adjust_batch_no`
+) s
+    ON s.`adjust_batch_no` = l.`adjust_batch_no`
+SET l.`audit_time` = s.`last_audit_time`
+WHERE l.`audit_time` IS NULL
+  AND l.`adjust_batch_no` IS NOT NULL
+  AND l.`adjust_batch_no` != '';
+
+-- 3. 修复 ip_adjust_log_fund.entry_time：非审批通过记录清空出入池时间
 UPDATE `ip_adjust_log_fund`
 SET `entry_time` = NULL
 WHERE (`audit_status` IS NULL OR `audit_status` != '20')
   AND `entry_time` IS NOT NULL;
 
--- 3. 修复 ip_adjust_log_fund.entry_time：审批通过但为空时，优先从 ip_pool_status_fund（含已软删历史）回填
+-- 4. 修复 ip_adjust_log_fund.entry_time：审批通过但为空时，优先从 ip_pool_status_fund（含已软删历史）回填
 UPDATE `ip_adjust_log_fund` l
 INNER JOIN (
     SELECT `adjust_log_id`
@@ -245,21 +333,58 @@ SET l.`entry_time` = ipf.`max_entry_time`
 WHERE l.`audit_status` = '20'
   AND l.`entry_time` IS NULL;
 
--- 4. 修复 ip_adjust_log_fund.audit_time：已通过但无步骤记录时，优先用已回填的 entry_time，再用提交/修改/创建时间兜底
+-- 5. 修复 ip_adjust_log_fund.audit_time：已通过但无人工审批步骤的直通流程，按 adjust_log_id 取 approval/auto/end 的 auto_process 时间
+UPDATE `ip_adjust_log_fund` l
+INNER JOIN (
+    SELECT `adjust_log_id`
+         , MAX(`process_time`) AS `last_audit_time`
+    FROM `ip_adjust_step_fund`
+    WHERE `adjust_log_id` IS NOT NULL
+      AND `step_status` = 'auto_process'
+      AND `node_type` IN ('approval', 'auto', 'end')
+      AND `process_time` IS NOT NULL
+    GROUP BY `adjust_log_id`
+) s
+    ON s.`adjust_log_id` = l.`id`
+SET l.`audit_time` = s.`last_audit_time`
+WHERE l.`audit_status` = '20'
+  AND l.`audit_time` IS NULL;
+
+-- 6. 修复 ip_adjust_log_fund.audit_time：已通过直通流程配套日志及 Excel 导入步骤，继续按 adjust_batch_no 取 approval/auto/end 的 auto_process 时间
+UPDATE `ip_adjust_log_fund` l
+INNER JOIN (
+    SELECT `adjust_batch_no`
+         , MAX(`process_time`) AS `last_audit_time`
+    FROM `ip_adjust_step_fund`
+    WHERE `adjust_batch_no` IS NOT NULL
+      AND `adjust_batch_no` != ''
+      AND `step_status` = 'auto_process'
+      AND `node_type` IN ('approval', 'auto', 'end')
+      AND `process_time` IS NOT NULL
+    GROUP BY `adjust_batch_no`
+) s
+    ON s.`adjust_batch_no` = l.`adjust_batch_no`
+SET l.`audit_time` = s.`last_audit_time`
+WHERE l.`audit_status` = '20'
+  AND l.`audit_time` IS NULL
+  AND l.`adjust_batch_no` IS NOT NULL
+  AND l.`adjust_batch_no` != '';
+
+-- 7. 修复 ip_adjust_log_fund.audit_time：已通过但无步骤记录时，优先用已回填的 entry_time，再用提交/修改/创建时间兜底
 UPDATE `ip_adjust_log_fund`
 SET `audit_time` = COALESCE(`entry_time`, `submit_time`, `updt_time`, `crte_time`)
 WHERE `audit_status` = '20'
   AND `audit_time` IS NULL
   AND COALESCE(`entry_time`, `submit_time`, `updt_time`, `crte_time`) IS NOT NULL;
 
--- 5. 修复 ip_adjust_log_fund.entry_time：仍为空时用审核/提交/修改/创建时间兜底
+-- 8. 修复 ip_adjust_log_fund.entry_time：仍为空时用审核/提交/修改/创建时间兜底
 UPDATE `ip_adjust_log_fund`
 SET `entry_time` = COALESCE(`audit_time`, `submit_time`, `updt_time`, `crte_time`)
 WHERE `audit_status` = '20'
   AND `entry_time` IS NULL
   AND COALESCE(`audit_time`, `submit_time`, `updt_time`, `crte_time`) IS NOT NULL;
 
--- 6. 修复 ip_pool_status_fund.audit_time：优先取来源调库日志 audit_time
+-- 9. 修复 ip_pool_status_fund.audit_time：优先取来源调库日志 audit_time
 UPDATE `ip_pool_status_fund` ipf
 INNER JOIN `ip_adjust_log_fund` l
     ON l.`id` = ipf.`adjust_log_id`
@@ -267,13 +392,13 @@ SET ipf.`audit_time` = l.`audit_time`
 WHERE ipf.`audit_time` IS NULL
   AND l.`audit_time` IS NOT NULL;
 
--- 7. 修复 ip_pool_status_fund.audit_time：仍为空时兜底补齐
+-- 10. 修复 ip_pool_status_fund.audit_time：仍为空时兜底补齐
 UPDATE `ip_pool_status_fund`
 SET `audit_time` = COALESCE(`entry_time`, `submit_time`, `crte_time`, `updt_time`)
 WHERE `audit_time` IS NULL
   AND COALESCE(`entry_time`, `submit_time`, `crte_time`, `updt_time`) IS NOT NULL;
 
--- 8. 修复 ip_pool_status_fund.entry_time：兜底补齐空值
+-- 11. 修复 ip_pool_status_fund.entry_time：兜底补齐空值
 UPDATE `ip_pool_status_fund`
 SET `entry_time` = COALESCE(`audit_time`, `submit_time`, `crte_time`, `updt_time`)
 WHERE `entry_time` IS NULL
@@ -283,13 +408,14 @@ WHERE `entry_time` IS NULL
 -- 2.3 股票链路（ip_adjust_log_stock、ip_pool_status_stock）
 -- ------------------------------------------------------------
 
--- 1. 修复 ip_adjust_log_stock.audit_time：优先取审批步骤表最近一次审批/驳回/自动处理的 process_time（不含提交/撤回步骤）
+-- 1. 修复 ip_adjust_log_stock.audit_time：优先按 adjust_log_id 取最近一次人工审批/驳回（approve/reject）的 process_time（不含 start/condition/notify/submit/canceled）
 UPDATE `ip_adjust_log_stock` l
 INNER JOIN (
     SELECT `adjust_log_id`
          , MAX(`process_time`) AS `last_audit_time`
     FROM `ip_adjust_step_stock`
-    WHERE `step_status` IN ('approve', 'reject', 'auto_process')
+    WHERE `adjust_log_id` IS NOT NULL
+      AND `step_status` IN ('approve', 'reject')
       AND `process_time` IS NOT NULL
     GROUP BY `adjust_log_id`
 ) s
@@ -297,13 +423,31 @@ INNER JOIN (
 SET l.`audit_time` = s.`last_audit_time`
 WHERE l.`audit_time` IS NULL;
 
--- 2. 修复 ip_adjust_log_stock.entry_time：非审批通过记录清空出入池时间
+-- 2. 修复 ip_adjust_log_stock.audit_time：联动/互斥/关联配套日志及 Excel 导入步骤（adjust_log_id 为空），继续按 adjust_batch_no 取最近一次人工审批/驳回时间
+UPDATE `ip_adjust_log_stock` l
+INNER JOIN (
+    SELECT `adjust_batch_no`
+         , MAX(`process_time`) AS `last_audit_time`
+    FROM `ip_adjust_step_stock`
+    WHERE `adjust_batch_no` IS NOT NULL
+      AND `adjust_batch_no` != ''
+      AND `step_status` IN ('approve', 'reject')
+      AND `process_time` IS NOT NULL
+    GROUP BY `adjust_batch_no`
+) s
+    ON s.`adjust_batch_no` = l.`adjust_batch_no`
+SET l.`audit_time` = s.`last_audit_time`
+WHERE l.`audit_time` IS NULL
+  AND l.`adjust_batch_no` IS NOT NULL
+  AND l.`adjust_batch_no` != '';
+
+-- 3. 修复 ip_adjust_log_stock.entry_time：非审批通过记录清空出入池时间
 UPDATE `ip_adjust_log_stock`
 SET `entry_time` = NULL
 WHERE (`audit_status` IS NULL OR `audit_status` != '20')
   AND `entry_time` IS NOT NULL;
 
--- 3. 修复 ip_adjust_log_stock.entry_time：审批通过但为空时，优先从 ip_pool_status_stock（含已软删历史）回填
+-- 4. 修复 ip_adjust_log_stock.entry_time：审批通过但为空时，优先从 ip_pool_status_stock（含已软删历史）回填
 UPDATE `ip_adjust_log_stock` l
 INNER JOIN (
     SELECT `adjust_log_id`
@@ -318,21 +462,58 @@ SET l.`entry_time` = ips.`max_entry_time`
 WHERE l.`audit_status` = '20'
   AND l.`entry_time` IS NULL;
 
--- 4. 修复 ip_adjust_log_stock.audit_time：已通过但无步骤记录时，优先用已回填的 entry_time，再用提交/修改/创建时间兜底
+-- 5. 修复 ip_adjust_log_stock.audit_time：已通过但无人工审批步骤的直通流程，按 adjust_log_id 取 approval/auto/end 的 auto_process 时间
+UPDATE `ip_adjust_log_stock` l
+INNER JOIN (
+    SELECT `adjust_log_id`
+         , MAX(`process_time`) AS `last_audit_time`
+    FROM `ip_adjust_step_stock`
+    WHERE `adjust_log_id` IS NOT NULL
+      AND `step_status` = 'auto_process'
+      AND `node_type` IN ('approval', 'auto', 'end')
+      AND `process_time` IS NOT NULL
+    GROUP BY `adjust_log_id`
+) s
+    ON s.`adjust_log_id` = l.`id`
+SET l.`audit_time` = s.`last_audit_time`
+WHERE l.`audit_status` = '20'
+  AND l.`audit_time` IS NULL;
+
+-- 6. 修复 ip_adjust_log_stock.audit_time：已通过直通流程配套日志及 Excel 导入步骤，继续按 adjust_batch_no 取 approval/auto/end 的 auto_process 时间
+UPDATE `ip_adjust_log_stock` l
+INNER JOIN (
+    SELECT `adjust_batch_no`
+         , MAX(`process_time`) AS `last_audit_time`
+    FROM `ip_adjust_step_stock`
+    WHERE `adjust_batch_no` IS NOT NULL
+      AND `adjust_batch_no` != ''
+      AND `step_status` = 'auto_process'
+      AND `node_type` IN ('approval', 'auto', 'end')
+      AND `process_time` IS NOT NULL
+    GROUP BY `adjust_batch_no`
+) s
+    ON s.`adjust_batch_no` = l.`adjust_batch_no`
+SET l.`audit_time` = s.`last_audit_time`
+WHERE l.`audit_status` = '20'
+  AND l.`audit_time` IS NULL
+  AND l.`adjust_batch_no` IS NOT NULL
+  AND l.`adjust_batch_no` != '';
+
+-- 7. 修复 ip_adjust_log_stock.audit_time：已通过但无步骤记录时，优先用已回填的 entry_time，再用提交/修改/创建时间兜底
 UPDATE `ip_adjust_log_stock`
 SET `audit_time` = COALESCE(`entry_time`, `submit_time`, `updt_time`, `crte_time`)
 WHERE `audit_status` = '20'
   AND `audit_time` IS NULL
   AND COALESCE(`entry_time`, `submit_time`, `updt_time`, `crte_time`) IS NOT NULL;
 
--- 5. 修复 ip_adjust_log_stock.entry_time：仍为空时用审核/提交/修改/创建时间兜底
+-- 8. 修复 ip_adjust_log_stock.entry_time：仍为空时用审核/提交/修改/创建时间兜底
 UPDATE `ip_adjust_log_stock`
 SET `entry_time` = COALESCE(`audit_time`, `submit_time`, `updt_time`, `crte_time`)
 WHERE `audit_status` = '20'
   AND `entry_time` IS NULL
   AND COALESCE(`audit_time`, `submit_time`, `updt_time`, `crte_time`) IS NOT NULL;
 
--- 6. 修复 ip_pool_status_stock.audit_time：优先取来源调库日志 audit_time
+-- 9. 修复 ip_pool_status_stock.audit_time：优先取来源调库日志 audit_time
 UPDATE `ip_pool_status_stock` ips
 INNER JOIN `ip_adjust_log_stock` l
     ON l.`id` = ips.`adjust_log_id`
@@ -340,13 +521,13 @@ SET ips.`audit_time` = l.`audit_time`
 WHERE ips.`audit_time` IS NULL
   AND l.`audit_time` IS NOT NULL;
 
--- 7. 修复 ip_pool_status_stock.audit_time：仍为空时兜底补齐
+-- 10. 修复 ip_pool_status_stock.audit_time：仍为空时兜底补齐
 UPDATE `ip_pool_status_stock`
 SET `audit_time` = COALESCE(`entry_time`, `submit_time`, `crte_time`, `updt_time`)
 WHERE `audit_time` IS NULL
   AND COALESCE(`entry_time`, `submit_time`, `crte_time`, `updt_time`) IS NOT NULL;
 
--- 8. 修复 ip_pool_status_stock.entry_time：兜底补齐空值
+-- 11. 修复 ip_pool_status_stock.entry_time：兜底补齐空值
 UPDATE `ip_pool_status_stock`
 SET `entry_time` = COALESCE(`audit_time`, `submit_time`, `crte_time`, `updt_time`)
 WHERE `entry_time` IS NULL
@@ -359,7 +540,25 @@ WHERE `entry_time` IS NULL
 --    历史已通过且无需重复导出的调库日志，可按需批量标记为 1（已导出）；若需保留 NULL 待业务确认，则无需执行：
 --    UPDATE `ip_adjust_log` SET `export_flag` = 1 WHERE `audit_status` = '20' AND `export_flag` IS NULL;
 --
--- 2. sys_scheduled_task / ip_pool_auto_rule（提交 b08918c / 9357cc0 / 7a3834d）：
---    本期间 Demo 更新了定时任务说明文案及扩展参数（新增 excludePoolIds / excludeSecurityTypes，security_expired_auto_out 排除 crmw），
---    因生产/测试环境可能已自定义任务参数与启停状态，此处不直接覆盖；如需同步可参考 sql/rrs_scheduled_task_demo_data.sql
---    与 sql/rrs_pool_init_demo_data.sql 按 task_code / id 手动更新
+-- 2. sys_scheduled_task / ip_pool_auto_rule（提交 96fbb32 / 93fe1df / e6b4b50 / b08918c / 9357cc0 / 7a3834d / a761254）：
+--    本期间 Demo 更新了以下定时任务配置及说明文案，因生产/测试环境可能已自定义参数与启停状态，此处不直接覆盖：
+--    - b08918c / 9357cc0：新增 excludePoolIds / excludeSecurityTypes，security_expired_auto_out 排除 crmw（ip_pool_auto_rule id=1 文案同步）
+--    - 7a3834d：hs_pool_increment_excel_export 参数由 lookbackDays / initialStartTime 改为 repeatExportDays
+--    - a761254：company_inpool_bond_auto_in / company_abs_bond_auto_in 摘牌日参数由 minDaysToMaturity 统一重命名为 maturityOffsetDays
+--    - 96fbb32 / 93fe1df / e6b4b50：到期出池 maturityOffsetDays 改为可选、恒生导出同步备份至 bak 目录、分级/CRMW 提醒文案更新
+--    如需同步可参考 sql/rrs_scheduled_task_demo_data.sql 与 sql/rrs_pool_init_demo_data.sql 按 task_code / id 手动更新
+--
+-- 3. 存量非终审日志（audit_status IN ('00', '99')）残留 audit_time 人工核查（提交 d299e72 / 2b71a79）：
+--    此前重提/撤回曾刷新 audit_time = NOW()，基金临时代码转正配套互斥调出日志也曾复制原日志 audit_time；
+--    为避免误清多级审批中间已通过记录或无步骤记录的历史/演示数据，脚本不自动置空已有 audit_time，可按需先排查：
+--    SELECT l.`id`, l.`adjust_batch_no`, l.`audit_status`, l.`adjust_type`, l.`submit_time`, l.`audit_time`
+--    FROM `ip_adjust_log_fund` l
+--    WHERE l.`audit_status` IN ('00', '99')
+--      AND l.`audit_time` IS NOT NULL
+--      AND NOT EXISTS (
+--          SELECT 1
+--          FROM `ip_adjust_step_fund` s
+--          WHERE (s.`adjust_log_id` = l.`id`
+--                 OR (l.`adjust_batch_no` IS NOT NULL AND l.`adjust_batch_no` != '' AND s.`adjust_batch_no` = l.`adjust_batch_no`))
+--            AND s.`step_status` IN ('approve', 'reject')
+--      );
