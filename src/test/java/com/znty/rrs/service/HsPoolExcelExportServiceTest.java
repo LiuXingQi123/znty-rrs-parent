@@ -636,9 +636,9 @@ public class HsPoolExcelExportServiceTest {
 
         assertThat(configuration.getMappedStatement(ns + "queryIncrementMainRowList").getBoundSql(params).getSql())
                 .contains("al.export_flag IS NULL OR al.export_flag != 1")
-                .contains("al.audit_time >=")
-                .contains("al.audit_time <=")
-                .contains("ORDER BY export_row.auditTime ASC, export_row.adjustLogId ASC");
+                .contains("al.entry_time >=")
+                .contains("al.entry_time <=")
+                .contains("ORDER BY export_row.entryTime ASC, export_row.adjustLogId ASC");
         assertThat(configuration.getMappedStatement(ns + "queryIncrementTempChangedRowList").getBoundSql(params).getSql())
                 .contains("rrs_temp_security_code tsc")
                 .contains("tsc.status = 'updated'")
@@ -652,7 +652,7 @@ public class HsPoolExcelExportServiceTest {
                 .contains("ORDER BY ranked.poolId ASC, ranked.securityCode ASC");
         assertThat(configuration.getMappedStatement(ns + "queryIncrementCrmwLatestRowList").getBoundSql(params).getSql())
                 .contains("ip_pool_status_crmw ips")
-                .contains("ips.submit_time >=")
+                .contains("ips.entry_time >=")
                 .contains("ORDER BY ranked.poolId ASC, ranked.securityCode ASC");
         assertThat(configuration.getMappedStatement(ns + "updateAdjustLogExportFlag").getBoundSql(params).getSql())
                 .contains("UPDATE ip_adjust_log")

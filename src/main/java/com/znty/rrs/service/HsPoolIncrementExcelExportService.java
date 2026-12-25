@@ -42,7 +42,7 @@ public class HsPoolIncrementExcelExportService extends AbstractHsPoolExcelExport
                 + "poolIds（导出池范围）：可选；仅填写叶子池 ID 数组，未填写或空数组时导出全部叶子池。\n"
                 + "exportEmptyPool（是否生成空池 Sheet）：可选；默认 true，false 时跳过没有数据的池。\n"
                 + "exportPoolWithoutHsName（是否导出恒生池名称为空的池）：可选布尔值，默认 false，跳过这些池；设为 true 时使用投资池完整名称生成 Sheet。\n"
-                + "repeatExportDays（重复导出回溯天数）：可选整数，默认 14。填 >= 0 时重复导出近 N 天临时代码转正变动、新发债上市（list_date >= 今天-N天）的历史已导出在池调入记录，以及近 N 天提交的 CRMW 在池记录；填负数时关闭重复导出。\n"
+                + "repeatExportDays（重复导出回溯天数）：可选整数，默认 14。填 >= 0 时重复导出近 N 天临时代码转正变动、新发债上市（list_date >= 今天-N天）的历史已导出在池调入记录，以及近 N 天入池的 CRMW 在池记录；填负数时关闭重复导出。\n"
                 + "outputDir（导出根目录）：可选，默认 null，使用 rrs.hs-pool-export.storage-path。主文件写入 yyyyMMdd 目录，每次执行同步备份至 bak。\n"
                 + "导出内容：主查询按 export_flag（NULL 或 != 1）导出审批通过的调入和调出事件，调出记录操作类型为“删除”，主文件写入成功后回填实际写入 Excel 行的来源调库日志 export_flag=1。交易日列表入口已预留，当前列表为空，因此交易日和非交易日均正常执行。";
     }

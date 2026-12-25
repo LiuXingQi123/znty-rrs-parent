@@ -398,6 +398,7 @@
           AND ips.target_pool_id = #{targetPoolId}
           AND ips.audit_status = '20'
           AND ips.is_deleted = 0
+        ORDER BY ips.id DESC
         LIMIT 1
     </select>
 
@@ -547,7 +548,7 @@
         WHERE l.audit_status = '20'
           AND l.adjust_mode = '调入'
           AND l.is_deleted = 0
-          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL 180 DAY)
+          AND l.entry_time >= DATE_SUB(NOW(), INTERVAL 180 DAY)
           AND l.security_code = #{securityCode}
           AND l.security_type = 'company'
           AND EXISTS (
@@ -572,7 +573,7 @@
             #{securityCode}, #{securityShortName}, #{securityType}, #{crmwName}, #{crmwScode}, #{crmwMktcode}
             , #{crmwStype}, #{adjustType}, #{adjustMode}, #{adjustBatchNo}, #{adjustLogId}, #{targetPoolId}
             , #{targetPoolName}, #{poolType}, #{flowId}, #{flowKey}, #{flowType}, #{auditStatus}
-            , #{adjusterId}, #{adjusterName}, #{adjustReason}, #{adjustAdvice}, NOW(), NOW()
+            , #{adjusterId}, #{adjusterName}, #{adjustReason}, #{adjustAdvice}, #{submitTime}, NOW()
             , NOW(), 0, NOW(), NOW()
         )
     </insert>

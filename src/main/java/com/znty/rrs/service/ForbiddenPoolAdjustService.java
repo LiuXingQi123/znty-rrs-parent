@@ -83,6 +83,8 @@ import javax.annotation.Resource;
 import java.math.BigDecimal;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -4618,13 +4620,13 @@ public class ForbiddenPoolAdjustService {
     /**
      * 规则：调出冻结期（frozen_period_in）
      *
-     * 目标池配置了调入冻结期天数时，证券入池后 N 天内不可调出
+     * 目标池配置了调入冻结期天数时，证券入池后按自然日未满 N 天不可调出
      * 以 ip_pool_status.entry_time（audit_status=20）为入池时间基准，
-     * entry_time + frozenPeriodIn 天 &gt; 当前时间则视为仍在冻结期
+     * 按自然日差值 &lt; frozenPeriodIn 则视为仍在冻结期
      *
      * 执行顺序：
      * 1. 取证券在目标池的入池时间
-     * 2. 计算冻结期截止时间 = 入池时间 + N 天
+     * 2. 按自然日计算入池天数，未满冻结天数则阻断调出
      *
      * @param ctx 调库校验上下文
      * @return 入池时间缺失或仍在冻结期的提示，符合时为 null
@@ -4639,10 +4641,10 @@ public class ForbiddenPoolAdjustService {
         if (entryTime == null) {
             return "证券入池生效时间缺失";
         }
-        // 2. 计算冻结期截止时间 = 入池时间 + N 天
-        long frozenMs = pool.getFrozenPeriodIn() * 24L * 60L * 60L * 1000L;
-        Date frozenDeadline = new Date(entryTime.getTime() + frozenMs);
-        if (new Date().before(frozenDeadline)) {
+        // 2. 按自然日计算入池天数，未满冻结天数则阻断调出
+        LocalDate entryDate = entryTime.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        long days = ChronoUnit.DAYS.between(entryDate, LocalDate.now());
+        if (days < pool.getFrozenPeriodIn()) {
             return "证券仍在目标投资池冻结期内";
         }
         return null;

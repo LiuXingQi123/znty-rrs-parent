@@ -50,14 +50,14 @@ public class HsPoolIncrementExportPersistenceTest {
                     + "id BIGINT PRIMARY KEY, security_code VARCHAR(32), security_short_name VARCHAR(128), "
                     + "security_type VARCHAR(32), crmw_name VARCHAR(128), crmw_scode VARCHAR(32), "
                     + "adjust_mode VARCHAR(8), target_pool_id BIGINT, audit_status VARCHAR(4), "
-                    + "export_flag INT, audit_time DATETIME, is_deleted TINYINT)");
+                    + "export_flag INT, audit_time DATETIME, entry_time DATETIME, is_deleted TINYINT)");
             stmt.execute("CREATE TABLE ip_pool_status ("
                     + "id BIGINT PRIMARY KEY, target_pool_id BIGINT, security_code VARCHAR(32), "
                     + "audit_status VARCHAR(4), is_deleted TINYINT)");
             stmt.execute("CREATE TABLE ip_pool_status_crmw ("
                     + "id BIGINT PRIMARY KEY, target_pool_id BIGINT, crmw_scode VARCHAR(32), "
                     + "crmw_name VARCHAR(128), adjust_log_id BIGINT, audit_status VARCHAR(4), "
-                    + "submit_time DATETIME, audit_time DATETIME, is_deleted TINYINT)");
+                    + "submit_time DATETIME, audit_time DATETIME, entry_time DATETIME, is_deleted TINYINT)");
             stmt.execute("CREATE TABLE rrs_securityinfo ("
                     + "wind_code VARCHAR(32) PRIMARY KEY, short_name VARCHAR(128), "
                     + "security_source VARCHAR(32), security_status VARCHAR(8), list_date VARCHAR(10))");
@@ -94,24 +94,24 @@ public class HsPoolIncrementExportPersistenceTest {
             // 主查询数据（池 1）
             stmt.execute("INSERT INTO ip_adjust_log VALUES "
                     // 1: export_flag=NULL, 09:00 调入 (应命中, 排第1)
-                    + "(1, 'B001.SH', '旧名', 'credit_bond', NULL, NULL, '调入', 1, '20', NULL, '2026-12-24 09:00:00', 0),"
+                    + "(1, 'B001.SH', '旧名', 'credit_bond', NULL, NULL, '调入', 1, '20', NULL, '2026-12-24 09:00:00', '2026-12-24 09:00:00', 0),"
                     // 2: export_flag=0, 15:00 调出 (应命中, 排第2, 操作类型=删除)
-                    + "(2, 'B001.SH', '旧名', 'credit_bond', NULL, NULL, '调出', 1, '20', 0, '2026-12-24 15:00:00', 0),"
+                    + "(2, 'B001.SH', '旧名', 'credit_bond', NULL, NULL, '调出', 1, '20', 0, '2026-12-24 15:00:00', '2026-12-24 15:00:00', 0),"
                     // 3: export_flag=1 (onlyUnexported=true 时排除)
-                    + "(3, 'B001.SH', '旧名', 'credit_bond', NULL, NULL, '调入', 1, '20', 1, '2026-12-23 10:00:00', 0),"
+                    + "(3, 'B001.SH', '旧名', 'credit_bond', NULL, NULL, '调入', 1, '20', 1, '2026-12-23 10:00:00', '2026-12-23 10:00:00', 0),"
                     // 4: audit_status=00 (主查询排除)
-                    + "(4, 'B001.SH', '旧名', 'credit_bond', NULL, NULL, '调入', 1, '00', NULL, '2026-12-24 11:00:00', 0),"
+                    + "(4, 'B001.SH', '旧名', 'credit_bond', NULL, NULL, '调入', 1, '00', NULL, '2026-12-24 11:00:00', NULL, 0),"
                     // 5: 失效临时债 temporary+D (主查询排除)
-                    + "(5, 'B002.SH', '临时债', 'credit_bond', NULL, NULL, '调出', 1, '20', NULL, '2026-12-24 12:00:00', 0),"
+                    + "(5, 'B002.SH', '临时债', 'credit_bond', NULL, NULL, '调出', 1, '20', NULL, '2026-12-24 12:00:00', '2026-12-24 12:00:00', 0),"
                     // 6: CRMW 主查询调出 (应命中, 排第3)
-                    + "(6, 'B001.SH', '旧名', 'company', '旧CRMW', 'CRMW01.IB', '调出', 1, '20', NULL, '2026-12-24 16:00:00', 0),"
+                    + "(6, 'B001.SH', '旧名', 'company', '旧CRMW', 'CRMW01.IB', '调出', 1, '20', NULL, '2026-12-24 16:00:00', '2026-12-24 16:00:00', 0),"
                     // 7,8: 临时代码转正债历史已导出调入（两笔，应只取最新 8）
-                    + "(7, 'B003.SH', '旧转正债', 'credit_bond', NULL, NULL, '调入', 1, '20', 1, '2026-12-10 09:00:00', 0),"
-                    + "(8, 'B003.SH', '旧转正债', 'credit_bond', NULL, NULL, '调入', 1, '00', 1, '2026-12-15 09:00:00', 0),"
+                    + "(7, 'B003.SH', '旧转正债', 'credit_bond', NULL, NULL, '调入', 1, '20', 1, '2026-12-10 09:00:00', '2026-12-10 09:00:00', 0),"
+                    + "(8, 'B003.SH', '旧转正债', 'credit_bond', NULL, NULL, '调入', 1, '00', 1, '2026-12-15 09:00:00', NULL, 0),"
                     // 9: 新发债未来上市，历史已导出调入
-                    + "(9, 'B004.SH', '新发债', 'credit_bond', NULL, NULL, '调入', 1, '20', 1, '2026-12-18 09:00:00', 0),"
+                    + "(9, 'B004.SH', '新发债', 'credit_bond', NULL, NULL, '调入', 1, '20', 1, '2026-12-18 09:00:00', '2026-12-18 09:00:00', 0),"
                     // 10: 老债历史已导出调入（超过14天不命中新发债）
-                    + "(10, 'B005.SH', '老债', 'credit_bond', NULL, NULL, '调入', 1, '20', 1, '2026-12-18 09:00:00', 0)");
+                    + "(10, 'B005.SH', '老债', 'credit_bond', NULL, NULL, '调入', 1, '20', 1, '2026-12-18 09:00:00', '2026-12-18 09:00:00', 0)");
             // 在池状态（B003, B004, B005 在池）
             stmt.execute("INSERT INTO ip_pool_status VALUES "
                     + "(1, 1, 'B003.SH', '20', 0),"
@@ -123,9 +123,9 @@ public class HsPoolIncrementExportPersistenceTest {
                     + "(2, 'TMP005.SH', 'B005.SH', 'updated', '2026-11-01 10:00:00', 0)");
             // CRMW 在池表（CRMW01 两条，最新一条 audit_time 更晚；CRMW02 超期）
             stmt.execute("INSERT INTO ip_pool_status_crmw VALUES "
-                    + "(1, 1, 'CRMW01.IB', '凭证1旧', 101, '20', '2026-12-18 08:00:00', '2026-12-18 09:00:00', 0),"
-                    + "(2, 1, 'CRMW01.IB', '凭证1新', 102, '20', '2026-12-22 10:00:00', '2026-12-22 10:00:00', 0),"
-                    + "(3, 1, 'CRMW02.IB', '凭证2', 103, '20', '2026-11-01 10:00:00', '2026-11-01 11:00:00', 0)");
+                    + "(1, 1, 'CRMW01.IB', '凭证1旧', 101, '20', '2026-12-18 08:00:00', '2026-12-18 09:00:00', '2026-12-18 09:00:00', 0),"
+                    + "(2, 1, 'CRMW01.IB', '凭证1新', 102, '20', '2026-12-22 10:00:00', '2026-12-22 10:00:00', '2026-12-22 10:00:00', 0),"
+                    + "(3, 1, 'CRMW02.IB', '凭证2', 103, '20', '2026-11-01 10:00:00', '2026-11-01 11:00:00', '2026-11-01 11:00:00', 0)");
         }
     }
 
@@ -180,7 +180,7 @@ public class HsPoolIncrementExportPersistenceTest {
         assertThat(newBondRows).extracting(HsPoolExportRowDto::getSecurityCode)
                 .containsExactly("B003.SH", "B004.SH");
 
-        // CRMW 在池：命中 CRMW01 且按 audit_time 倒序正确选中 id=2（adjustLogId=102）
+        // CRMW 在池：命中 CRMW01 且按 entry_time 倒序正确选中 id=2（adjustLogId=102）
         List<HsPoolExportRowDto> crmwRows = mapper.queryIncrementCrmwLatestRowList(
                 Collections.singletonList(1L), repeatStart);
         assertThat(crmwRows).hasSize(1);

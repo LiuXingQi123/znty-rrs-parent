@@ -48,8 +48,8 @@
             <if test="adjustTimeStart != null and adjustTimeStart != ''">
                 AND al.submit_time >= #{adjustTimeStart}
             </if>
-            <if test="adjustTimeEndExclusive != null">
-                AND al.submit_time &lt; #{adjustTimeEndExclusive}
+            <if test="adjustTimeEnd != null and adjustTimeEnd != ''">
+                AND al.submit_time &lt;= CONCAT(#{adjustTimeEnd}, ' 23:59:59')
             </if>
             <if test="industryCode != null and industryCode != ''">
                 AND al.industry_code = #{industryCode}

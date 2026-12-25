@@ -1,15 +1,16 @@
 -- ============================================================
--- znty-rrs 存量数据库升级脚本（2026-12-19 ~ 2026-12-24 表结构备注变更及老数据修复）
+-- znty-rrs 存量数据库升级脚本（2026-12-19 ~ 2026-12-25 表结构备注变更及老数据修复）
 -- MySQL version: 8.0.33
 -- 说明：
 --   1. 执行前请先备份 znty_rrs 数据库；按顺序执行即可，也可按需分段执行
---   2. 覆盖 2026-12-19 ~ 2026-12-24 期间 9 张表的字段备注调整（无新增/删除/重命名列）
---   3. 重点修复调库日志表与当前池状态表的 audit_time / entry_time 历史数据，对齐新时间口径：
+--   2. 覆盖 2026-12-19 ~ 2026-12-25 期间 9 张表的字段备注调整（无新增/删除/重命名列）
+--   3. 重点修复调库日志表与当前池状态表的 audit_time / entry_time / submit_time 历史数据，对齐新时间口径：
 --      - ip_adjust_log*.audit_time：最近一次审批处理时间（待审批未处理为空；重提/撤回不变）
---      - ip_adjust_log*.entry_time：仅 audit_status = '20' 且实际出入池时有值，其余状态为空
+--      - ip_adjust_log*.entry_time：仅 audit_status = '20' 且实际出入池时有值，其余状态为空（支撑近 180 天信评报告回填/豁免、简易入库资格、恒生增量主导出时间窗口统一按 entry_time 判断）
 --      - ip_pool_status*.audit_time：修复此前写入漏填的审核时间
---      - ip_pool_status*.entry_time：兜底补齐空值，支撑近 180 天主体分析按实际入库时间判断
---   4. 修复顺序要求：先取步骤表补日志 audit_time → 清空非终审日志 entry_time → 从池状态表回填终审日志 entry_time → 兜底补齐终审日志 audit_time 和 entry_time → 最后补齐池状态表 audit_time 和 entry_time
+--      - ip_pool_status*.entry_time：兜底补齐空值（支撑近 180 天主体分析及恒生 CRMW 重复导出③ 按实际入池时间判断）
+--      - ip_pool_status / ip_pool_status_crmw.submit_time：修复此前 addPoolStatus 误写为 NOW() 的问题，从来源调库日志回填原始提交时间
+--   4. 修复顺序要求：先取步骤表补日志 audit_time → 清空非终审日志 entry_time → 从池状态表回填终审日志 entry_time → 兜底补齐终审日志 audit_time 和 entry_time → 补齐池状态表 audit_time 和 entry_time → 回填 ip_pool_status / ip_pool_status_crmw 原始 submit_time
 --   5. 本脚本为一次性存量升级工具，不参与 ScriptTool 初始化/重置白名单（已登记排除清单）
 -- ============================================================
 
@@ -99,10 +100,10 @@ INNER JOIN (
 SET l.`audit_time` = s.`last_audit_time`
 WHERE l.`audit_time` IS NULL;
 
--- 2. 修复 ip_adjust_log.entry_time：非审批通过（audit_status <> '20'）的记录按新口径清空出入池时间
+-- 2. 修复 ip_adjust_log.entry_time：非审批通过（audit_status != '20'）的记录按新口径清空出入池时间
 UPDATE `ip_adjust_log`
 SET `entry_time` = NULL
-WHERE (`audit_status` IS NULL OR `audit_status` <> '20')
+WHERE (`audit_status` IS NULL OR `audit_status` != '20')
   AND `entry_time` IS NOT NULL;
 
 -- 3. 修复 ip_adjust_log.entry_time：审批通过但为空的记录，优先从 ip_pool_status（含已软删历史）回填
@@ -183,11 +184,27 @@ SET `audit_time` = COALESCE(`entry_time`, `submit_time`, `crte_time`, `updt_time
 WHERE `audit_time` IS NULL
   AND COALESCE(`entry_time`, `submit_time`, `crte_time`, `updt_time`) IS NOT NULL;
 
--- 12. 修复 ip_pool_status_crmw.entry_time：兜底补齐空值
+-- 12. 修复 ip_pool_status_crmw.entry_time：兜底补齐空值（支撑恒生 CRMW 重复导出③ 按实际入池时间判断）
 UPDATE `ip_pool_status_crmw`
 SET `entry_time` = COALESCE(`audit_time`, `submit_time`, `crte_time`, `updt_time`)
 WHERE `entry_time` IS NULL
   AND COALESCE(`audit_time`, `submit_time`, `crte_time`, `updt_time`) IS NOT NULL;
+
+-- 13. 修复 ip_pool_status.submit_time：此前 addPoolStatus 误写为 NOW()，从来源调库日志回填原始提交时间
+UPDATE `ip_pool_status` ips
+INNER JOIN `ip_adjust_log` l
+    ON l.`id` = ips.`adjust_log_id`
+SET ips.`submit_time` = l.`submit_time`
+WHERE l.`submit_time` IS NOT NULL
+  AND (ips.`submit_time` IS NULL OR ips.`submit_time` != l.`submit_time`);
+
+-- 14. 修复 ip_pool_status_crmw.submit_time：此前 addPoolStatus 误写为 NOW()，从来源调库日志回填原始提交时间
+UPDATE `ip_pool_status_crmw` ipc
+INNER JOIN `ip_adjust_log` l
+    ON l.`id` = ipc.`adjust_log_id`
+SET ipc.`submit_time` = l.`submit_time`
+WHERE l.`submit_time` IS NOT NULL
+  AND (ipc.`submit_time` IS NULL OR ipc.`submit_time` != l.`submit_time`);
 
 -- ------------------------------------------------------------
 -- 2.2 基金链路（ip_adjust_log_fund、ip_pool_status_fund）
@@ -210,7 +227,7 @@ WHERE l.`audit_time` IS NULL;
 -- 2. 修复 ip_adjust_log_fund.entry_time：非审批通过记录清空出入池时间
 UPDATE `ip_adjust_log_fund`
 SET `entry_time` = NULL
-WHERE (`audit_status` IS NULL OR `audit_status` <> '20')
+WHERE (`audit_status` IS NULL OR `audit_status` != '20')
   AND `entry_time` IS NOT NULL;
 
 -- 3. 修复 ip_adjust_log_fund.entry_time：审批通过但为空时，优先从 ip_pool_status_fund（含已软删历史）回填
@@ -283,7 +300,7 @@ WHERE l.`audit_time` IS NULL;
 -- 2. 修复 ip_adjust_log_stock.entry_time：非审批通过记录清空出入池时间
 UPDATE `ip_adjust_log_stock`
 SET `entry_time` = NULL
-WHERE (`audit_status` IS NULL OR `audit_status` <> '20')
+WHERE (`audit_status` IS NULL OR `audit_status` != '20')
   AND `entry_time` IS NOT NULL;
 
 -- 3. 修复 ip_adjust_log_stock.entry_time：审批通过但为空时，优先从 ip_pool_status_stock（含已软删历史）回填

@@ -4,7 +4,7 @@
 
 - `hs_pool_full_excel_export`：对应老系统 `ExportStatusToHsJob`，导出指定叶子池当前已生效的非主体证券及 CRMW；普通证券排除主档状态为 D 的记录，独立 CRMW 组合按在池状态导出；未指定 `poolIds` 时导出全部叶子池。
 - `hs_pool_full_including_expired_excel_export`：对应老系统 `ExportStatusToHsJob2`，与上一任务使用相同池范围和 Excel 结构，但普通证券包含已到期数据；独立 CRMW 组合不校验摘牌日。
-- `hs_pool_increment_excel_export`：采用「1 个主查询 + 3 个重复导出查询」结构。主查询按 `export_flag`（`NULL` 或 `!= 1`）导出审批通过的调入/调出事件（排除已失效临时代码）。当 `repeatExportDays`（默认 `14`）`>= 0` 时，额外重复导出：① 近 N 天临时代码转正变动（`rrs_temp_security_code.status='updated'`、`update_time >= N天前00:00`）的历史已导出在池调入记录（`export_flag=1`、`audit_status IN ('00','20')`、`EXISTS ip_pool_status`）；② 近 N 天新发债上市（`rrs_securityinfo.list_date >= 今天-N天`，对齐老系统无上界）的历史已导出在池调入记录；③ 近 N 天提交的 CRMW 在池记录（`ip_pool_status_crmw.submit_time >= N天前00:00`，不限 `export_flag`/`adjust_mode`）。合并后按 `(poolId, securityCode, operationType)` 对重复导出行去重；主文件写入并替换成功后，按每批 500 条将**实际写入 Excel 行**的来源调库日志 `export_flag` 回填为 `1`（失败不回填）。启用前须先将存量 `ip_adjust_log.export_flag` 初始化为 `1`。
+- `hs_pool_increment_excel_export`：采用「1 个主查询 + 3 个重复导出查询」结构。主查询按 `export_flag`（`NULL` 或 `!= 1`）导出审批通过的调入/调出事件（排除已失效临时代码）。当 `repeatExportDays`（默认 `14`）`>= 0` 时，额外重复导出：① 近 N 天临时代码转正变动（`rrs_temp_security_code.status='updated'`、`update_time >= N天前00:00`）的历史已导出在池调入记录（`export_flag=1`、`audit_status IN ('00','20')`、`EXISTS ip_pool_status`）；② 近 N 天新发债上市（`rrs_securityinfo.list_date >= 今天-N天`，对齐老系统无上界）的历史已导出在池调入记录；③ 近 N 天入池的 CRMW 在池记录（`ip_pool_status_crmw.entry_time >= N天前00:00`，不限 `export_flag`/`adjust_mode`，同凭证按 `entry_time DESC, id DESC` 取最新）。合并后按 `(poolId, securityCode, operationType)` 对重复导出行去重；主文件写入并替换成功后，按每批 500 条将**实际写入 Excel 行**的来源调库日志 `export_flag` 回填为 `1`（失败不回填）。启用前须先将存量 `ip_adjust_log.export_flag` 初始化为 `1`。
 - 三个任务均使用五列表头：证券名称、证券代码、操作类型、市场名称、备注；调出操作类型写“删除”，备注留空。市场名称列先按 `HsMarketCode` 映射基础市场编码，再按老系统恒生导出规则转为最终写入值：沪市 `1`、深市 `2`、港交所 `o`（`3 --> o`）、银行间 `5`（`4 --> 5`）、场外 `6`（`5 --> 6`）、北交所 `r`（`6 --> r`）、境外债 `400`、QDII 及其他市场 `99999`，市场缺失或未知时兜底输出 `0` 并记过程 `WARN` 日志、不阻断整份导出；证券代码去掉首个 `.` 及其后的市场后缀，按实际在池记录或日志中的代码及所属市场输出，不再次展开同券其他市场代码。
 - 恒生池名称支持用竖线拆分多个 Sheet；名称超过 31 位截断，同名 Sheet 合并追加并写过程警告日志。老系统页面手动导出会合并同名 Sheet，但老系统定时任务未做重名判断、直接创建时可能抛异常；新系统采用页面导出的容错方式。
 - 增量任务已预留交易日日期列表入口；当前列表固定为空，表示尚未启用过滤，因此交易日和非交易日均正常执行。交易日数据源、查询异常策略和非交易日强制执行配置后续确认。
@@ -359,7 +359,7 @@ Demo 的「任务说明」保存在 `sys_scheduled_task.description`，最多 50
 
 1. `poolIds` 指定质押黑名单扫描池，默认 `[17]`；当前按目标池精确匹配，不自动展开子池。
 2. 时间窗口为左闭右开 `[windowStart, currentStart)`：后续执行用本任务最近一次成功执行的 `start_time` 作下界，首次执行从当天 `00:00:00` 开始。
-3. 扫描 `ip_adjust_log.audit_status='20'`、未删除且 `audit_time` 位于窗口内的债券/主体调入调出流水。债券须关联证券主档、状态不为 D，且摘牌日为 NULL 或晚于当天。查询候选后，由 `ExcelPoolExclusionService` 批量识别来源，任务在 Java 按流水 ID 排除 Excel 导入、同批配套及 Excel 主体跟随流水。
+3. 扫描 `ip_adjust_log.audit_status='20'`、未删除且 `entry_time` 位于窗口内的债券/主体调入调出流水。债券须关联证券主档、状态不为 D，且摘牌日为 NULL 或晚于当天。查询候选后，由 `ExcelPoolExclusionService` 批量识别来源，任务在 Java 按流水 ID 排除 Excel 导入、同批配套及 Excel 主体跟随流水。
 4. 候选包含证券/主体名称、代码、发行主体、目标池、调整方向和审核时间，写入任务过程日志。
 5. 无增量时仍构造“当日无增量调整”消息，保持老系统每日提醒语义。
 6. 当前 `ScheduledReminderDeliveryService` 明确返回 `delivered=false`，不执行外部发送；接入邮件/站内信时只替换该投递服务。

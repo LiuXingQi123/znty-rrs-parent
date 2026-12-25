@@ -39,7 +39,7 @@ public class StockPoolAdjustHistoryService {
      * 分页查询股票池调整历史列表
      *
      * 执行顺序：
-     * 1. 将结束日期转换为次日零点的排他上限，再分页查询股票池调整历史
+     * 1. 分页查询股票池调整历史
      * 2. 回填投资池全路径名称
      * 3. 返回本页记录和查询总条数
      *
@@ -50,8 +50,7 @@ public class StockPoolAdjustHistoryService {
         if (Boolean.TRUE.equals(req.getMyStocks())) {
             req.setCurrentUserId(StockQueryFilterHelper.requireUserId(req.getCurrentUserId()));
         }
-        // 1. 将结束日期转换为次日零点的排他上限，再分页查询股票池调整历史
-        req.setAdjustTimeEndExclusive(StockQueryFilterHelper.endExclusive(req.getAdjustTimeStart(), req.getAdjustTimeEnd()));
+        // 1. 分页查询股票池调整历史
         PageHelper.startPage(req.getPageIndex(), req.getPageSize());
         List<StockPoolAdjustHistoryDto> list = stockPoolAdjustHistoryMapper.queryStockPoolAdjustHistoryPage(req);
         // 2. 回填投资池全路径名称
@@ -78,7 +77,6 @@ public class StockPoolAdjustHistoryService {
             req.setCurrentUserId(StockQueryFilterHelper.requireUserId(req.getCurrentUserId()));
         }
         // 1. 复用列表 SQL 查询全部命中记录，不受当前分页限制
-        req.setAdjustTimeEndExclusive(StockQueryFilterHelper.endExclusive(req.getAdjustTimeStart(), req.getAdjustTimeEnd()));
         List<StockPoolAdjustHistoryDto> list = stockPoolAdjustHistoryMapper.queryStockPoolAdjustHistoryPage(req);
         // 2. 回填投资池全路径名称，保证导出与页面展示一致
         fillPoolFullName(list);

@@ -593,6 +593,7 @@
           AND ips.target_pool_id = #{targetPoolId}
           AND ips.audit_status = '20'
           AND ips.is_deleted = 0
+        ORDER BY ips.id DESC
         LIMIT 1
     </select>
 
@@ -727,7 +728,7 @@
         WHERE l.audit_status = '20'
           AND l.adjust_mode = '调入'
           AND l.is_deleted = 0
-          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL 180 DAY)
+          AND l.entry_time >= DATE_SUB(NOW(), INTERVAL 180 DAY)
           AND l.security_code IN (
               SELECT si.wind_code FROM rrs_securityinfo si
               WHERE si.issuer_code = (SELECT issuer_code FROM rrs_securityinfo WHERE wind_code = #{securityCode} LIMIT 1)
@@ -749,7 +750,7 @@
         WHERE l.audit_status = '20'
           AND l.adjust_mode = '调入'
           AND l.is_deleted = 0
-          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL 180 DAY)
+          AND l.entry_time >= DATE_SUB(NOW(), INTERVAL 180 DAY)
           AND l.security_code = #{securityCode}
           AND EXISTS (
               SELECT 1
@@ -759,7 +760,7 @@
                 AND a.is_deleted = 0
                 AND a.attachment_category IN ('credit_report_in', 'credit_report_out', 'credit_report_hand')
           )
-        ORDER BY l.crte_time DESC
+        ORDER BY l.entry_time DESC
                  , l.id DESC
         LIMIT 1
     </select>
@@ -771,7 +772,7 @@
         WHERE l.audit_status = '20'
           AND l.adjust_mode = '调入'
           AND l.is_deleted = 0
-          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL 180 DAY)
+          AND l.entry_time >= DATE_SUB(NOW(), INTERVAL 180 DAY)
           AND l.security_code IN (
               SELECT si.wind_code
               FROM rrs_securityinfo si
@@ -790,7 +791,7 @@
                 AND a.is_deleted = 0
                 AND a.attachment_category IN ('credit_report_in', 'credit_report_out', 'credit_report_hand')
           )
-        ORDER BY l.crte_time DESC
+        ORDER BY l.entry_time DESC
                  , l.id DESC
         LIMIT 1
     </select>
@@ -1039,7 +1040,7 @@
             #{securityCode}, #{securityShortName}, #{securityType}, #{crmwName}, #{crmwScode}, #{crmwMktcode}
             , #{crmwStype}, #{adjustType}, #{adjustMode}, #{adjustBatchNo}, #{adjustLogId}, #{targetPoolId}
             , #{targetPoolName}, #{poolType}, #{flowId}, #{flowKey}, #{flowType}, #{auditStatus}
-            , #{adjusterId}, #{adjusterName}, #{adjustReason}, #{adjustAdvice}, NOW(), NOW()
+            , #{adjusterId}, #{adjusterName}, #{adjustReason}, #{adjustAdvice}, #{submitTime}, NOW()
             , NOW(), 0, NOW(), NOW()
         )
     </insert>
@@ -1062,6 +1063,7 @@
         WHERE ps.security_code = #{securityCode}
           AND ps.audit_status = '20'
           AND ps.is_deleted = 0
+          <!-- 文案隐式依赖：须与 ScheduledAdjustLogHelper.EXCEL_COMPANY_FOLLOW_TAG / ExcelPoolExclusionMapper.xml 保持一致 -->
           AND (COALESCE(ps.adjust_reason, '') LIKE '【任务名称：%】【主体跟随】（%【Excel主体跟随】%' OR ps.adjust_batch_no IN (
               SELECT src.adjust_batch_no
               FROM ip_adjust_log src
@@ -1082,6 +1084,7 @@
           AND target_pool_id = #{targetPoolId}
           AND audit_status = '20'
           AND is_deleted = 0
+          <!-- 文案隐式依赖：须与 ScheduledAdjustLogHelper.EXCEL_COMPANY_FOLLOW_TAG / ExcelPoolExclusionMapper.xml 保持一致 -->
           AND COALESCE(adjust_reason, '') NOT LIKE '【任务名称：%】【主体跟随】（%【Excel主体跟随】%'
           AND NOT EXISTS (
               SELECT 1

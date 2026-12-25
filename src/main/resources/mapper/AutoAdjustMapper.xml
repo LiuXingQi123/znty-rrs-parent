@@ -582,6 +582,7 @@
           AND ps.adjust_mode = '调入'
           AND COALESCE(bond.abs_flag, 0) != 1
           AND bond.issuer_code IS NOT NULL
+          <!-- 文案与批次号隐式依赖：修改定时调库原因模板或 BOND/COMP 前缀时须同步更新此处及 ExcelPoolExclusionMapper.xml -->
           AND ((ps.adjust_type = '自动调整'
                  AND (ps.adjust_reason LIKE '【任务名称：%】【主体跟随】（%'
                       OR (ps.adjust_batch_no LIKE 'BOND%'

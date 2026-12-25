@@ -82,6 +82,8 @@ import javax.annotation.Resource;
 import java.math.BigDecimal;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -4331,7 +4333,7 @@ public class CrmwPoolAdjustService {
      * 执行顺序：
      * 1. 确认目标池配置了冻结天数
      * 2. 读取入池生效时间，缺失时生成提示
-     * 3. 用生效时间加冻结天数，与当前时间比较
+     * 3. 按自然日计算入池天数，未满冻结天数则阻断调出
      *
      * @param ctx 当前组合和目标池的校验数据
      * @return 入池时间缺失或仍在冻结期的提示，符合时为 null
@@ -4347,10 +4349,10 @@ public class CrmwPoolAdjustService {
         if (entryTime == null) {
             return "证券入池生效时间缺失";
         }
-        // 3. 计算冻结期截止时间 = 入池时间 + N 天
-        long frozenMs = pool.getFrozenPeriodIn() * 24L * 60L * 60L * 1000L;
-        Date frozenDeadline = new Date(entryTime.getTime() + frozenMs);
-        if (new Date().before(frozenDeadline)) {
+        // 3. 按自然日计算入池天数，未满冻结天数则阻断调出
+        LocalDate entryDate = entryTime.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        long days = ChronoUnit.DAYS.between(entryDate, LocalDate.now());
+        if (days < pool.getFrozenPeriodIn()) {
             return "证券仍在目标投资池冻结期内";
         }
         return null;

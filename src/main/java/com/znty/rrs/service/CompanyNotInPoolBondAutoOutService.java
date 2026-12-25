@@ -407,7 +407,7 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
                 bond.setAdjusterName(AUTO_ADJUSTER_NAME);
                 String reason = ScheduledAdjustLogHelper.appendDetails(ScheduledAdjustLogHelper.taskLabel(taskName),
                         ScheduledAdjustLogHelper.issuerDetail(bond),
-                        bond.isExcelCompanyAdjustment() ? "依据：主体Excel调出（主体依据池 " + companyPoolIds + "）"
+                        bond.isExcelCompanyAdjustment() ? ScheduledAdjustLogHelper.EXCEL_COMPANY_OUT_BASIS_PREFIX + "主体依据池 " + companyPoolIds + "）"
                                 : "主体未在任一依据池：" + companyPoolIds);
                 bond.setAdjustReason(reason);
                 String batchNo = batchNoContext.resolveBondBatchNo(

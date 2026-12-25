@@ -28,6 +28,7 @@
                 AND src.audit_status = '20'
                 AND src.is_deleted = 0
           )
+          <!-- 文案隐式依赖：须与 ScheduledAdjustLogHelper.EXCEL_COMPANY_FOLLOW_TAG / SecurityPoolAdjustMapper.xml 保持一致 -->
           <if test="includeCompanyFollow">
               OR ps.adjust_reason LIKE '【任务名称：%】【主体跟随】（%【Excel主体跟随】%'
           </if>
@@ -65,6 +66,7 @@
         <foreach collection="adjustLogIds" item="id" open="(" separator="," close=")">
             #{id}
         </foreach>
+          <!-- 文案隐式依赖：须与 ScheduledAdjustLogHelper.EXCEL_COMPANY_FOLLOW_TAG / EXCEL_COMPANY_OUT_BASIS_PREFIX 保持一致 -->
           AND (al.adjust_type = 'Excel导入'
                OR al.adjust_reason LIKE '【任务名称：%】【主体跟随】（%【Excel主体跟随】%'
                OR al.adjust_reason LIKE '%依据：主体Excel调出（%'

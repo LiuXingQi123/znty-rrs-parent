@@ -8,7 +8,7 @@
         读取证券主档和池状态，查找发行主体未在指定主体池的债券
     -->
 
-    <!-- 查询质押黑名单库增量调库：审批通过、审核时间落在本次水位窗口、范围限债券和主体 -->
+    <!-- 查询质押黑名单库增量调库：审批通过、出入池时间落在本次水位窗口、范围限债券和主体 -->
     <select id="queryPledgeBlacklistIncrementList"
             resultType="com.znty.rrs.entity.schedule.BondReminderDto">
         SELECT al.id record_id
@@ -32,14 +32,14 @@
         <foreach collection="poolIds" item="poolId" open="(" separator="," close=")">
             #{poolId}
         </foreach>
-          AND al.audit_time >= #{windowStart}
-          AND al.audit_time &lt; #{windowEnd}
+          AND al.entry_time >= #{windowStart}
+          AND al.entry_time &lt; #{windowEnd}
           AND (
               dst.category_type = 'company'
               OR (si.security_status != 'D'
                   AND (si.delist_date IS NULL OR si.delist_date > DATE_FORMAT(CURDATE(), '%Y%m%d')))
           )
-        ORDER BY al.audit_time ASC
+        ORDER BY al.entry_time ASC
                 , al.id ASC
     </select>
 

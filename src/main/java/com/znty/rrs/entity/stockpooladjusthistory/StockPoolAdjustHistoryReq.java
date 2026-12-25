@@ -4,8 +4,6 @@ import lombok.Data;
 import com.znty.rrs.common.PageRequest;
 import lombok.EqualsAndHashCode;
 import java.util.List;
-import java.time.LocalDateTime;
-import com.fasterxml.jackson.annotation.JsonIgnore;
 
 /**
  * 股票池调整历史筛选条件
@@ -46,8 +44,4 @@ public class StockPoolAdjustHistoryReq extends PageRequest {
 
     /** 当前用户 ID */
     private String currentUserId;
-
-    /** 服务计算的截止日次日零点 */
-    @JsonIgnore
-    private LocalDateTime adjustTimeEndExclusive;
 }

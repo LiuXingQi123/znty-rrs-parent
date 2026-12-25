@@ -18,6 +18,18 @@ import java.util.function.Supplier;
  */
 final class ScheduledAdjustLogHelper {
 
+    /**
+     * Excel 主体跟随入池原因标记
+     * 修改时须同步检查 ExcelPoolExclusionMapper.xml、SecurityPoolAdjustMapper.xml 的 LIKE 匹配
+     */
+    static final String EXCEL_COMPANY_FOLLOW_TAG = "【Excel主体跟随】";
+
+    /**
+     * 主体 Excel 调出触发债券跟随出池的原因依据前缀
+     * 修改时须同步检查 ExcelPoolExclusionMapper.xml 的 LIKE 匹配
+     */
+    static final String EXCEL_COMPANY_OUT_BASIS_PREFIX = "依据：主体Excel调出（";
+
     /** 当前调度线程执行的任务名称，供共享业务方法记录调库来源 */
     private static final ThreadLocal<String> TASK_NAME = new ThreadLocal<>();
 

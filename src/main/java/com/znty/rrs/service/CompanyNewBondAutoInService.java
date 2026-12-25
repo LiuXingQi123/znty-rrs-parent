@@ -483,7 +483,7 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
                 ScheduledAdjustLogHelper.issuerDetail(bond), "依据池ID：" + mapping.sourcePoolId,
                 ScheduledAdjustLogHelper.poolDetail("主体所在池", mapping.sourcePool, mapping.sourcePoolId));
         if (bond.isExcelCompanyAdjustment()) {
-            reason = ScheduledAdjustLogHelper.appendDetails(reason, "【Excel主体跟随】");
+            reason = ScheduledAdjustLogHelper.appendDetails(reason, ScheduledAdjustLogHelper.EXCEL_COMPANY_FOLLOW_TAG);
         }
         if (bond.getTriggerCompanyCode() != null) {
             reason = ScheduledAdjustLogHelper.appendDetails(reason, "联动触发主体：" + bond.getTriggerCompanyCode());

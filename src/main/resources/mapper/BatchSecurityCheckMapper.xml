@@ -533,7 +533,7 @@
           AND TRIM(snap.issuer_analysis) != ''
     </select>
 
-    <!-- 查询满足同发行人信评报告豁免条件的主体，按调入日志创建时间筛选，起点为从当前时刻往前推180天 -->
+    <!-- 查询满足同发行人信评报告豁免条件的主体，按调入日志出入池时间筛选，起点为从当前时刻往前推180天 -->
     <select id="queryReportExemptIssuers" resultType="java.lang.String">
         SELECT DISTINCT si.issuer_code
         FROM ip_adjust_log l
@@ -541,7 +541,7 @@
         WHERE l.audit_status = '20'
           AND l.adjust_mode = '调入'
           AND l.is_deleted = 0
-          AND l.crte_time >= DATE_SUB(NOW(), INTERVAL 180 DAY)
+          AND l.entry_time >= DATE_SUB(NOW(), INTERVAL 180 DAY)
           AND si.issuer_code IN
         <foreach collection="companyCodes" item="code" open="(" separator="," close=")">
             #{code}
