@@ -35,6 +35,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 外评非AA-及以下主体自动出池（仅主体）
@@ -198,11 +199,13 @@ public class CompanyOuterRatingNotAaMinusAutoOutService implements RrsScheduledT
      * 按目标池将不再满足黑名单三项条件的主体自动出池
      *
      * 执行顺序：
-     * 1. 读取认可外评机构和目标池配置
-     * 2. 查询并复核主体出池候选
-     * 3. 逐个检查主体限制条件并处理主体出池
-     * 4. 主体出池成功后处理同池旗下债券
-     * 5. 汇总目标池处理结果
+     * 1. 读取认可外评机构
+     * 2. 读取扩展参数
+     * 3. 合并参数池和关系配置绑定池
+     * 4. 构建池信息映射并解析额外拦截池
+     * 5. 读取全量池关系配置
+     * 6. 一次读取全部目标池的外评候选主体并按目标池分组
+     * 7. 逐个目标池复核留池条件与调出限制，写入出池日志并汇总结果
      *
      * @param taskName 任务展示名称
      * @param detail 过程日志
@@ -235,7 +238,11 @@ public class CompanyOuterRatingNotAaMinusAutoOutService implements RrsScheduledT
         // 5. 读取全量池关系，供调出限制池校验
         List<PoolRelationBo> allRelations = securityPoolAdjustMapper.queryAllPoolRelationList();
         AutoOutSummary summary = new AutoOutSummary();
-        // 6. 逐个目标池查询和处理主体
+        // 6. 一次读取本轮全部目标池的外评候选主体，按目标池分组
+        Map<Long, List<ScheduledAdjustCandidateDto>> companiesByPool =
+                autoAdjustMapper.queryCompanyByNotLowOuterRatingInPool(poolIds, limitPoolIds, agencyCodes).stream()
+                        .collect(Collectors.groupingBy(ScheduledAdjustCandidateDto::getTargetPoolId));
+        // 7. 逐个目标池处理主体
         for (Long poolId : poolIds) {
             InvestmentPoolBo pool = poolMap.get(poolId);
             if (pool == null) {
@@ -247,9 +254,8 @@ public class CompanyOuterRatingNotAaMinusAutoOutService implements RrsScheduledT
             // 读取当前目标池的调出限制池
             List<Long> outRestrictPoolIds = AutoAdjustRestrictHelper.resolveRelationPoolIds(
                     poolId, RelationType.OUT_RESTRICT.getCode(), allRelations);
-            // 查询满足外评条件的主体候选
-            List<ScheduledAdjustCandidateDto> companies = autoAdjustMapper.queryCompanyByNotLowOuterRatingInPool(
-                    poolId, limitPoolIds, agencyCodes);
+            // 从本轮批量查询结果取当前目标池候选主体
+            List<ScheduledAdjustCandidateDto> companies = companiesByPool.getOrDefault(poolId, Collections.emptyList());
             // 排除直接或同批经 Excel 入池的主体状态
             companies = ExcelPoolExclusionService.excludeProtectedRows(companies, protectedStatusIds);
             // 使用统一规则复核主体三项条件

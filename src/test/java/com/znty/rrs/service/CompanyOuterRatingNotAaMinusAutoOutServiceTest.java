@@ -96,12 +96,13 @@ public class CompanyOuterRatingNotAaMinusAutoOutServiceTest {
         when(investmentPoolMapper.queryPoolList()).thenReturn(Collections.singletonList(pool));
 
         ScheduledAdjustCandidateDto company = new ScheduledAdjustCandidateDto();
+        company.setTargetPoolId(17L);
         company.setSecurityCode("C90001");
         company.setSecurityShortName("某高评级公司");
         company.setSecurityType("company");
         company.setOuterRating("AAA");
         when(autoAdjustMapper.queryCompanyByNotLowOuterRatingInPool(
-                eq(17L), eq(Collections.<Long>emptyList()), any(List.class)))
+                eq(Collections.singletonList(17L)), eq(Collections.<Long>emptyList()), any(List.class)))
                 .thenReturn(Collections.singletonList(company));
         when(securityPoolAdjustMapper.addAdjustLog(any(IpAdjustLogBo.class))).thenAnswer(invocation -> {
             IpAdjustLogBo log = (IpAdjustLogBo) invocation.getArguments()[0];
@@ -182,7 +183,7 @@ public class CompanyOuterRatingNotAaMinusAutoOutServiceTest {
         pool.setPoolName("黑名单质押库");
         when(investmentPoolMapper.queryPoolList()).thenReturn(Collections.singletonList(pool));
         when(autoAdjustMapper.queryCompanyByNotLowOuterRatingInPool(
-                eq(17L), any(List.class), any(List.class)))
+                eq(Collections.singletonList(17L)), any(List.class), any(List.class)))
                 .thenReturn(Collections.<ScheduledAdjustCandidateDto>emptyList());
 
         ScheduledTaskResult result = service.execute();
@@ -221,10 +222,11 @@ public class CompanyOuterRatingNotAaMinusAutoOutServiceTest {
         when(investmentPoolMapper.queryPoolList()).thenReturn(Collections.singletonList(pool));
 
         ScheduledAdjustCandidateDto company = new ScheduledAdjustCandidateDto();
+        company.setTargetPoolId(17L);
         company.setSecurityCode("C90001");
         company.setOuterRating("AAA");
         when(autoAdjustMapper.queryCompanyByNotLowOuterRatingInPool(
-                eq(17L), any(List.class), any(List.class)))
+                eq(Collections.singletonList(17L)), any(List.class), any(List.class)))
                 .thenReturn(Collections.singletonList(company));
         when(autoAdjustMapper.queryCompanyInPool("C90001", PledgeBlacklistRuleService.FORBIDDEN_POOL_ID))
                 .thenReturn(true);

@@ -130,17 +130,17 @@ public interface AutoAdjustMapper {
             @Param("agencyCodes") List<String> agencyCodes);
 
     /**
-     * 查询目标池内近一年认可外评孰低高于 AA- 的生效主体
+     * 批量查询多个目标池内近一年认可外评孰低高于 AA- 的生效主体
      *
      * 近一年没有有效认可外评的主体不返回
      *
-     * @param poolId 主体调出的目标池 ID
+     * @param poolIds 主体调出的目标池 ID 集合，不能为空
      * @param limitPoolIds 额外拦截池 ID，为空时不检查额外拦截池
      * @param agencyCodes 认可评级机构代码
-     * @return 带孰低外评的待调出主体候选
+     * @return 带目标池 ID 和孰低外评的待调出主体候选
      */
     List<ScheduledAdjustCandidateDto> queryCompanyByNotLowOuterRatingInPool(
-            @Param("poolId") Long poolId,
+            @Param("poolIds") Collection<Long> poolIds,
             @Param("limitPoolIds") List<Long> limitPoolIds,
             @Param("agencyCodes") List<String> agencyCodes);
 
