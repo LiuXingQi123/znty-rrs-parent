@@ -6,7 +6,7 @@
 --   2. 覆盖 2026-12-19 ~ 2026-12-25 期间 9 张表的字段备注调整（无新增/删除/重命名列）
 --   3. 重点修复调库日志表与当前池状态表的 audit_time / entry_time / submit_time 历史数据，对齐新时间口径：
 --      - ip_adjust_log*.audit_time：最近一次审批处理时间（待审批未处理为空；重提/撤回不变）
---      - ip_adjust_log*.entry_time：仅 audit_status = '20' 且实际出入池时有值，其余状态为空（支撑近 180 天信评报告回填/豁免、简易入库资格、恒生增量主导出、质押黑名单库每日增量提醒时间窗口统一按 entry_time 判断）
+--      - ip_adjust_log*.entry_time：仅 audit_status = '20' 且实际出入池时有值，其余状态为空（支撑近 180 天信评报告回填/豁免、简易入库资格、恒生增量主导出、恒生重复导出①② 优先排序、质押黑名单库每日增量提醒及 Excel 排除决策先后比较统一按 entry_time 判断）
 --      - ip_pool_status*.audit_time：修复此前写入漏填的审核时间
 --      - ip_pool_status*.entry_time：兜底补齐空值（支撑近 180 天主体分析及恒生 CRMW 重复导出③ 按实际入池时间判断）；并对齐临时代码转正 CRMW 状态表的 entry_time
 --      - ip_pool_status / ip_pool_status_crmw.submit_time：修复此前 addPoolStatus 及批量直通入池 SQL 误写为 NOW() 的问题，从来源调库日志回填原始提交时间
@@ -58,25 +58,25 @@ ALTER TABLE `ip_pool_status_crmw`
 
 -- 6. ip_adjust_log_fund（基金调库记录表）
 ALTER TABLE `ip_adjust_log_fund`
-    MODIFY COLUMN `audit_time` DATETIME DEFAULT NULL COMMENT '审核时间（最近一次审批处理时间：创建待审批时为空；直通/自动调库/代码转换/中间通过/驳回/终审通过时写入；发起人重新提交或撤回时保持不变）';
+    MODIFY COLUMN `audit_time` DATETIME DEFAULT NULL COMMENT '审核时间（最近一次审批处理时间：创建待审批时为空；直通/临时代码转正/中间通过/驳回/终审通过时写入；发起人重新提交或撤回时保持不变）';
 
 ALTER TABLE `ip_adjust_log_fund`
     MODIFY COLUMN `entry_time` DATETIME DEFAULT NULL COMMENT '出入池时间（仅审批通过且实际执行入池或出池时写入；其余状态为空）';
 
 -- 7. ip_pool_status_fund（基金当前池状态表）
 ALTER TABLE `ip_pool_status_fund`
-    MODIFY COLUMN `audit_time` DATETIME DEFAULT NULL COMMENT '审核时间（生效审批通过时间）';
+    MODIFY COLUMN `audit_time` DATETIME DEFAULT NULL COMMENT '审核时间（生效审批通过时间：直通/临时代码转正/终审通过时写入）';
 
 -- 8. ip_adjust_log_stock（股票调库记录表）
 ALTER TABLE `ip_adjust_log_stock`
-    MODIFY COLUMN `audit_time` DATETIME DEFAULT NULL COMMENT '审核时间（最近一次审批处理时间：创建待审批时为空；直通/自动调库/代码转换/中间通过/驳回/终审通过时写入；发起人重新提交或撤回时保持不变）';
+    MODIFY COLUMN `audit_time` DATETIME DEFAULT NULL COMMENT '审核时间（最近一次审批处理时间：创建待审批时为空；直通/中间通过/驳回/终审通过时写入；发起人重新提交或撤回时保持不变）';
 
 ALTER TABLE `ip_adjust_log_stock`
     MODIFY COLUMN `entry_time` DATETIME DEFAULT NULL COMMENT '出入池时间（仅审批通过且实际执行入池或出池时写入；其余状态为空）';
 
 -- 9. ip_pool_status_stock（股票当前池状态表）
 ALTER TABLE `ip_pool_status_stock`
-    MODIFY COLUMN `audit_time` DATETIME DEFAULT NULL COMMENT '审核时间（生效审批通过时间）';
+    MODIFY COLUMN `audit_time` DATETIME DEFAULT NULL COMMENT '审核时间（生效审批通过时间：直通/终审通过时写入）';
 
 -- ============================================================
 -- 二、存量老数据修复（重点：audit_time / entry_time 时间口径修复）
