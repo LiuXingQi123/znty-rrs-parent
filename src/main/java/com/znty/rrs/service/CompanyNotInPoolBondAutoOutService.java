@@ -65,7 +65,7 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
     private static final String AUTO_ADJUSTER_NAME = "系统";
 
     /** 数据库未提供名称时使用的任务名称 */
-    private static final String DEFAULT_TASK_NAME = "出池主体旗下债券自动出池（仅债券）";
+    private static final String DEFAULT_TASK_NAME = "出池主体旗下债券自动出池（排除ABS债，默认排除crmw类型）（ip_pool_status）（仅债券）";
 
     /** 解析同池和跨池的扫描范围参数 */
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
@@ -81,19 +81,18 @@ public class CompanyNotInPoolBondAutoOutService implements RrsScheduledTask {
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：债券在 16（观察池）、发行主体不在 15（债券禁止库）时，债券从 16（观察池）自动调出\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "组合写法：<code>{\"poolIds\":[15],\"mappings\":[{\"bondPoolId\":16,\"companyPoolId\":15}]}</code>\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：同时检查两组关系：债券在 15（债券禁止库）且主体不在 15（债券禁止库）时出池；以及债券在 16（观察池）且主体不在 15（债券禁止库）时出池\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "poolIds（债券当前所在池 + 主体应在池）：可选；债券在这些池内、但发行主体不在同一池时，债券从该池出库；可填写多个数字 ID\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "mappings（跨池出池映射）：可选；用于债券当前所在池与主体应在池不一致的场景，可配置多组\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "bondPoolId（债券当前所在池）：扫描该池内的债券；命中条件后，债券从该池出库\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "companyPoolId（主体应在池）：用于检查债券发行主体是否仍在该池；主体不在该池时，债券才出库\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "excludePoolIds（排除池 ID）：可选数字数组，例如 <code>{\"excludePoolIds\":[16,23]}</code>；命中的目标债券池即使在参数、关系配置或自动并入范围内也会跳过\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "excludeSecurityTypes（排除证券类型）：可选字符串数组，配置页默认预填 <code>[\"crmw\"]</code>；例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型；未传或传 <code>[]</code> 时后端不排除\n"
+                    + "excludePoolIds（排除池 ID）：可选数字数组，例如 <code>{\"excludePoolIds\":[16,23]}</code>；命中的目标债券池即使在参数、关系配置或自动并入范围内也会跳过\n"
+                    + "excludeSecurityTypes（排除证券类型）：可选字符串数组，配置页默认预填 <code>[\"crmw\"]</code>；例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型；未传或传 <code>[]</code> 时后端不排除\n"
+                    + "poolIds（债券当前所在池 + 主体应在池）：可选；债券在这些池内、但发行主体不在同一池时，债券从该池出库；可填写多个数字 ID\n"
+                    + "mappings（跨池出池映射）：可选；用于债券当前所在池与主体应在池不一致的场景，可配置多组\n"
+                    + "bondPoolId（债券当前所在池）：mappings 子字段，扫描该池内的债券；命中条件后，债券从该池出库\n"
+                    + "companyPoolId（主体应在池）：mappings 子字段，用于检查债券发行主体是否仍在该池；主体不在该池时，债券才出库\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "关系配置：在投资池「自动调出规则」中绑定本任务的池，会按同池映射并入扫描范围\n"
                     + "扫描范围：扩展参数 poolIds/mappings 与投资池关系配置绑定本任务的池（按同池映射）取并集；并集为空时本轮失败\n"
                     + "处理规则：对可识别的主体跟随入池记录，目标池有生效的主体 Excel 调出或所有映射依据均失效时撤销\n"
                     + "类型范围：普通债和 CRMW；排除退市债和 ABS\n"
                     + "CRMW 说明：仅调出 CRMW 证券在普通池的 ip_pool_status，不操作 CRMW 组合状态表\n"
-                    + "范围说明：遵守调出限制池、调出互斥和在途流程；保留其他来源入池记录\n"
-                    + "参数格式错误时，本轮任务失败";
+                    + "范围说明：遵守调出限制池、调出互斥和在途流程；保留其他来源入池记录";
 
     /** 扫描主体下的跟随入池记录并读取出池保护数据 */
     @Resource

@@ -76,7 +76,7 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
     private static final String AUTO_ADJUSTER_NAME = "系统";
 
     /** 任务默认展示名称（名称即口径提示：ABS 债已整体移出本任务） */
-    private static final String DEFAULT_TASK_NAME = "在池主体旗下债券自动入池（已排除ABS债）（仅债券）";
+    private static final String DEFAULT_TASK_NAME = "在池主体旗下债券自动入池（排除ABS债，默认排除crmw类型）（ip_pool_status）（仅债券）";
 
     /** 解析 param_json 用 */
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
@@ -96,14 +96,14 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：主体在 15（债券禁止库）时，旗下符合条件的债券自动调入 16（观察池）\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "组合写法：<code>{\"poolIds\":[15],\"mappings\":[{\"companyInPoolId\":16,\"bondTargetPoolId\":15}]}</code>\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：同时执行两组映射：15（债券禁止库）主体的债券入 15（债券禁止库）；16（观察池）主体的债券入 15（债券禁止库）\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "poolIds（主体所在池 + 债券入池目标池）：可选；主体在这些池内时，旗下债券自动入同一个池；poolIds 可填写多个数字 ID\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "poolId（主体所在池 + 债券入池目标池）：可选；与 poolIds 作用相同，但仅配置一个池 ID\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "mappings（跨池入池映射）：可选；用于主体所在池与债券入池目标池不一致的场景，可配置多组\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "companyInPoolId（主体所在池）：主体必须已在该池内，才扫描其旗下债券\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "bondTargetPoolId（债券入池目标池）：上述主体旗下符合条件的债券将自动写入该池\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "maturityOffsetDays（到期日期偏移天数）：可选，不配置时不按摘牌日过滤；配置时须为 int 范围内的整数（允许 0 和负数），摘牌日早于数据库当前日期减去该天数时跳过（Excel 主体依据跳过该条件）\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "excludePoolIds（排除池 ID）：可选数字数组，例如 <code>{\"excludePoolIds\":[16,23]}</code>；命中的目标债券池即使在参数、关系配置或自动并入范围内也会跳过\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "excludeSecurityTypes（排除证券类型）：可选字符串数组，配置页默认预填 <code>[\"crmw\"]</code>；例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型；未传或传 <code>[]</code> 时后端不排除\n"
+                    + "excludePoolIds（排除池 ID）：可选数字数组，例如 <code>{\"excludePoolIds\":[16,23]}</code>；命中的目标债券池即使在参数、关系配置或自动并入范围内也会跳过\n"
+                    + "excludeSecurityTypes（排除证券类型）：可选字符串数组，配置页默认预填 <code>[\"crmw\"]</code>；例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型；未传或传 <code>[]</code> 时后端不排除\n"
+                    + "poolIds（主体所在池 + 债券入池目标池）：可选；主体在这些池内时，旗下债券自动入同一个池；poolIds 可填写多个数字 ID\n"
+                    + "poolId（主体所在池 + 债券入池目标池）：可选；与 poolIds 作用相同，但仅配置一个池 ID\n"
+                    + "mappings（跨池入池映射）：可选；用于主体所在池与债券入池目标池不一致的场景，可配置多组\n"
+                    + "companyInPoolId（主体所在池）：mappings 子字段，主体必须已在该池内，才扫描其旗下债券\n"
+                    + "bondTargetPoolId（债券入池目标池）：mappings 子字段，上述主体旗下符合条件的债券将自动写入该池\n"
+                    + "maturityOffsetDays（到期日期偏移天数）：可选，不配置时不按摘牌日过滤；配置时须为 int 范围内的整数（允许 0 和负数），摘牌日早于数据库当前日期减去该天数时跳过（Excel 主体依据跳过该条件）\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "关系配置：在投资池「自动调入规则」中绑定本任务的池，会按同池映射并入扫描范围\n"
                     + "扫描范围：所有已有生效主体的普通池自动追加同池映射，再与参数及关系绑定池取并集；无映射时本轮无调整\n"
                     + "处理规则：主体已在主体池且生效时，将其旗下未退市、未到期且未在债券目标池的债券自动入池\n"
@@ -113,8 +113,7 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
                     + "CRMW 说明：CRMW 证券跟随主体进入普通目标池时写 ip_pool_status，不写 CRMW 组合状态表\n"
                     + "准入规则：与手工批量校验共用禁止库、调入限制、市场、容量、评级及其他单券规则\n"
                     + "Excel 主体调入生效后优先补债，保留池关系和在途校验\n"
-                    + "同券按市场代码独立校验，每条代码及自身的联动调入、互斥和反向限制池调出一起生效\n"
-                    + "参数格式错误时，本轮任务失败";
+                    + "同券按市场代码独立校验，每条代码及自身的联动调入、互斥和反向限制池调出一起生效";
 
     /** 自动调库查询 Mapper */
     @Resource

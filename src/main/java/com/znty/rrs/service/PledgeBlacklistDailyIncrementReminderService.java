@@ -41,7 +41,7 @@ public class PledgeBlacklistDailyIncrementReminderService implements RrsSchedule
     public static final String TASK_CODE = "pledge_blacklist_daily_increment_reminder";
 
     /** 任务名称 */
-    public static final String TASK_NAME = "质押黑名单库每日增量提醒";
+    public static final String TASK_NAME = "质押黑名单库每日增量提醒（含债券、主体）（ip_adjust_log）";
 
     /** 解析质押黑名单库提醒的扫描参数 */
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
@@ -52,7 +52,7 @@ public class PledgeBlacklistDailyIncrementReminderService implements RrsSchedule
     /** 定时任务页面展示的扫描池、时间窗口和提醒条件 */
     private static final String PARAM_HELP =
             "参数格式：JSON 对象，例如 <code>{\"poolIds\":[17]}</code>\n"
-                    + "poolIds：可选，质押黑名单增量扫描池；未配置时默认 [17]\n"
+                    + "poolIds（质押黑名单增量扫描池）：可选；未配置时默认 [17]\n"
                     + "增量水位：优先使用本任务上次成功执行开始时间；首次执行从当天 00:00:00 开始\n"
                     + "扫描内容：时间窗口内 audit_status=20 的债券、主体调入调出记录；到期债券不提醒\n"
                     + "Excel 来源：排除 Excel 导入、同批配套及 Excel 主体跟随产生的调入和调出流水\n"

@@ -56,7 +56,7 @@ public class CrmwExpiredAutoOutService implements RrsScheduledTask {
     private static final String AUTO_ADJUSTER_NAME = "系统";
 
     /** 未配置名称时使用的 CRMW 到期出池任务名称 */
-    private static final String DEFAULT_TASK_NAME = "CRMW到期自动出池";
+    private static final String DEFAULT_TASK_NAME = "CRMW到期自动出池（仅CRMW组合，含ABS债标的）（ip_pool_status_crmw）";
 
     /** 定时任务页面展示的组合池范围和摘牌日偏移说明 */
     private static final String PARAM_HELP =
@@ -64,14 +64,11 @@ public class CrmwExpiredAutoOutService implements RrsScheduledTask {
                     + PARAM_HELP_TOOLTIP_PREFIX + "数组写法（单池）：<code>{\"poolIds\":[18]}</code>\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：扫描 18（CRMW库）内已生效的 CRMW 组合，凭证状态为 D 时进入候选；配置 maturityOffsetDays 后，摘牌日早于截止日也会进入候选，"
             + (ExcelPoolExclusionService.PROTECT_EXCEL_ON_EXPIRY ? "排除 Excel 导入及同批配套调入" : "不区分入池来源") + "\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "poolIds（CRMW 出池扫描池）：可选；与投资池「关系配置 → 自动调出规则」中绑定本任务的池取并集后扫描\n"
-                    + "maturityOffsetDays（到期日期偏移天数）：可选，不配置时仅按凭证状态为 D 判定；配置时须为 int 范围内的整数，允许 0 和负数\n"
-                    + "天数含义：配置后按数据库当前日期减去该天数比较凭证摘牌日（不含截止当天）。1=早于昨天，0=早于今天，3=早于三天前，-1=早于明天\n"
+                    + "poolIds（CRMW 出池扫描池）：可选；与投资池「关系配置 → 自动调出规则」中绑定本任务的池取并集后扫描\n"
+                    + "maturityOffsetDays（到期日期偏移天数）：可选，不配置时仅按凭证状态为 D 判定；配置时须为 int 范围内的整数（允许 0 和负数），按数据库当前日期减去该天数比较凭证摘牌日（不含截止当天：1=早于昨天，0=早于今天，3=早于三天前，-1=早于明天）\n"
                     + "扫描范围：扩展参数 poolIds 与投资池关系配置绑定本任务的池取并集；并集为空时本轮失败\n"
                     + "处理规则：扫描目标池内已生效的 CRMW 组合；仅在配置 maturityOffsetDays 时按截止日期补充比较凭证摘牌日\n"
-                    + "限制规则：当前已在目标池配置的调出限制池时，跳过该条记录\n"
-                    + "执行方式：直接生效，不走审批；仅软删除成功才写日志并计入影响条数\n"
-                    + "参数格式错误时，本轮任务失败";
+                    + "限制规则：当前已在目标池配置的调出限制池时，跳过该条记录";
 
     /** 扫描到期的 CRMW 组合并查询调出限制 */
     @Resource

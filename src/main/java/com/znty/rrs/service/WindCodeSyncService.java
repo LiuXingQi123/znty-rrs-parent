@@ -39,7 +39,7 @@ public class WindCodeSyncService implements RrsScheduledTask {
     public static final String TASK_CODE = "wind_code_sync";
 
     /** 任务名称 */
-    public static final String TASK_NAME = "Wind代码变更同步（仅债券）";
+    public static final String TASK_NAME = "Wind代码变更同步（ip_pool_status、ip_pool_status_crmw）（仅债券）";
 
     /** 未填写扫描天数时使用 1 天 */
     private static final int DEFAULT_SCAN_DAYS = 1;
@@ -83,7 +83,8 @@ public class WindCodeSyncService implements RrsScheduledTask {
      */
     @Override
     public String getParamHelp() {
-        return "参数说明：scanDays 为扫描天数，须为正整数；扩展参数留空或省略 scanDays 时默认 1 天\n"
+        return "参数格式：JSON 对象，例如 <code>{\"scanDays\":1}</code>\n"
+                + "scanDays（扫描天数）：可选正整数，留空或省略时默认 1 天\n"
                 + PARAM_HELP_TOOLTIP_PREFIX + "填写示例：{\"scanDays\":3}，从数据库当前日期的 3 天前开始扫描\n"
                 + "扫描条件：SQL 使用数据库 NOW() 往前减 scanDays 天，CHANGE_DATE 为八位 yyyyMMdd；同一 SEC_ID 取 CHANGE_DATE 最新记录，同日取 OPDATE 最新，旧码不等于新码\n"
                 + "身份匹配：按唯一 SEC_ID 查询 rrs_securityinfo，拆分保存旧临时代码失效主档和新代码主档\n"

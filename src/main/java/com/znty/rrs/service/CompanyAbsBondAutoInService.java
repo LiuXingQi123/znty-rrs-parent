@@ -72,7 +72,7 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
     private static final String AUTO_ADJUSTER_NAME = "系统";
 
     /** 任务默认展示名称 */
-    static final String DEFAULT_TASK_NAME = "主体下ABS债券自动入库（区分已确认发行人和未确认发行人）（仅债券）";
+    static final String DEFAULT_TASK_NAME = "主体下ABS债券自动入库（仅ABS债，区分已确认发行人和未确认发行人）（ip_pool_status）（仅债券）";
 
     /** 自动入池原因 */
     private static final String REASON_IN = "主体下ABS债券自动入库";
@@ -92,20 +92,16 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
     /** 扩展参数说明 */
     private static final String PARAM_HELP =
             "参数格式：JSON 对象，可全部省略，例如 <code>{}</code>；常用写法 <code>{\"enableIn\":false,\"enableOut\":true}</code>\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "入池开关：<code>{\"enableIn\":false}</code>\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：只做出池、不补入 ABS；省略时默认关闭\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "未确认发行人入池匹配开关：<code>{\"enableUnconfirmedIssuerIn\":false}</code>\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：默认关闭；与 enableIn 同时开启时，才匹配未确认发行人的 ABS 并生成入池提醒及待确认日志\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "出池开关：<code>{\"enableOut\":false}</code>\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：只补入 ABS、不自动出池；省略时默认开启。首次上线建议先置 false 观察一轮\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "到期日期偏移天数：<code>{\"maturityOffsetDays\":0}</code>\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：可选，不配置时不按摘牌日过滤；配置时须为 int 范围内的整数（允许 0 和负数），摘牌日早于当前日期减去该天数的 ABS 跳过自动补入。已在池的不受影响，仍由到期出池任务统一清理\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "指定扫描池：<code>{\"poolIds\":[15,17]}</code>\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：在这些池内做同池对账；省略时自动并入所有已有生效主体的普通池、关系配置绑定本任务的池，以及当前已有 ABS 在池的池\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "跨池映射：<code>{\"mappings\":[{\"bondPoolId\":16,\"companyPoolId\":15}]}</code>\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：主体在 15（债券禁止库）时，旗下 ABS 写入 16（观察池）；配置后该债券池不再按同池口径对账\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "excludePoolIds（排除池 ID）：可选数字数组，例如 <code>{\"excludePoolIds\":[16,23]}</code>；命中的目标债券池即使在参数、关系配置或自动并入范围内也会跳过\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "excludeSecurityTypes（排除证券类型）：可选字符串数组，例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型\n"
+                    + "enableIn（入池开关）：可选布尔值，省略时默认关闭（false）；设为 false 时只做出池、不补入 ABS\n"
+                    + "enableOut（出池开关）：可选布尔值，省略时默认开启（true）；设为 false 时只补入 ABS、不自动出池\n"
+                    + "enableUnconfirmedIssuerIn（未确认发行人入池匹配开关）：可选布尔值，默认关闭（false）；与 enableIn 同时开启时，才匹配未确认发行人的 ABS 并生成入池提醒及待确认日志\n"
+                    + "excludePoolIds（排除池 ID）：可选数字数组，例如 <code>{\"excludePoolIds\":[16,23]}</code>；命中的目标债券池即使在参数、关系配置或自动并入范围内也会跳过\n"
+                    + "excludeSecurityTypes（排除证券类型）：可选字符串数组，例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型\n"
+                    + "poolIds（指定扫描池）：可选数字数组，在这些池内做同池对账；省略时自动并入所有已有生效主体的普通池、关系配置绑定本任务的池，以及当前已有 ABS 在池的池\n"
+                    + "mappings（跨池映射）：可选数组，例如 <code>{\"mappings\":[{\"bondPoolId\":16,\"companyPoolId\":15}]}</code>；配置后该债券池不再按同池口径对账\n"
+                    + "bondPoolId（ABS 债券目标池）：mappings 子字段，主体在对应主体池时，旗下 ABS 写入该池\n"
+                    + "companyPoolId（主体所在池）：mappings 子字段，指定检查发行主体是否所在的池\n"
+                    + "maturityOffsetDays（到期日期偏移天数）：可选，不配置时不按摘牌日过滤；配置时须为 int 范围内的整数（允许 0 和负数），摘牌日早于当前日期减去该天数的 ABS 跳过自动补入。已在池的不受影响，仍由到期出池任务统一清理\n"
                     + "扫描范围：扩展参数 poolIds、关系配置绑定本任务的池、已有生效主体的普通池、当前已有 ABS 在池的池，四者并集；并集为空时本轮失败\n"
                     + "已确认发行人：主档 issuer_code 有值时视为已确认，直接跟随该主体在该池的进出状态自动入池、出池\n"
                     + "未确认发行人：主档 issuer_code 为空，且 enableIn 和 enableUnconfirmedIssuerIn 均开启时，按担保人、差额支付承诺人、债务主体、原始权益人四类关系匹配池内主体，只生成规则提醒与待确认日志\n"
@@ -113,8 +109,7 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
                     + "17 特别规则：黑名单质押库的入池、出池均再次校验主体三条件\n"
                     + "市场规则：目标池 market_codes 未配置（null 或 []）时不限制；有配置时 ABS 须命中允许市场，市场缺失或不受支持的记录跳过并记告警\n"
                     + "限制规则：ABS 已在目标池配置的调入限制池时跳过入池；入池成功后按互斥与反向调入限制关系自动调出原所在池\n"
-                    + "事务边界：按池提交，单池失败只回滚该池，不影响其他池\n"
-                    + "参数格式错误时，本轮任务失败";
+                    + "事务边界：按池提交，单池失败只回滚该池，不影响其他池";
 
     /** ABS 对账批量查询 */
     @Resource

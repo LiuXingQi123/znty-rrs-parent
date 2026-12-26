@@ -45,7 +45,7 @@ public class CrmwRuleAlertTaskService implements RrsScheduledTask {
     public static final String TASK_CODE = "crmw_rule_alert";
 
     /** 定时任务名称 */
-    public static final String TASK_NAME = "CRMW规则提醒";
+    public static final String TASK_NAME = "CRMW规则提醒（仅CRMW组合）（ip_pool_status_crmw）";
 
     /** 任务扫描及待办生成数据访问 */
     @Resource

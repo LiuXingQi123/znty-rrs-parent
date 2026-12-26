@@ -46,7 +46,7 @@ public class CrmwForbiddenAutoOutService implements RrsScheduledTask {
     public static final String TASK_CODE = "crmw_forbidden_auto_out";
 
     /** 定时任务展示名称 */
-    public static final String TASK_NAME = "CRMW关联禁投自动出库";
+    public static final String TASK_NAME = "CRMW关联禁投自动出库（仅CRMW组合）（ip_pool_status_crmw）";
 
     /** 扫描及原组合状态更新 */
     @Resource
@@ -92,7 +92,6 @@ public class CrmwForbiddenAutoOutService implements RrsScheduledTask {
                 + "扫描条件：有效CRMW池中未删除、审批通过的在库组合，排除 Excel 导入及同批配套调入\n"
                 + "出库条件：标的债券、A公司、CRMW凭证、B机构任一在有效禁止库，合并全部命中原因\n"
                 + "主体口径：标的与凭证分别取各自主档issuer_code，不扩展担保人或未确认ABS权益人\n"
-                + "执行方式：禁投硬规则直接清退，不受人工调库的冻结期、锁定、开放日或调出限制影响\n"
                 + "日志规则：只生成CRMW自动出库记录，不重复进入禁止库，不自动恢复已退出组合\n"
                 + "事务规则：每个组合独立事务，单条失败只回滚该条并继续，结果汇总成功和失败数量\n"
                 + "数据要求：标的、凭证主档及双方唯一主体代码须完整，缺失时记录该组合错误并继续，不推断主体";

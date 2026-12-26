@@ -29,7 +29,7 @@ public class FundTempCodeReplaceService implements RrsScheduledTask {
     public static final String TASK_CODE = "fund_temp_code_replace";
 
     /** 任务名称 */
-    public static final String TASK_NAME = "基金临时代码替换（仅基金）";
+    public static final String TASK_NAME = "基金临时代码替换（ip_pool_status_fund）（仅基金）";
 
     /** 定时任务页面展示的基金临时代码扫描和转正规则说明 */
     private static final String PARAM_HELP =

@@ -186,7 +186,7 @@ public class HsPoolExcelExportServiceTest {
         try {
             inject(service, exportMapper, taskMapper, outputDir);
             when(taskMapper.queryTaskByCode(HsPoolFullIncludingExpiredExcelExportService.TASK_CODE))
-                    .thenReturn(task("恒生池全量数据导出（含已到期）", null));
+                    .thenReturn(task("恒生池全量数据导出（含已到期，含非主体证券、CRMW组合）（ip_pool_status、ip_pool_status_crmw）", null));
             when(exportMapper.queryExportPoolList(null))
                     .thenReturn(Collections.singletonList(pool(1L, "恒生债池")));
             when(exportMapper.queryFullExportRowList(Collections.singletonList(1L), true))
@@ -214,7 +214,7 @@ public class HsPoolExcelExportServiceTest {
         try {
             inject(service, exportMapper, taskMapper, outputDir);
             when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
-                    .thenReturn(task("恒生池增量数据导出", null));
+                    .thenReturn(task("恒生池增量数据导出（含非主体证券、CRMW组合）（ip_pool_status、ip_pool_status_crmw）", null));
             HsPoolExportPoolDto bondPool = pool(1L, "恒生债池");
             when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(bondPool));
 
@@ -349,7 +349,7 @@ public class HsPoolExcelExportServiceTest {
         try {
             inject(service, exportMapper, taskMapper, outputDir);
             when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
-                    .thenReturn(task("恒生池增量数据导出", "{\"repeatExportDays\":-1}"));
+                    .thenReturn(task("恒生池增量数据导出（含非主体证券、CRMW组合）（ip_pool_status、ip_pool_status_crmw）", "{\"repeatExportDays\":-1}"));
             HsPoolExportPoolDto bondPool = pool(1L, "恒生债池");
             when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(bondPool));
             when(exportMapper.queryIncrementMainRowList(eq(Collections.singletonList(1L)), eq(null), any(Date.class), eq(true)))
@@ -468,7 +468,7 @@ public class HsPoolExcelExportServiceTest {
         try {
             inject(service, exportMapper, taskMapper, outputDir);
             when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
-                    .thenReturn(task("恒生池增量数据导出", "{\"repeatExportDays\":-1}"));
+                    .thenReturn(task("恒生池增量数据导出（含非主体证券、CRMW组合）（ip_pool_status、ip_pool_status_crmw）", "{\"repeatExportDays\":-1}"));
             when(exportMapper.queryExportPoolList(null)).thenReturn(Collections.singletonList(pool(1L, "恒生债池")));
             when(exportMapper.queryIncrementMainRowList(eq(Collections.singletonList(1L)), eq(null), any(Date.class), eq(true)))
                     .thenReturn(Collections.singletonList(row(1L)));
@@ -498,7 +498,7 @@ public class HsPoolExcelExportServiceTest {
                 Date expectedStart = Date.from(cutoffDate.atStartOfDay(shanghai).toInstant());
                 String expectedListDateCutoff = cutoffDate.format(DateTimeFormatter.BASIC_ISO_DATE);
                 when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
-                        .thenReturn(task("恒生池增量数据导出", "{\"repeatExportDays\":" + days + "}"));
+                        .thenReturn(task("恒生池增量数据导出（含非主体证券、CRMW组合）（ip_pool_status、ip_pool_status_crmw）", "{\"repeatExportDays\":" + days + "}"));
                 when(exportMapper.queryIncrementMainRowList(eq(Collections.singletonList(1L)), eq(null), any(Date.class), eq(true)))
                         .thenReturn(Collections.emptyList());
 
@@ -522,7 +522,7 @@ public class HsPoolExcelExportServiceTest {
         HsPoolIncrementExcelExportService service = new HsPoolIncrementExcelExportService();
         inject(service, exportMapper, taskMapper, Paths.get("target"));
         when(taskMapper.queryTaskByCode(HsPoolIncrementExcelExportService.TASK_CODE))
-                .thenReturn(task("恒生池增量数据导出", "{\"repeatExportDays\":\"14\"}"));
+                .thenReturn(task("恒生池增量数据导出（含非主体证券、CRMW组合）（ip_pool_status、ip_pool_status_crmw）", "{\"repeatExportDays\":\"14\"}"));
 
         ScheduledTaskResult result = service.execute();
 

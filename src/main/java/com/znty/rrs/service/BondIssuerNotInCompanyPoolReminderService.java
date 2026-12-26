@@ -39,7 +39,7 @@ public class BondIssuerNotInCompanyPoolReminderService implements RrsScheduledTa
     public static final String TASK_CODE = "bond_issuer_not_in_company_pool_reminder";
 
     /** 任务名称 */
-    public static final String TASK_NAME = "主体库内债券主体不在池债邮件提醒（仅债券）";
+    public static final String TASK_NAME = "主体库内债券主体不在池债邮件提醒（含ABS债，排除crmw类型）（ip_pool_status）（仅债券）";
 
     /** 解析债券池和主体池的映射参数 */
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
@@ -48,8 +48,10 @@ public class BondIssuerNotInCompanyPoolReminderService implements RrsScheduledTa
     private static final String PARAM_HELP =
             "参数格式：JSON 对象。同池示例 <code>{\"poolIds\":[15]}</code>；跨池示例 "
                     + "<code>{\"mappings\":[{\"bondPoolId\":15,\"companyPoolId\":15}]}</code>\n"
-                    + "poolIds：每个 ID 同时作为债券池和主体池；未配置参数时默认 [15]\n"
-                    + "mappings：bondPoolId 为债券当前所在池，companyPoolId 为发行主体应在池\n"
+                    + "poolIds（同池扫描范围）：可选；每个 ID 同时作为债券池和主体池，未配置参数时默认 [15]\n"
+                    + "mappings（跨池扫描映射）：可选；用于债券所在池与主体应在池不一致的场景，可配置多组\n"
+                    + "bondPoolId（债券当前所在池）：mappings 子字段，指定扫描的债券池\n"
+                    + "companyPoolId（主体应在池）：mappings 子字段，指定检查发行主体是否所在的池\n"
                     + "扫描内容：债券池内 audit_status=20、发行主体不在主体池的债券；排除 CRMW 及受 Excel 入池保护的记录\n"
                     + "消息投递：当前通知通道未接入，仅生成候选明细并写执行过程日志";
 

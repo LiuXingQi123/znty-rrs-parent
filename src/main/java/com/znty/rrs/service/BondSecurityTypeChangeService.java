@@ -31,7 +31,7 @@ public class BondSecurityTypeChangeService implements RrsScheduledTask {
     public static final String TASK_CODE = "bond_security_type_change";
 
     /** 任务名称 */
-    public static final String TASK_NAME = "债券类型变更（仅债券）";
+    public static final String TASK_NAME = "债券类型变更（ip_pool_status、ip_pool_status_crmw）（仅债券）";
 
     /** 定时任务页面展示的类型同步范围和数据来源说明 */
     private static final String PARAM_HELP =

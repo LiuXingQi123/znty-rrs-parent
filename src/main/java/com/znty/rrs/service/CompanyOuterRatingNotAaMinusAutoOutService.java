@@ -59,7 +59,7 @@ public class CompanyOuterRatingNotAaMinusAutoOutService implements RrsScheduledT
     private static final String AUTO_ADJUSTER_NAME = "系统";
 
     /** 任务默认展示名称 */
-    private static final String DEFAULT_TASK_NAME = "外评非AA-及以下主体自动出池（仅主体）";
+    private static final String DEFAULT_TASK_NAME = "外评非AA-及以下主体自动出池（ip_pool_status）（仅主体）";
 
     /** JSON 解析 */
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
@@ -75,16 +75,14 @@ public class CompanyOuterRatingNotAaMinusAutoOutService implements RrsScheduledT
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：与 Demo 相同，从 17（黑名单质押库）按（一）（二）（三）均不满足的规则出库\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "数组写法（目标池 + 额外拦截）：<code>{\"poolIds\":[17],\"limitPoolIds\":[16]}</code>\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：在 17 且三条都不满足的主体出库；同时在 16（观察池）的主体额外排除\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "poolIds（主体出池目标池）：可选；与投资池「关系配置 → 自动调出规则」中绑定本任务的池取并集后扫描\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "limitPoolIds（禁止出池拦截池）：可选；Demo 为 <code>[]</code>。主体当前已在这些池中的任一池时，不从扫描目标池自动出库\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "limitPoolIds 省略或 <code>[]</code>：不追加额外拦截（条款（一）（三）已在扫描中排除 15/23）\n"
+                    + "poolIds（主体出池目标池）：可选；与投资池「关系配置 → 自动调出规则」中绑定本任务的池取并集后扫描\n"
+                    + "limitPoolIds（禁止出池拦截池）：可选；Demo 为 <code>[]</code>。主体当前已在这些池中的任一池时，不从扫描目标池自动出库；省略或 <code>[]</code> 时不追加额外拦截（条款（一）（三）已在扫描中排除 15/23）\n"
                     + "扫描范围：扩展参数 poolIds 与投资池关系配置绑定本任务的池取并集；并集为空时本轮失败\n"
                     + "处理规则：已在目标池，近一年存在认可外评，且不在 15、不在 23、孰低外评不属于 AA-及以下时，自动调出主体\n"
                     + "评级临界：AA-及以下不出池；AA及以上在其他条件均不命中时可出池；空评级/近一年无认可外评不出池\n"
                     + "评级口径：近一年（日历年）内配置表中的有效机构多评级取孰低；无认可外评不自动出池\n"
                     + "旗下债券由独立任务同步\n"
-                    + "限制规则：主体命中调出限制池时跳过该主体\n"
-                    + "执行方式：直接生效，不走审批；参数格式错误时，本轮任务失败";
+                    + "限制规则：主体命中调出限制池时跳过该主体";
 
     /** 自动调库查询 Mapper */
     @Resource

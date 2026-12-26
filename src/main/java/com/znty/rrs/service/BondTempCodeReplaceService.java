@@ -29,7 +29,7 @@ public class BondTempCodeReplaceService implements RrsScheduledTask {
     public static final String TASK_CODE = "bond_temp_code_replace";
 
     /** 任务名称 */
-    public static final String TASK_NAME = "债券临时代码替换（仅债券）";
+    public static final String TASK_NAME = "债券临时代码替换（ip_pool_status、ip_pool_status_crmw）（仅债券）";
 
     /** 定时任务页面展示的临时代码扫描和转正规则说明 */
     private static final String PARAM_HELP =

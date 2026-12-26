@@ -99,7 +99,7 @@ public class CompanyNewBondAutoInServiceTest {
         AutoAdjustTestSupport.bindPoolScope(service, autoAdjustMapper);
 
         SysScheduledTaskBo conf = new SysScheduledTaskBo();
-        conf.setTaskName("在池主体旗下债券自动入池（已排除ABS债）");
+        conf.setTaskName("在池主体旗下债券自动入池（排除ABS债，默认排除crmw类型）（ip_pool_status）（仅债券）");
         conf.setParamJson("{\"poolIds\":[15],\"maturityOffsetDays\":1}");
         when(scheduledTaskMapper.queryTaskByCode(CompanyNewBondAutoInService.TASK_CODE)).thenReturn(conf);
 
@@ -162,7 +162,7 @@ public class CompanyNewBondAutoInServiceTest {
         assertThat(adjustLog.getAdjustMode()).isEqualTo(AdjustMode.IN.getCode());
         assertThat(adjustLog.getAuditStatus()).isEqualTo(AuditStatus.APPROVED.getCode());
         assertThat(adjustLog.getAdjustReason())
-                .isEqualTo("【任务名称：在池主体旗下债券自动入池（已排除ABS债）（仅债券）】【主体跟随】（发行主体：测试集团/C001；依据池ID：15；主体所在池：债券禁止库）");
+                .isEqualTo("【任务名称：在池主体旗下债券自动入池（排除ABS债，默认排除crmw类型）（ip_pool_status）（仅债券）】【主体跟随】（发行主体：测试集团/C001；依据池ID：15；主体所在池：债券禁止库）");
         assertThat(adjustLog.getAdjustAdvice()).isNull();
         assertThat(adjustLog.getAdjustBatchNo()).matches("BOND\\d{17}1001");
         ArgumentCaptor<AdjustSecuritySnapshotBo> snapshot = ArgumentCaptor.forClass(AdjustSecuritySnapshotBo.class);
@@ -180,7 +180,7 @@ public class CompanyNewBondAutoInServiceTest {
         assertThat(autoOutLog.getAdjustAdvice()).isNull();
         assertThat(result.isSuccess()).isTrue();
         assertThat(result.getAffectedCount()).isEqualTo(1);
-        assertThat(result.getTaskName()).isEqualTo("在池主体旗下债券自动入池（已排除ABS债）（仅债券）");
+        assertThat(result.getTaskName()).isEqualTo("在池主体旗下债券自动入池（排除ABS债，默认排除crmw类型）（ip_pool_status）（仅债券）");
         assertThat(result.getMessage()).contains("任务完成：扫描候选债券 2 条，实际入池 1 条，未处理 1 条")
                 .contains("主体池债券禁止库（15）→债券池债券禁止库（15）：扫描 2 条，入池 1 条，未处理 1 条")
                 .doesNotContain("校验失败项：");
@@ -484,7 +484,7 @@ public class CompanyNewBondAutoInServiceTest {
         AutoAdjustTestSupport.bindPoolScope(service, autoAdjustMapper);
 
         SysScheduledTaskBo conf = new SysScheduledTaskBo();
-        conf.setTaskName("在池主体旗下债券自动入池（已排除ABS债）");
+        conf.setTaskName("在池主体旗下债券自动入池（排除ABS债，默认排除crmw类型）（ip_pool_status）（仅债券）");
         conf.setParamJson("{\"poolIds\":[15]}");
         when(scheduledTaskMapper.queryTaskByCode(CompanyNewBondAutoInService.TASK_CODE)).thenReturn(conf);
         InvestmentPoolBo pool = new InvestmentPoolBo();

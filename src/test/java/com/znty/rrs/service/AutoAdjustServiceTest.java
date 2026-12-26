@@ -113,7 +113,7 @@ public class AutoAdjustServiceTest {
         AutoAdjustTestSupport.bindExcelExclusion(service);
 
         SysScheduledTaskBo conf = new SysScheduledTaskBo();
-        conf.setTaskName("到期证券自动出池（排除crmw类型）");
+        conf.setTaskName("到期证券自动出池（含ABS债，默认排除crmw类型）（ip_pool_status）（仅债券）");
         conf.setParamJson("{\"poolIds\":[10],\"excludeSecurityTypes\":[]}");
         when(scheduledTaskMapper.queryTaskByCode(AutoAdjustService.TASK_CODE)).thenReturn(conf);
         InvestmentPoolBo pool = new InvestmentPoolBo();
@@ -141,14 +141,14 @@ public class AutoAdjustServiceTest {
         assertThat(log.getAdjustMode()).isEqualTo(AdjustMode.OUT.getCode());
         assertThat(log.getAuditStatus()).isEqualTo(AuditStatus.APPROVED.getCode());
         assertThat(log.getAdjustReason())
-                .isEqualTo("【任务名称：到期证券自动出池（排除crmw类型）】（出池口径：证券状态为 D（退市））");
+                .isEqualTo("【任务名称：到期证券自动出池（含ABS债，默认排除crmw类型）（ip_pool_status）（仅债券）】（出池口径：证券状态为 D（退市））");
         assertThat(log.getAdjustAdvice()).isNull();
         assertThat(log.getAdjustBatchNo()).matches("BOND\\d{17}2001");
         assertThat(result.isSuccess()).isTrue();
         assertThat(result.getAffectedCount()).isEqualTo(1);
         assertThat(result.getMessage()).contains("任务完成：扫描候选 1 条，实际出池 1 条，未处理 0 条")
                 .contains("信用债大库（10）：扫描 1 条，出池 1 条，未处理 0 条");
-        assertThat(result.getDetailLog()).contains("任务开始：到期证券自动出池（排除crmw类型）")
+        assertThat(result.getDetailLog()).contains("任务开始：到期证券自动出池（含ABS债，默认排除crmw类型）（ip_pool_status）（仅债券）")
                 .contains("扫描条件：扫描 ip_pool_status 中已生效且未删除的债券（含 ABS）")
                 .contains("最终出池范围：不区分入池来源")
                 .contains("扫描结果：池【信用债大库】到期命中 1 条")
@@ -156,7 +156,7 @@ public class AutoAdjustServiceTest {
                 .contains("处理结果：池【信用债大库】实际出池 1 条，未处理 0 条")
                 .contains("任务结束：任务完成：扫描候选 1 条");
         assertThat(result.getDetailLog()).doesNotContain("批次号");
-        assertThat(result.getTaskName()).isEqualTo("到期证券自动出池（排除crmw类型）");
+        assertThat(result.getTaskName()).isEqualTo("到期证券自动出池（含ABS债，默认排除crmw类型）（ip_pool_status）（仅债券）");
         assertThat(service.getTaskCode()).isEqualTo(AutoAdjustService.TASK_CODE);
         assertThat(service.getTaskCode()).isEqualTo("security_expired_auto_out");
     }
@@ -177,7 +177,7 @@ public class AutoAdjustServiceTest {
         AutoAdjustTestSupport.bindExcelExclusion(service);
 
         SysScheduledTaskBo conf = new SysScheduledTaskBo();
-        conf.setTaskName("到期证券自动出池（排除crmw类型）");
+        conf.setTaskName("到期证券自动出池（含ABS债，默认排除crmw类型）（ip_pool_status）（仅债券）");
         conf.setParamJson("{\"poolIds\":[10],\"excludeSecurityTypes\":[]}");
         when(scheduledTaskMapper.queryTaskByCode(AutoAdjustService.TASK_CODE)).thenReturn(conf);
         InvestmentPoolBo pool = new InvestmentPoolBo();
@@ -269,7 +269,7 @@ public class AutoAdjustServiceTest {
         AutoAdjustTestSupport.bindExcelExclusion(service);
 
         SysScheduledTaskBo conf = new SysScheduledTaskBo();
-        conf.setTaskName("到期证券自动出池（排除crmw类型）");
+        conf.setTaskName("到期证券自动出池（含ABS债，默认排除crmw类型）（ip_pool_status）（仅债券）");
         conf.setParamJson("{\"poolIds\":[10],\"excludeSecurityTypes\":[]}");
         when(scheduledTaskMapper.queryTaskByCode(AutoAdjustService.TASK_CODE)).thenReturn(conf);
         InvestmentPoolBo pool = new InvestmentPoolBo();
@@ -307,7 +307,7 @@ public class AutoAdjustServiceTest {
         AutoAdjustTestSupport.bindExcelExclusion(service);
 
         SysScheduledTaskBo conf = new SysScheduledTaskBo();
-        conf.setTaskName("到期证券自动出池（排除crmw类型）");
+        conf.setTaskName("到期证券自动出池（含ABS债，默认排除crmw类型）（ip_pool_status）（仅债券）");
         conf.setParamJson("{\"poolIds\":[10],\"excludeSecurityTypes\":[]}");
         when(scheduledTaskMapper.queryTaskByCode(AutoAdjustService.TASK_CODE)).thenReturn(conf);
         InvestmentPoolBo pool = new InvestmentPoolBo();
@@ -401,7 +401,7 @@ public class AutoAdjustServiceTest {
         ExcelPoolExclusionMapper exclusions = AutoAdjustTestSupport.bindExcelExclusion(service);
 
         SysScheduledTaskBo conf = new SysScheduledTaskBo();
-        conf.setTaskName("到期证券自动出池（排除crmw类型）");
+        conf.setTaskName("到期证券自动出池（含ABS债，默认排除crmw类型）（ip_pool_status）（仅债券）");
         conf.setParamJson("{\"poolIds\":[10],\"excludeSecurityTypes\":[]}");
         when(scheduledTaskMapper.queryTaskByCode(AutoAdjustService.TASK_CODE)).thenReturn(conf);
         when(autoAdjustMapper.queryBoundPoolIds(AutoAdjustService.TASK_CODE, "auto_out"))
@@ -573,7 +573,7 @@ public class AutoAdjustServiceTest {
         ScheduledTaskResult result = service.execute();
 
         assertThat(result.isSuccess()).isTrue();
-        assertThat(result.getTaskName()).isEqualTo("到期证券自动出池（排除crmw类型）");
+        assertThat(result.getTaskName()).isEqualTo("到期证券自动出池（含ABS债，默认排除crmw类型）（ip_pool_status）（仅债券）");
         assertThat(result.getAffectedCount()).isEqualTo(3);
         verify(securityPoolAdjustMapper).deletePoolStatusSoft("CRMW_15", 15L);
         verify(securityPoolAdjustMapper).deletePoolStatusSoft("MTN_15", 15L);

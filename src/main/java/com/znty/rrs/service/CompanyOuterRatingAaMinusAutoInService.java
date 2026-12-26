@@ -54,7 +54,7 @@ public class CompanyOuterRatingAaMinusAutoInService implements RrsScheduledTask 
     private static final String AUTO_ADJUSTER_NAME = "系统";
 
     /** 任务默认展示名称 */
-    private static final String DEFAULT_TASK_NAME = "外评AA-及以下主体自动入池（仅主体）";
+    private static final String DEFAULT_TASK_NAME = "外评AA-及以下主体自动入池（ip_pool_status）（仅主体）";
 
     /**
      * 本任务扩展参数说明（配置页按行拆成列表展示）
@@ -65,15 +65,14 @@ public class CompanyOuterRatingAaMinusAutoInService implements RrsScheduledTask 
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：符合质押券黑名单（一）（二）（三）之一、尚未在 17（黑名单质押库）的主体，自动调入 17（黑名单质押库）\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "数组写法（多池）：<code>{\"poolIds\":[17,16]}</code>\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：符合（一）（二）（三）之一的主体，分别补充调入 17（黑名单质押库）、16（观察池）中尚未在池的目标池\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "poolIds（主体入池目标池）：可选；与投资池「关系配置 → 自动调入规则」中绑定本任务的池取并集后扫描\n"
+                    + "poolIds（主体入池目标池）：可选；与投资池「关系配置 → 自动调入规则」中绑定本任务的池取并集后扫描\n"
                     + "扫描范围：扩展参数 poolIds 与投资池关系配置绑定本任务的池取并集；并集为空时本轮失败\n"
                     + "处理规则：满足下列任一且尚未在目标池则自动入池：（一）当前在公司信用债禁止库 15；（二）近一年认可外评孰低为 AA-及以下；（三）当前在重点观察名单 23\n"
                     + "评级临界：AA-及以下因评级入池；AA及以上不因评级入池；空评级/近一年无认可外评不因评级入池，但命中禁止库 15 或重点观察 23 时仍按相应条件入池\n"
                     + "评级口径：近一年（日历年）内配置表中的有效机构多评级取孰低，一年以前忽略；近一年无认可外评不因（二）入库\n"
                     + "限制规则：主体已在目标池配置的调入限制池时，跳过该条记录\n"
                     + "Excel 调出：目标池最近一次生效的 Excel 决定为调出时跳过\n"
-                    + "旗下债券由独立任务同步\n"
-                    + "执行方式：直接生效，不走审批；参数格式错误时，本轮任务失败";
+                    + "旗下债券由独立任务同步";
 
     /** 自动调库查询 Mapper */
     @Resource

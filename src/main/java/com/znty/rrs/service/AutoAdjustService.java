@@ -55,7 +55,7 @@ public class AutoAdjustService implements RrsScheduledTask {
     private static final String AUTO_ADJUSTER_NAME = "系统";
 
     /** 任务默认展示名称 */
-    private static final String DEFAULT_TASK_NAME = "到期证券自动出池（排除crmw类型）";
+    private static final String DEFAULT_TASK_NAME = "到期证券自动出池（含ABS债，默认排除crmw类型）（ip_pool_status）（仅债券）";
 
     /** 配置页和运行日志共用同一条到期出池说明 */
     private static final String EXPIRY_SOURCE_RULE = ExcelPoolExclusionService.PROTECT_EXCEL_ON_EXPIRY
@@ -70,17 +70,14 @@ public class AutoAdjustService implements RrsScheduledTask {
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：扫描 15（债券禁止库）中已生效且未删除的债券，找出到期候选\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "数组写法（多池）：<code>{\"poolIds\":[15,16]}</code>\n"
                     + PARAM_HELP_TOOLTIP_PREFIX + "配置含义：分别扫描 15（债券禁止库）、16（观察池）中的到期债券候选\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "poolIds（到期出池扫描池）：可选；与投资池「关系配置 → 自动调出规则」中绑定本任务的池取并集后扫描\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "excludePoolIds（排除池 ID）：可选数字数组，例如 <code>{\"excludePoolIds\":[16,23]}</code>；命中的目标池即使在 poolIds 或关系配置中也会跳过\n"
-                    + PARAM_HELP_TOOLTIP_PREFIX + "excludeSecurityTypes（排除证券类型）：可选字符串数组，配置页默认预填 <code>[\"crmw\"]</code>；例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型；未传或传 <code>[]</code> 时后端不排除\n"
-                    + "maturityOffsetDays（到期日期偏移天数）：可选，不配置时仅按证券状态为 D 判定；配置时须为 int 范围内的整数，允许 0 和负数\n"
-                    + "天数含义：配置后按数据库当前日期减去该天数比较摘牌日（不含截止当天）。1=早于昨天（T-2），0=早于今天，3=早于三天前，-1=早于明天\n"
+                    + "excludePoolIds（排除池 ID）：可选数字数组，例如 <code>{\"excludePoolIds\":[16,23]}</code>；命中的目标池即使在 poolIds 或关系配置中也会跳过\n"
+                    + "excludeSecurityTypes（排除证券类型）：可选字符串数组，配置页默认预填 <code>[\"crmw\"]</code>；例如 <code>{\"excludeSecurityTypes\":[\"crmw\",\"treasury_bond\"]}</code>；当目标池类型为 crmw 时自动保留 crmw 类型，仅排除其余类型；未传或传 <code>[]</code> 时后端不排除\n"
+                    + "poolIds（到期出池扫描池）：可选；与投资池「关系配置 → 自动调出规则」中绑定本任务的池取并集后扫描\n"
+                    + "maturityOffsetDays（到期日期偏移天数）：可选，不配置时仅按证券状态为 D 判定；配置时须为 int 范围内的整数（允许 0 和负数），按数据库当前日期减去该天数比较摘牌日（不含截止当天：1=早于昨天，0=早于今天，3=早于三天前，-1=早于明天）\n"
                     + "扫描范围：扩展参数 poolIds 与投资池关系配置绑定本任务的池取并集；并集为空时本轮失败\n"
                     + "候选查询：扫描 ip_pool_status 中已生效且未删除的债券（含 ABS；按 excludeSecurityTypes 排除指定类型，pool_type=crmw 的池豁免 crmw）。证券状态为 D 时进入候选；配置 maturityOffsetDays 后，摘牌日早于截止日也会进入候选\n"
                     + "CRMW 组合池：ip_pool_status_crmw 中的凭证与标的组合由“CRMW到期自动出池”任务处理\n"
-                    + "最终出池：" + EXPIRY_SOURCE_RULE + "跳过缺少证券编码或命中调出限制池的记录\n"
-                    + "执行方式：直接生效，不走审批；仅软删除成功才写日志并计入影响条数\n"
-                    + "参数格式错误时，本轮任务失败";
+                    + "最终出池：" + EXPIRY_SOURCE_RULE + "跳过缺少证券编码或命中调出限制池的记录";
 
     /** 自动调库查询 Mapper */
     @Resource

@@ -48,7 +48,7 @@ public class CrmwExpiredAutoOutServiceTest {
         ReflectionTestUtils.setField(service, "scheduledTaskMapper", taskMapper);
         AutoAdjustTestSupport.bindPoolScope(service, mapper);
         SysScheduledTaskBo conf = new SysScheduledTaskBo();
-        conf.setTaskName("CRMW到期自动出池");
+        conf.setTaskName("CRMW到期自动出池（仅CRMW组合，含ABS债标的）（ip_pool_status_crmw）");
         when(taskMapper.queryTaskByCode(CrmwExpiredAutoOutService.TASK_CODE)).thenReturn(conf);
         InvestmentPoolBo pool = new InvestmentPoolBo();
         pool.setId(18L);
@@ -114,7 +114,7 @@ public class CrmwExpiredAutoOutServiceTest {
         AutoAdjustTestSupport.bindPoolScope(service, autoAdjustMapper);
 
         SysScheduledTaskBo conf = new SysScheduledTaskBo();
-        conf.setTaskName("CRMW到期自动出池");
+        conf.setTaskName("CRMW到期自动出池（仅CRMW组合，含ABS债标的）（ip_pool_status_crmw）");
         conf.setParamJson("{\"poolIds\":[18]}");
         when(scheduledTaskMapper.queryTaskByCode(CrmwExpiredAutoOutService.TASK_CODE)).thenReturn(conf);
         InvestmentPoolBo pool = new InvestmentPoolBo();
@@ -157,7 +157,7 @@ public class CrmwExpiredAutoOutServiceTest {
         assertThat(item.getAdjustMode()).isEqualTo(AdjustMode.OUT.getCode());
         assertThat(item.getAuditStatus()).isEqualTo(AuditStatus.APPROVED.getCode());
         assertThat(item.getAdjustReason())
-                .isEqualTo("【任务名称：CRMW到期自动出池】（凭证摘牌日：2099-12-31；出池口径：凭证状态为 D（退市））");
+                .isEqualTo("【任务名称：CRMW到期自动出池（仅CRMW组合，含ABS债标的）（ip_pool_status_crmw）】（凭证摘牌日：2099-12-31；出池口径：凭证状态为 D（退市））");
         assertThat(item.getAdjustAdvice()).isNull();
         assertThat(item.getAdjustBatchNo()).matches("CRMW\\d{17}2001");
         assertThat(result.getDetailLog()).doesNotContain("批次号");
@@ -178,7 +178,7 @@ public class CrmwExpiredAutoOutServiceTest {
         AutoAdjustTestSupport.bindPoolScope(service, autoAdjustMapper);
 
         SysScheduledTaskBo conf = new SysScheduledTaskBo();
-        conf.setTaskName("CRMW到期自动出池");
+        conf.setTaskName("CRMW到期自动出池（仅CRMW组合，含ABS债标的）（ip_pool_status_crmw）");
         conf.setParamJson("{\"poolIds\":[18]}");
         when(scheduledTaskMapper.queryTaskByCode(CrmwExpiredAutoOutService.TASK_CODE)).thenReturn(conf);
         InvestmentPoolBo pool = new InvestmentPoolBo();
