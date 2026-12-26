@@ -116,19 +116,19 @@ public class CommonService {
     }
 
     /**
-     * 按投资池大类、投资品种或投资池编码保留节点，并补齐命中节点的祖先
+     * 按投资池大类、投资品种、精确池编码或子树根编码保留节点，并补齐命中节点的祖先
      *
      * 执行顺序：
      * 1. 去掉空白编码；空集合表示对应维度不参与过滤
-     * 2. 三个条件都没传时保持原树，开放日等未收窄的页面不受影响
+     * 2. 四个条件都没传时保持原树，开放日等未收窄的页面不受影响
      * 3. 按 id 建索引，后面才能沿 parentId 补祖先
-     * 4. 同时传入多个维度时取交集；未传的维度视为不限制
+     * 4. 精确池编码与子树根编码取并集，再与大类、品种维度取交集；节点已按 sort_path 从父到子有序，单遍遍历即可向下传播子树命中
      * 5. 父级自己可以不直接命中，只要下级命中就留下，树才还能展开
      * 6. 按原查询顺序输出，不打乱 outer_sort / inner_sort
      *
      * @param nodes 当前可见的投资池树节点
      * @param req 公共查询请求
-     * @return 收窄后的节点列表；未传大类、品种和池编码时原样返回
+     * @return 收窄后的节点列表；未传大类、品种、精确池编码和子树根编码时原样返回
      */
     private List<PoolTreeDto> retainRequestedPools(List<PoolTreeDto> nodes, CommonReq req) {
         if (nodes == null || nodes.isEmpty()) {
@@ -140,8 +140,10 @@ public class CommonService {
         Set<String> varietyCodes = normalizeCodes(req.getIncludeVarietyCodes());
         // 去掉空白编码，得到精确匹配用的编码集合
         Set<String> poolCodes = normalizeCodes(req.getIncludePoolCodes());
-        // 2. 三个条件都没传时保持原树，开放日等未收窄的页面不受影响
-        if (poolCategories.isEmpty() && varietyCodes.isEmpty() && poolCodes.isEmpty()) {
+        // 去掉空白编码，得到需要向下展开的子树根编码集合
+        Set<String> subtreePoolCodes = normalizeCodes(req.getIncludeSubtreePoolCodes());
+        // 2. 四个条件都没传时保持原树，开放日等未收窄的页面不受影响
+        if (poolCategories.isEmpty() && varietyCodes.isEmpty() && poolCodes.isEmpty() && subtreePoolCodes.isEmpty()) {
             return nodes;
         }
         // 3. 按 id 建索引，后面才能沿 parentId 补祖先
@@ -149,13 +151,22 @@ public class CommonService {
         for (PoolTreeDto node : nodes) {
             nodeMap.put(node.getId(), node);
         }
-        // 4. 同时传入多个维度时取交集；未传的维度视为不限制
+        // 4. 精确池编码与子树根编码取并集，再与大类、品种维度取交集；节点按 sort_path 从父到子有序，单遍遍历即可命中子孙
+        boolean noPoolCodeFilter = poolCodes.isEmpty() && subtreePoolCodes.isEmpty();
+        Set<Long> subtreeMatchedIds = new HashSet<>();
         Set<Long> matchedIds = new HashSet<>();
         for (PoolTreeDto node : nodes) {
+            boolean inSubtree = subtreePoolCodes.contains(node.getPoolCode())
+                    || subtreeMatchedIds.contains(node.getParentId());
+            if (inSubtree) {
+                subtreeMatchedIds.add(node.getId());
+            }
             boolean categoryMatched = poolCategories.isEmpty() || poolCategories.contains(node.getPoolCategory());
             // 判断该节点的投资品种是否命中请求
             boolean varietyMatched = varietyCodes.isEmpty() || containsAnyVariety(node.getVarietyCodes(), varietyCodes);
-            boolean poolCodeMatched = poolCodes.isEmpty() || poolCodes.contains(node.getPoolCode());
+            boolean poolCodeMatched = noPoolCodeFilter
+                    || poolCodes.contains(node.getPoolCode())
+                    || inSubtree;
             if (categoryMatched && varietyMatched && poolCodeMatched) {
                 matchedIds.add(node.getId());
             }

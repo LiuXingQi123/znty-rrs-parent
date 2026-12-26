@@ -25,6 +25,9 @@ public class CommonReq {
     /** 投资池编码，仅保留这些池；若命中子节点则同时保留其祖先 */
     private List<String> includePoolCodes;
 
+    /** 投资池子树根编码，保留这些池及其所有子孙节点；若命中子节点则同时保留其祖先 */
+    private List<String> includeSubtreePoolCodes;
+
     /** 当前用户 ID */
     private String currentUserId;
 

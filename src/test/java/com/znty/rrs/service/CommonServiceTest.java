@@ -133,10 +133,65 @@ public class CommonServiceTest {
         assertThat(service.queryPoolTreeList(emptyReq)).isEmpty();
     }
 
+    /** 验证按子树根编码向下展开时保留父级及子孙，并与精确池编码取并集 */
+    @Test
+    public void queryPoolTreeListShouldExpandSubtreePoolCodes() {
+        CommonMapper mapper = mock(CommonMapper.class);
+        InvestmentPoolService poolService = mock(InvestmentPoolService.class);
+        CommonService service = new CommonService();
+        ReflectionTestUtils.setField(service, "commonMapper", mapper);
+        ReflectionTestUtils.setField(service, "investmentPoolService", poolService);
+
+        PoolTreeDto forbidden = poolNode(1L, null, "forbidden_root", "bond");
+        PoolTreeDto root1 = poolNode(65L, null, "bond_product1_root", "bond");
+        PoolTreeDto tty = poolNode(73L, 65L, "bond_product1_tty_currency", "bond");
+        PoolTreeDto blackS = poolNode(79L, 73L, "bond_product1_tty_pledge_black_s", "bond");
+        PoolTreeDto kunlun = poolNode(72L, 65L, "bond_product1_kunlun_1", "bond");
+        PoolTreeDto other = poolNode(99L, null, "other_root", "bond");
+        when(mapper.queryPoolTreeList(any(CommonReq.class)))
+                .thenReturn(Arrays.asList(forbidden, root1, tty, blackS, kunlun, other));
+
+        // 1. 仅传 includeSubtreePoolCodes：保留 bond_product1_root 下全部子孙
+        CommonReq subtreeOnlyReq = new CommonReq();
+        subtreeOnlyReq.setIncludeSubtreePoolCodes(Collections.singletonList("bond_product1_root"));
+        assertThat(service.queryPoolTreeList(subtreeOnlyReq))
+                .extracting(PoolTreeDto::getId).containsExactly(65L, 73L, 79L, 72L);
+
+        // 2. 同时传 includePoolCodes 与 includeSubtreePoolCodes：两者取并集
+        CommonReq unionReq = new CommonReq();
+        unionReq.setIncludePoolCodes(Collections.singletonList("forbidden_root"));
+        unionReq.setIncludeSubtreePoolCodes(Collections.singletonList("bond_product1_root"));
+        assertThat(service.queryPoolTreeList(unionReq))
+                .extracting(PoolTreeDto::getId).containsExactly(1L, 65L, 73L, 79L, 72L);
+
+        // 3. 传中间层子树根编码：向下展开子孙并向上补祖先
+        CommonReq middleReq = new CommonReq();
+        middleReq.setIncludeSubtreePoolCodes(Collections.singletonList("bond_product1_tty_currency"));
+        assertThat(service.queryPoolTreeList(middleReq))
+                .extracting(PoolTreeDto::getId).containsExactly(65L, 73L, 79L);
+
+        // 4. 权限裁剪先于子树展开：无权限的子节点不会越权放出
+        when(poolService.queryPermittedPoolIdsByUser("10", "viewable"))
+                .thenReturn(new HashSet<>(Arrays.asList(65L, 72L)));
+        CommonReq permReq = new CommonReq();
+        permReq.setCurrentUserId("10");
+        permReq.setPermissionType("viewable");
+        permReq.setIncludeSubtreePoolCodes(Collections.singletonList("bond_product1_root"));
+        assertThat(service.queryPoolTreeList(permReq))
+                .extracting(PoolTreeDto::getId).containsExactly(65L, 72L);
+    }
+
     /** 构建投资池树测试节点 */
     private PoolTreeDto poolNode(Long id, String poolCategory) {
+        return poolNode(id, null, null, poolCategory);
+    }
+
+    /** 构建带层级与编码的投资池树测试节点 */
+    private PoolTreeDto poolNode(Long id, Long parentId, String poolCode, String poolCategory) {
         PoolTreeDto node = new PoolTreeDto();
         node.setId(id);
+        node.setParentId(parentId);
+        node.setPoolCode(poolCode);
         node.setPoolCategory(poolCategory);
         return node;
     }
