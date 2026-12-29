@@ -242,13 +242,17 @@ public class CrmwExpiredAutoOutService implements RrsScheduledTask {
                     warnDetail(detail, "CRMW[" + item.getCrmwScode() + "]当前在调出限制池中，跳过");
                     continue;
                 }
-                // 6. 软删本轮选中的状态，成功后写出池流水
+                // 6. 软删本轮选中的状态，成功后联动检查主表并写出池流水
                 int deleted = autoAdjustMapper.deleteExpiredCrmwStatus(item.getPoolStatusId());
                 if (deleted == 0) {
                     // 写 WARN 级过程日志并同步任务明细
                     warnDetail(detail, "CRMW[" + item.getCrmwScode() + "/" + item.getSecurityCode()
                             + "]软删失败（可能并发已出池），跳过");
                     continue;
+                }
+                // 同标的同池已无剩余有效绑定组合时，同步软删主表对应记录
+                if (crmwPoolAdjustMapper.queryCrmwComboCountBySecurityAndPool(item.getSecurityCode(), poolId) == 0) {
+                    crmwPoolAdjustMapper.deleteMainPoolStatusSoft(item.getSecurityCode(), poolId);
                 }
                 // 记录实际命中的凭证到期依据
                 item.setAdjustType("自动调整");

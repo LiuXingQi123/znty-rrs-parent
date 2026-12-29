@@ -207,4 +207,58 @@ public class CrmwExpiredAutoOutServiceTest {
         assertThat(service.parsePoolIds("{\"poolIds\":[18]}")).containsExactly(18L);
         assertThatThrownBy(() -> service.parsePoolIds("{}")).isInstanceOf(BizException.class);
     }
+
+    /** 到期自动出池仅在同标的同池无剩余有效组合时才软删主表记录 */
+    @Test
+    public void execute_ShouldDeleteMainPoolStatusOnlyWhenNoRemainingCombo() {
+        AutoAdjustMapper mapper = mock(AutoAdjustMapper.class);
+        CrmwPoolAdjustMapper adjustMapper = mock(CrmwPoolAdjustMapper.class);
+        InvestmentPoolMapper poolMapper = mock(InvestmentPoolMapper.class);
+        ScheduledTaskMapper taskMapper = mock(ScheduledTaskMapper.class);
+        ExcelPoolExclusionService exclusionService = mock(ExcelPoolExclusionService.class);
+        CrmwExpiredAutoOutService service = new CrmwExpiredAutoOutService();
+        ReflectionTestUtils.setField(service, "autoAdjustMapper", mapper);
+        ReflectionTestUtils.setField(service, "crmwPoolAdjustMapper", adjustMapper);
+        ReflectionTestUtils.setField(service, "investmentPoolMapper", poolMapper);
+        ReflectionTestUtils.setField(service, "scheduledTaskMapper", taskMapper);
+        ReflectionTestUtils.setField(service, "excelPoolExclusionService", exclusionService);
+        AutoAdjustPoolScopeHelper scopeHelper = new AutoAdjustPoolScopeHelper();
+        ReflectionTestUtils.setField(scopeHelper, "investmentPoolMapper", poolMapper);
+        ReflectionTestUtils.setField(service, "poolScopeHelper", scopeHelper);
+
+        SysScheduledTaskBo task = new SysScheduledTaskBo();
+        task.setParamJson("{\"poolIds\":[18]}");
+        when(taskMapper.queryTaskByCode(CrmwExpiredAutoOutService.TASK_CODE)).thenReturn(task);
+        InvestmentPoolBo pool = new InvestmentPoolBo();
+        pool.setId(18L);
+        pool.setPoolName("CRMW库");
+        pool.setPoolType("crmw");
+        when(poolMapper.queryPoolList()).thenReturn(Collections.singletonList(pool));
+        when(adjustMapper.queryAllPoolRelationList()).thenReturn(Collections.emptyList());
+
+        ScheduledAdjustCandidateDto first = new ScheduledAdjustCandidateDto();
+        first.setPoolStatusId(1L);
+        first.setSecurityCode("BOND1.IB");
+        first.setCrmwScode("CRMW1.IB");
+        first.setCrmwStype("crmw");
+        first.setSecurityStatus("D");
+        ScheduledAdjustCandidateDto second = new ScheduledAdjustCandidateDto();
+        second.setPoolStatusId(2L);
+        second.setSecurityCode("BOND1.IB");
+        second.setCrmwScode("CRMW2.IB");
+        second.setCrmwStype("crmw");
+        second.setSecurityStatus("D");
+
+        when(mapper.queryCrmwPoolByExpired(18L, null, Collections.emptyList()))
+                .thenReturn(Arrays.asList(first, second));
+        when(mapper.deleteExpiredCrmwStatus(1L)).thenReturn(1);
+        when(mapper.deleteExpiredCrmwStatus(2L)).thenReturn(1);
+        when(adjustMapper.queryCrmwComboCountBySecurityAndPool("BOND1.IB", 18L))
+                .thenReturn(1, 0);
+
+        ScheduledTaskResult result = service.execute();
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(result.getAffectedCount()).isEqualTo(2);
+        verify(adjustMapper, times(1)).deleteMainPoolStatusSoft("BOND1.IB", 18L);
+    }
 }

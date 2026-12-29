@@ -273,7 +273,8 @@ public class CrmwForbiddenAutoOutService implements RrsScheduledTask {
      * 执行顺序：
      * 1. 软删除仍有效的原状态，已退出时返回0且不重复生成日志
      * 2. 该组合仍在目标池时保留其他状态，不写出库流水
-     * 3. 写入已准备的系统自动出库日志，失败时抛出异常回滚本条状态
+     * 3. 同标的同池已无剩余有效组合时，同步软删主表对应记录
+     * 4. 写入已准备的系统自动出库日志，失败时抛出异常回滚本条状态
      *
      * @param row 已核验禁投依据并填写日志字段的组合
      * @return 实际出库数量，0或1
@@ -289,7 +290,12 @@ public class CrmwForbiddenAutoOutService implements RrsScheduledTask {
                 row.getCrmwScode(), row.getCrmwStype(), row.getSecurityCode(), row.getTargetPoolId())) {
             return 0;
         }
-        // 3. 写入失败向外抛出，由注解事务撤销本条已软删的池状态
+        // 3. 同标的同池已无剩余有效绑定组合时，同步软删主表对应记录
+        if (crmwPoolAdjustMapper.queryCrmwComboCountBySecurityAndPool(
+                row.getSecurityCode(), row.getTargetPoolId()) == 0) {
+            crmwPoolAdjustMapper.deleteMainPoolStatusSoft(row.getSecurityCode(), row.getTargetPoolId());
+        }
+        // 4. 写入失败向外抛出，由注解事务撤销本条已软删的池状态
         if (crmwPoolAdjustMapper.addAdjustLog(row) != 1) {
             throw new BizException("出库日志写入失败");
         }

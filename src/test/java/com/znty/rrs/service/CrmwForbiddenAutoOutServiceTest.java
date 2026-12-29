@@ -275,6 +275,25 @@ public class CrmwForbiddenAutoOutServiceTest {
         verify(mapper).editCrmwPoolStatusOut(any());
     }
 
+    /** 禁投自动出库仅在同标的同池无剩余有效组合时才软删主表记录 */
+    @Test
+    public void shouldDeleteMainPoolStatusOnlyWhenNoRemainingCombo() {
+        CrmwForbiddenOutCandidateDto first = candidate(1L);
+        CrmwForbiddenOutCandidateDto second = candidate(2L);
+        second.setCrmwScode("C2");
+        when(mapper.queryCrmwInPoolList()).thenReturn(Arrays.asList(first, second));
+        when(mapper.querySecurityIssuerList(anyList()))
+                .thenReturn(Arrays.asList(security("B1", "bond", "A"), security("C1", "crmw", "B"), security("C2", "crmw", "B")));
+        when(mapper.queryForbiddenCodeList(anyList())).thenReturn(Collections.singletonList("A"));
+        when(logMapper.queryCrmwComboCountBySecurityAndPool("B1", 18L)).thenReturn(1, 0);
+
+        ScheduledTaskResult result = service.execute();
+
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(result.getAffectedCount()).isEqualTo(2);
+        verify(logMapper, times(1)).deleteMainPoolStatusSoft("B1", 18L);
+    }
+
     /** 构建单个在库组合的任务测试数据 */
     private CrmwForbiddenOutCandidateDto candidate(long id) {
         CrmwForbiddenOutCandidateDto row = new CrmwForbiddenOutCandidateDto();
