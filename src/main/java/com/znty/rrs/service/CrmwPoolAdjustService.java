@@ -3669,8 +3669,8 @@ public class CrmwPoolAdjustService {
      * 1. 确认 ABS 主体身份，在本次事务内处理已通过审批的主体信息
      * 2. 单笔手工调库从快照回写标的证券的分析内容、转换价值和转股溢价率
      * 3. 收集 Excel 主项批次，让同组配套项沿用相同的落池口径
-     * 4. 处理调入：Excel 先结束同凭证、实际标的和目标池的旧有效状态，再写入新状态
-     * 5. 处理调出：只软删除当前组合，Excel 已不在池时按完成处理，普通入口仍报错
+     * 4. 处理调入：Excel 先结束同凭证、实际标的和目标池的旧有效状态，再写入新组合状态；主表无有效记录时新增主记录，已有则保留首次凭证不更新
+     * 5. 处理调出：只软删除当前组合，Excel 已不在池时按完成处理，普通入口仍报错；当同标的同池已无剩余有效组合时，同步软删主表记录
      *
      * @param logList 已通过最终复核的完整调库日志组
      */
@@ -3699,12 +3699,26 @@ public class CrmwPoolAdjustService {
                     throw new BizException("CRMW[" + log.getCrmwScode() + "]调入投资池["
                             + log.getTargetPoolName() + "]失败：入池状态写入异常");
                 }
+                // 主表尚无同标的同池有效记录时写入主记录，已有则保留首次入库凭证信息不更新
+                if (!crmwPoolAdjustMapper.queryMainPoolStatusExists(log.getSecurityCode(), log.getTargetPoolId())) {
+                    int mainInserted = crmwPoolAdjustMapper.addMainPoolStatus(log);
+                    if (mainInserted != 1) {
+                        throw new BizException("CRMW[" + log.getCrmwScode() + "]调入投资池["
+                                + log.getTargetPoolName() + "]失败：主池状态写入异常");
+                    }
+                }
             } else if (AdjustMode.OUT.getCode().equals(log.getAdjustMode())) {
                 // 5. 调出只删除当前组合，Excel 已不在池时按完成处理
                 int deleted = crmwPoolAdjustMapper.deletePoolStatusSoft(log.getSecurityCode(), log.getCrmwScode(),
                         log.getCrmwStype(), log.getTargetPoolId());
                 if (deleted == 0 && !excelImport) {
                     throw new BizException("CRMW 当前池状态已发生变化，请刷新后重试");
+                }
+                // 删完最后一条有效绑定组合后，同步软删主表对应记录
+                if (deleted > 0
+                        && crmwPoolAdjustMapper.queryCrmwComboCountBySecurityAndPool(
+                        log.getSecurityCode(), log.getTargetPoolId()) == 0) {
+                    crmwPoolAdjustMapper.deleteMainPoolStatusSoft(log.getSecurityCode(), log.getTargetPoolId());
                 }
             }
         }

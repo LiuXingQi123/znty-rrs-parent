@@ -174,10 +174,13 @@ public class CrmwPoolExcelWarningOnlyTest {
         Fixture f = new Fixture();
         IpAdjustLogBo inbound = log("Excel导入", "E", "调入");
         when(f.mapper.addPoolStatus(inbound)).thenReturn(1);
+        when(f.mapper.addMainPoolStatus(inbound)).thenReturn(1);
         f.service.applyPoolStatusChanges(Collections.singletonList(inbound));
         InOrder order = inOrder(f.mapper);
         order.verify(f.mapper).deletePoolStatusSoft("A.IB", "C.IB", "crmw", 10L);
         order.verify(f.mapper).addPoolStatus(inbound);
+        order.verify(f.mapper).queryMainPoolStatusExists("A.IB", 10L);
+        order.verify(f.mapper).addMainPoolStatus(inbound);
         f.service.applyPoolStatusChanges(Collections.singletonList(log("Excel导入", "E", "调出")));
         assertThatThrownBy(() -> f.service.applyPoolStatusChanges(Collections.singletonList(log("手动批量调整", "N", "调出"))))
                 .isInstanceOf(BizException.class);
@@ -195,6 +198,7 @@ public class CrmwPoolExcelWarningOnlyTest {
         when(f.mapper.queryPendingManualTargetPoolIdList("A.IB", "C.IB", "crmw", null))
                 .thenReturn(Collections.singletonList(10L));
         when(f.mapper.addPoolStatus(any())).thenReturn(1);
+        when(f.mapper.addMainPoolStatus(any())).thenReturn(1);
         when(f.mapper.addAdjustLog(any())).thenAnswer(call -> {
             IpAdjustLogBo log = call.getArgument(0);
             log.setId(100L);

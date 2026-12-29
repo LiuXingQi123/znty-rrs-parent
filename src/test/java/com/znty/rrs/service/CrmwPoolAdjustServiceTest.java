@@ -357,6 +357,7 @@ public class CrmwPoolAdjustServiceTest {
         snapshot.setIssuerAnalysis("综合证券分析");
         when(mapper.querySecuritySnapshotDetailByAdjustLogId(11L, "CB001.SH")).thenReturn(snapshot);
         when(mapper.addPoolStatus(manualLog)).thenReturn(1);
+        when(mapper.addMainPoolStatus(manualLog)).thenReturn(1);
 
         service.applyPoolStatusChanges(Collections.singletonList(manualLog));
         verify(mapper).editSecurityInfoAnalysisFromSnapshot(snapshot);
@@ -372,9 +373,73 @@ public class CrmwPoolAdjustServiceTest {
         batchLog.setAdjustType("手动批量调整");
         batchLog.setAdjustMode("调入");
         when(batchMapper.addPoolStatus(batchLog)).thenReturn(1);
+        when(batchMapper.addMainPoolStatus(batchLog)).thenReturn(1);
 
         batchService.applyPoolStatusChanges(Collections.singletonList(batchLog));
         verify(batchMapper, never()).editSecurityInfoAnalysisFromSnapshot(any());
+    }
+
+    /** 同一标的绑定多张凭证入 CRMW 池时，主表仅在首次入池新增，且出库到最后一条才软删主表记录 */
+    @Test
+    public void applyPoolStatusChangesShouldSyncMainPoolStatusByOneToManyRule() {
+        CrmwPoolAdjustMapper mapper = mock(CrmwPoolAdjustMapper.class);
+        CrmwPoolAdjustService service = AbsIdentityTestSupport.withIdentity(new CrmwPoolAdjustService());
+        ReflectionTestUtils.setField(service, "crmwPoolAdjustMapper", mapper);
+
+        IpAdjustLogBo in1 = new IpAdjustLogBo();
+        in1.setId(1L);
+        in1.setSecurityCode("BOND1.IB");
+        in1.setCrmwScode("CRMW1.IB");
+        in1.setCrmwStype("crmw");
+        in1.setTargetPoolId(18L);
+        in1.setTargetPoolName("CRMW库");
+        in1.setAdjustMode("调入");
+
+        IpAdjustLogBo in2 = new IpAdjustLogBo();
+        in2.setId(2L);
+        in2.setSecurityCode("BOND1.IB");
+        in2.setCrmwScode("CRMW2.IB");
+        in2.setCrmwStype("crmw");
+        in2.setTargetPoolId(18L);
+        in2.setTargetPoolName("CRMW库");
+        in2.setAdjustMode("调入");
+
+        when(mapper.addPoolStatus(any())).thenReturn(1);
+        when(mapper.addMainPoolStatus(any())).thenReturn(1);
+
+        // 首次入池：主表无记录，应新增主记录
+        when(mapper.queryMainPoolStatusExists("BOND1.IB", 18L)).thenReturn(false);
+        service.applyPoolStatusChanges(Collections.singletonList(in1));
+        verify(mapper).addMainPoolStatus(in1);
+
+        // 第二张凭证再入同池：主表已有记录，不新增也不更新
+        when(mapper.queryMainPoolStatusExists("BOND1.IB", 18L)).thenReturn(true);
+        service.applyPoolStatusChanges(Collections.singletonList(in2));
+        verify(mapper, never()).addMainPoolStatus(in2);
+
+        // 先出凭证 1：仍有凭证 2，不删主记录
+        IpAdjustLogBo out1 = new IpAdjustLogBo();
+        out1.setSecurityCode("BOND1.IB");
+        out1.setCrmwScode("CRMW1.IB");
+        out1.setCrmwStype("crmw");
+        out1.setTargetPoolId(18L);
+        out1.setAdjustMode("调出");
+        when(mapper.deletePoolStatusSoft("BOND1.IB", "CRMW1.IB", "crmw", 18L)).thenReturn(1);
+        when(mapper.queryCrmwComboCountBySecurityAndPool("BOND1.IB", 18L)).thenReturn(1);
+        service.applyPoolStatusChanges(Collections.singletonList(out1));
+        verify(mapper, never()).deleteMainPoolStatusSoft("BOND1.IB", 18L);
+
+        // 再出凭证 2：剩余为 0，同步软删主记录
+        IpAdjustLogBo out2 = new IpAdjustLogBo();
+        out2.setSecurityCode("BOND1.IB");
+        out2.setCrmwScode("CRMW2.IB");
+        out2.setCrmwStype("crmw");
+        out2.setTargetPoolId(18L);
+        out2.setAdjustMode("调出");
+        when(mapper.deletePoolStatusSoft("BOND1.IB", "CRMW2.IB", "crmw", 18L)).thenReturn(1);
+        when(mapper.queryCrmwComboCountBySecurityAndPool("BOND1.IB", 18L)).thenReturn(0);
+        service.applyPoolStatusChanges(Collections.singletonList(out2));
+        verify(mapper).deleteMainPoolStatusSoft("BOND1.IB", 18L);
     }
 
     /** CRMW组合校验（调出）：组合在目标池时应通过。 */

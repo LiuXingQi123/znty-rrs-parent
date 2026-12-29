@@ -107,6 +107,7 @@ public class CrmwRelatedMarketAdjustTest {
             return 1;
         });
         when(mapper.addPoolStatus(any())).thenReturn(1);
+        when(mapper.addMainPoolStatus(any())).thenReturn(1);
     }
 
     /** 一张凭证绑定三市场同券代码，共用主项分组且不展开凭证。 */

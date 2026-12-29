@@ -51,6 +51,15 @@ public class CrmwRelatedMarketMapperTest {
         jdbc.execute("CREATE TABLE ip_pool_status_crmw (security_code VARCHAR(30), crmw_scode VARCHAR(30), "
                 + "crmw_stype VARCHAR(30), target_pool_id BIGINT, audit_status VARCHAR(10), pool_type VARCHAR(30), "
                 + "is_deleted INT, updt_time TIMESTAMP)");
+        jdbc.execute("CREATE TABLE ip_pool_status (id BIGINT AUTO_INCREMENT PRIMARY KEY, security_code VARCHAR(30), "
+                + "security_short_name VARCHAR(100), security_type VARCHAR(30), crmw_name VARCHAR(100), "
+                + "crmw_scode VARCHAR(30), crmw_mktcode VARCHAR(30), crmw_stype VARCHAR(30), "
+                + "adjust_type VARCHAR(30), adjust_mode VARCHAR(30), adjust_batch_no VARCHAR(100), "
+                + "adjust_log_id BIGINT, target_pool_id BIGINT, target_pool_name VARCHAR(100), "
+                + "pool_type VARCHAR(30), flow_id BIGINT, flow_key VARCHAR(100), flow_type VARCHAR(100), "
+                + "audit_status VARCHAR(10), adjuster_id VARCHAR(30), adjuster_name VARCHAR(100), "
+                + "adjust_reason VARCHAR(200), adjust_advice VARCHAR(200), submit_time TIMESTAMP, "
+                + "audit_time TIMESTAMP, entry_time TIMESTAMP, is_deleted INT, crte_time TIMESTAMP, updt_time TIMESTAMP)");
         jdbc.update("INSERT INTO ip_adjust_log(id, security_code, crmw_scode, crmw_stype, adjust_type, "
                 + "adjust_batch_no, target_pool_id, pool_type, audit_status, is_deleted) VALUES "
                 + "(1, 'A.IB', 'C.IB', 'crmw', '手工调整', 'BATCH', 18, 'crmw', '00', 0), "
@@ -103,5 +112,39 @@ public class CrmwRelatedMarketMapperTest {
         assertThat(mapper.deletePoolStatusSoft("A.SH", "C.IB", "crmw", 18L)).isEqualTo(1);
         assertThat(mapper.queryCrmwComboInPool("C.IB", "crmw", "A.SH", 18L)).isFalse();
         assertThat(mapper.queryCrmwComboInPool("OTHER.IB", "crmw", "A.SH", 18L)).isTrue();
+    }
+
+    /** 验证 CRMW 主状态表的查重、新增、剩余组合统计和软删除 SQL。 */
+    @Test
+    public void mainPoolStatusSqlShouldWorkEndToEnd() {
+        assertThat(mapper.queryMainPoolStatusExists("A.SH", 18L)).isFalse();
+        assertThat(mapper.queryCrmwComboCountBySecurityAndPool("A.SH", 18L)).isEqualTo(2);
+
+        IpAdjustLogBo first = new IpAdjustLogBo();
+        first.setSecurityCode("A.SH");
+        first.setSecurityShortName("24测试债");
+        first.setSecurityType("mtn");
+        first.setCrmwName("测试凭证1");
+        first.setCrmwScode("C.IB");
+        first.setCrmwStype("crmw");
+        first.setAdjustType("手工调整");
+        first.setAdjustMode("调入");
+        first.setAdjustBatchNo("CRMW202612290001");
+        first.setAdjustLogId(2L);
+        first.setTargetPoolId(18L);
+        first.setTargetPoolName("CRMW库");
+        first.setPoolType("crmw");
+        first.setAuditStatus("20");
+        assertThat(mapper.addMainPoolStatus(first)).isEqualTo(1);
+        assertThat(mapper.queryMainPoolStatusExists("A.SH", 18L)).isTrue();
+
+        assertThat(mapper.deletePoolStatusSoft("A.SH", "C.IB", "crmw", 18L)).isEqualTo(1);
+        assertThat(mapper.queryCrmwComboCountBySecurityAndPool("A.SH", 18L)).isEqualTo(1);
+
+        assertThat(mapper.deletePoolStatusSoft("A.SH", "OTHER.IB", "crmw", 18L)).isEqualTo(1);
+        assertThat(mapper.queryCrmwComboCountBySecurityAndPool("A.SH", 18L)).isEqualTo(0);
+
+        assertThat(mapper.deleteMainPoolStatusSoft("A.SH", 18L)).isEqualTo(1);
+        assertThat(mapper.queryMainPoolStatusExists("A.SH", 18L)).isFalse();
     }
 }

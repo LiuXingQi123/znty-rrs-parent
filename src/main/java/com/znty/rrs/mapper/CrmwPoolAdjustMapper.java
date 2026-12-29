@@ -98,6 +98,44 @@ public interface CrmwPoolAdjustMapper {
                              @Param("targetPoolId") Long targetPoolId);
 
     /**
+     * 查询标的证券在目标 CRMW 池的主状态表是否已有生效记录
+     *
+     * @param securityCode CRMW 标的证券代码
+     * @param targetPoolId 目标投资池 ID
+     * @return true=主状态表已有生效记录，false=尚无生效记录
+     */
+    boolean queryMainPoolStatusExists(@Param("securityCode") String securityCode,
+                                      @Param("targetPoolId") Long targetPoolId);
+
+    /**
+     * 新增 CRMW 标的证券在普通池状态表的主记录（保留首次入库凭证信息）
+     *
+     * @param bo 首次触发入池的调库日志
+     * @return 受影响的行数
+     */
+    int addMainPoolStatus(IpAdjustLogBo bo);
+
+    /**
+     * 统计标的证券在目标 CRMW 池下仍有效绑定的组合数量
+     *
+     * @param securityCode CRMW 标的证券代码
+     * @param targetPoolId 目标投资池 ID
+     * @return 当前有效组合数量
+     */
+    int queryCrmwComboCountBySecurityAndPool(@Param("securityCode") String securityCode,
+                                             @Param("targetPoolId") Long targetPoolId);
+
+    /**
+     * 软删除标的证券在普通池状态表的 CRMW 池主记录（最后一条组合出池时调用）
+     *
+     * @param securityCode CRMW 标的证券代码
+     * @param targetPoolId 目标投资池 ID
+     * @return 受影响的行数
+     */
+    int deleteMainPoolStatusSoft(@Param("securityCode") String securityCode,
+                                 @Param("targetPoolId") Long targetPoolId);
+
+    /**
      * 更新调库详情页传入的证券基础信息字段
      *
      * @param req 证券代码及本次调整需要写回主档的字段
