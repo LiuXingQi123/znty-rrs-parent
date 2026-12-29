@@ -688,6 +688,29 @@ public class HsPoolExcelExportServiceTest {
         assertThat(bondMarkets.get(0)).containsExactly("5", "CRMW001");
     }
 
+    /** 增量重复导出去重键应区分普通券与 CRMW 凭证，避免同池同码互相覆盖。 */
+    @Test
+    public void buildRepeatDedupKeyShouldDistinguishCrmwCredential() {
+        HsPoolIncrementExcelExportService service = new HsPoolIncrementExcelExportService();
+        HsPoolExportRowDto bondRow = new HsPoolExportRowDto();
+        bondRow.setPoolId(18L);
+        bondRow.setSecurityCode("CRMW001.IB");
+        bondRow.setOperationType("");
+        bondRow.setCrmwCredential(false);
+
+        HsPoolExportRowDto credentialRow = new HsPoolExportRowDto();
+        credentialRow.setPoolId(18L);
+        credentialRow.setSecurityCode("CRMW001.IB");
+        credentialRow.setOperationType("");
+        credentialRow.setCrmwCredential(true);
+
+        String bondKey = ReflectionTestUtils.invokeMethod(service, "buildRepeatDedupKey", bondRow);
+        String credentialKey = ReflectionTestUtils.invokeMethod(service, "buildRepeatDedupKey", credentialRow);
+        assertThat(bondKey).isEqualTo("18|CRMW001.IB||false");
+        assertThat(credentialKey).isEqualTo("18|CRMW001.IB||true");
+        assertThat(bondKey).isNotEqualTo(credentialKey);
+    }
+
     /** 验证恒生市场编码与外部市场定义一致。 */
     @Test
     public void hsMarketCodeShouldMatchExternalDefinition() {

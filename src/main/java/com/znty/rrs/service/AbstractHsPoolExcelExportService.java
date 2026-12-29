@@ -468,13 +468,14 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
      * 生成重复导出合并去重键
      *
      * 执行顺序：
-     * 1. 用竖线拼接投资池 ID、证券代码和操作类型
+     * 1. 用竖线拼接投资池 ID、证券代码、操作类型和 CRMW 凭证标识
      *
      * @param row 导出原始行
-     * @return poolId|securityCode|operationType
+     * @return poolId|securityCode|operationType|crmwCredential
      */
     private String buildRepeatDedupKey(HsPoolExportRowDto row) {
-        return row.getPoolId() + "|" + emptyIfNull(row.getSecurityCode()) + "|" + emptyIfNull(row.getOperationType());
+        return row.getPoolId() + "|" + emptyIfNull(row.getSecurityCode()) + "|" + emptyIfNull(row.getOperationType())
+                + "|" + Boolean.TRUE.equals(row.getCrmwCredential());
     }
 
     /**
