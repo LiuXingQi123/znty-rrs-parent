@@ -11,6 +11,7 @@ import com.znty.rrs.mapper.ScheduledTaskMapper;
 import com.znty.rrs.schedule.RrsScheduledTask;
 import com.znty.rrs.schedule.ScheduledTaskResult;
 import com.znty.rrs.schedule.TaskDetailLog;
+import com.znty.rrs.schedule.TaskParamResolver;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -179,12 +180,13 @@ public class PledgeBlacklistDailyIncrementReminderService implements RrsSchedule
      */
     private List<Long> resolvePoolIds() {
         SysScheduledTaskBo conf = scheduledTaskMapper.queryTaskByCode(TASK_CODE);
-        if (conf == null || !StringUtils.hasText(conf.getParamJson())) {
+        String paramJson = TaskParamResolver.resolve(TASK_CODE, conf == null ? null : conf.getParamJson());
+        if (!StringUtils.hasText(paramJson)) {
             return DEFAULT_POOL_IDS;
         }
         JsonNode root;
         try {
-            root = OBJECT_MAPPER.readTree(conf.getParamJson());
+            root = OBJECT_MAPPER.readTree(paramJson);
         } catch (Exception e) {
             throw new BizException("扩展参数 JSON 解析失败: " + e.getMessage());
         }

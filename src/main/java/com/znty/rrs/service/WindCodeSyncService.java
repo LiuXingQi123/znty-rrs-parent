@@ -12,6 +12,7 @@ import com.znty.rrs.mapper.WindCodeSyncMapper;
 import com.znty.rrs.schedule.RrsScheduledTask;
 import com.znty.rrs.schedule.ScheduledTaskResult;
 import com.znty.rrs.schedule.TaskDetailLog;
+import com.znty.rrs.schedule.TaskParamResolver;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashMap;
@@ -207,13 +208,14 @@ public class WindCodeSyncService implements RrsScheduledTask {
     private int resolveScanDays() {
         // 1. 读取页面保存的参数，留空就使用默认 1 天
         SysScheduledTaskBo task = scheduledTaskMapper.queryTaskByCode(TASK_CODE);
-        if (task == null || !StringUtils.hasText(task.getParamJson())) {
+        String paramJson = TaskParamResolver.resolve(TASK_CODE, task == null ? null : task.getParamJson());
+        if (!StringUtils.hasText(paramJson)) {
             return DEFAULT_SCAN_DAYS;
         }
         // 2. 检查参数是不是有效的 JSON 对象
         JsonNode root;
         try {
-            root = OBJECT_MAPPER.readTree(task.getParamJson());
+            root = OBJECT_MAPPER.readTree(paramJson);
         } catch (Exception e) {
             throw new BizException("Wind代码变更同步扩展参数 JSON 格式不正确");
         }

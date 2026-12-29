@@ -27,6 +27,7 @@ import com.znty.rrs.mapper.SecurityPoolAdjustMapper;
 import com.znty.rrs.schedule.RrsScheduledTask;
 import com.znty.rrs.schedule.ScheduledTaskResult;
 import com.znty.rrs.schedule.TaskDetailLog;
+import com.znty.rrs.schedule.TaskParamResolver;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -212,7 +213,8 @@ public class CompanyNewBondAutoInService implements RrsScheduledTask {
             // 2. 记录任务开始
             infoDetail(detail, "任务开始：" + taskName);
             // 3. 执行在池主体旗下债券自动入池
-            AutoInSummary summary = doAutoInCompanyNewBond(taskName, config == null ? null : config.getParamJson(), detail);
+            String paramJson = TaskParamResolver.resolve(TASK_CODE, config == null ? null : config.getParamJson());
+            AutoInSummary summary = doAutoInCompanyNewBond(taskName, paramJson, detail);
             long duration = System.currentTimeMillis() - begin;
             String message = summary.buildMessage();
             // 4. 记录任务结果并返回成功结果

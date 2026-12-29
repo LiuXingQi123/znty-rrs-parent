@@ -16,6 +16,7 @@ import com.znty.rrs.mapper.SecurityPoolAdjustMapper;
 import com.znty.rrs.schedule.RrsScheduledTask;
 import com.znty.rrs.schedule.ScheduledTaskResult;
 import com.znty.rrs.schedule.TaskDetailLog;
+import com.znty.rrs.schedule.TaskParamResolver;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.NoTransactionException;
@@ -592,8 +593,7 @@ public class CompanyOuterRatingAaMinusAutoInService implements RrsScheduledTask 
      */
     private List<Long> resolvePoolIds(String taskName, TaskDetailLog detail) {
         SysScheduledTaskBo conf = scheduledTaskMapper.queryTaskByCode(TASK_CODE);
-        String paramJson = (conf != null && StringUtils.hasText(conf.getParamJson()))
-                ? conf.getParamJson().trim() : null;
+        String paramJson = TaskParamResolver.resolve(TASK_CODE, conf == null ? null : conf.getParamJson());
         // 写 INFO 级过程日志并同步控制台
         infoDetail(detail, "扩展参数 param_json=" + (paramJson == null ? "" : paramJson));
         // 1. 合并扩展参数和关系配置绑定池

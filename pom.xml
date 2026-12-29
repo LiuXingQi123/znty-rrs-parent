@@ -27,6 +27,7 @@
         <mybatis.spring.boot.version>2.3.2</mybatis.spring.boot.version>
         <pagehelper.spring.boot.version>1.4.7</pagehelper.spring.boot.version>
         <qlexpress.version>3.3.4</qlexpress.version>
+        <xxl-job.version>2.5.0</xxl-job.version>
         <lombok.version>1.18.38</lombok.version>
         <h2.version>2.3.232</h2.version>
     </properties>
@@ -57,6 +58,13 @@
             <groupId>com.alibaba</groupId>
             <artifactId>QLExpress</artifactId>
             <version>${qlexpress.version}</version>
+        </dependency>
+
+        <!-- XXL-JOB 执行器核心包（桥接模式接入，与 xxl-job-admin 2.5.0 对齐） -->
+        <dependency>
+            <groupId>com.xuxueli</groupId>
+            <artifactId>xxl-job-core</artifactId>
+            <version>${xxl-job.version}</version>
         </dependency>
 
         <!-- MyBatis 分页插件（Spring Boot Starter） -->

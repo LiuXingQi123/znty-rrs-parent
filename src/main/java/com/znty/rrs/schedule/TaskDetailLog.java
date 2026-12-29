@@ -1,5 +1,8 @@
 package com.znty.rrs.schedule;
 
+import com.xxl.job.core.context.XxlJobContext;
+import com.xxl.job.core.context.XxlJobHelper;
+
 import java.text.SimpleDateFormat;
 import java.util.Date;
 
@@ -26,7 +29,8 @@ public class TaskDetailLog {
      * 执行顺序：
      * 1. 内容为 null 或空字符串时结束处理
      * 2. 已有日志时先追加换行符
-     * 3. 按「时间 内容」的格式追加文本
+     * 3. 按「时间 内容」的格式追加到本地汇总文本
+     * 4. 当前处于 XXL-JOB 调度上下文时，实时写入执行日志文件供控制台轮询查看
      *
      * @param line 要追加的日志内容
      */
@@ -43,6 +47,10 @@ public class TaskDetailLog {
         buffer.append(timeFormat.format(new Date()));
         buffer.append(' ');
         buffer.append(line);
+        // 4. 处于 XXL-JOB 上下文时同步输出到执行日志（框架自带时间，只传正文避免双时间戳）
+        if (XxlJobContext.getXxlJobContext() != null) {
+            XxlJobHelper.log("{}", line);
+        }
     }
 
     /**

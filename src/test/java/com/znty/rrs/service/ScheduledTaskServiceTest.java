@@ -411,7 +411,7 @@ public class ScheduledTaskServiceTest {
         ReflectionTestUtils.setField(service, "jobLockService", unavailableJobLock());
 
         ScheduledTaskResult result = ReflectionTestUtils.invokeMethod(service, "runTask",
-                "a", "cron", "0", "系统");
+                "a", "cron", "0", "系统", true);
         assertThat(result).isNull();
         verify(task, never()).execute();
         verify(mapper, never()).queryTaskByCode("a");
@@ -525,6 +525,55 @@ public class ScheduledTaskServiceTest {
         String lockName = ReflectionTestUtils.invokeMethod(service, "buildLockName", taskCode);
         assertThat(lockName).isEqualTo("rrs_scheduled_" + taskCode);
         assertThat(lockName).hasSize(64);
+    }
+
+    /** 关闭本地调度后启动不挂载任务，但仍可查询已注册编码 */
+    @Test
+    public void initAfterStartupShouldSkipLocalMountWhenLocalScheduleDisabled() {
+        RrsScheduledTask task = mockTask("a");
+        ScheduledTaskMapper mapper = mock(ScheduledTaskMapper.class);
+        DynamicTaskScheduler scheduler = mock(DynamicTaskScheduler.class);
+
+        ScheduledTaskService service = new ScheduledTaskService(Collections.singletonList(task));
+        ReflectionTestUtils.setField(service, "scheduledTaskMapper", mapper);
+        ReflectionTestUtils.setField(service, "dynamicTaskScheduler", scheduler);
+        ReflectionTestUtils.setField(service, "localScheduleEnabled", false);
+
+        service.initAfterStartup();
+
+        verify(mapper, never()).queryTaskList();
+        verify(scheduler, never()).schedule(anyString(), anyString(), any(Runnable.class));
+        assertThat(service.queryRegisteredTaskCodes()).containsExactly("a");
+    }
+
+    /** XXL-JOB 回调应跳过本地 schedule_enabled 校验，避免调度中心接管后误跳过 */
+    @Test
+    public void executeFromXxlJobShouldRunEvenWhenLocalScheduleDisabled() {
+        RrsScheduledTask task = mockTask("a");
+        Date startTime = new Date();
+        ScheduledTaskResult expected = ScheduledTaskResult.success("a", "任务A", "完成", 3, startTime, 50L, "过程日志");
+        when(task.execute()).thenReturn(expected);
+
+        ScheduledTaskMapper mapper = mock(ScheduledTaskMapper.class);
+        SysScheduledTaskBo config = new SysScheduledTaskBo();
+        config.setTaskCode("a");
+        config.setTaskName("任务A");
+        config.setScheduleEnabled(0);
+        when(mapper.queryTaskByCode("a")).thenReturn(config);
+
+        ScheduledTaskService service = new ScheduledTaskService(Collections.singletonList(task));
+        ReflectionTestUtils.setField(service, "scheduledTaskMapper", mapper);
+        ReflectionTestUtils.setField(service, "dynamicTaskScheduler", mock(DynamicTaskScheduler.class));
+        ReflectionTestUtils.setField(service, "jobLockService", executeTaskJobLock());
+        ReflectionTestUtils.setField(service, "taskScheduler", taskScheduler);
+        ReflectionTestUtils.setField(service, "localScheduleEnabled", false);
+
+        ScheduledTaskResult result = service.executeFromXxlJob("a");
+
+        assertThat(result).isSameAs(expected);
+        verify(task).execute();
+        verify(mapper).addRunLog(any());
+        verify(mapper).editTaskLastRun(any(SysScheduledTaskBo.class));
     }
 
     private JobLockService executeTaskJobLock() {

@@ -17,6 +17,7 @@ import com.znty.rrs.schedule.DynamicTaskScheduler;
 import com.znty.rrs.schedule.RrsScheduledTask;
 import com.znty.rrs.schedule.ScheduledTaskResult;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -83,6 +84,10 @@ public class ScheduledTaskService {
     @Resource
     private JobLockService jobLockService;
 
+    /** 是否启用本地 DynamicTaskScheduler 自动挂载调度（接入 XXL-JOB 时可设为 false，避免两边重复触发） */
+    @Value("${rrs.scheduler.local-enabled:true}")
+    private boolean localScheduleEnabled = true;
+
     /**
      * 注册定时任务管理可执行的任务
      *
@@ -113,16 +118,36 @@ public class ScheduledTaskService {
      * 应用启动后按库表配置挂载已启用且已有业务实现的定时任务
      *
      * 执行顺序：
-     * 1. 加载任务配置并重新挂载调度，加载失败时记警告日志
+     * 1. 未启用本地调度时跳过挂载并记录提示日志
+     * 2. 启用本地调度时加载任务配置并重新挂载调度，加载失败时记警告日志
      */
     @PostConstruct
     public void initAfterStartup() {
+        // 1. 关闭本地调度时跳过自动挂载，由外部调度中心（如 XXL-JOB）触发
+        if (!localScheduleEnabled) {
+            log.info("本地定时任务调度已关闭（rrs.scheduler.local-enabled=false），跳过自动挂载");
+            return;
+        }
         try {
-            // 按库表重挂调度
+            // 2. 按库表重挂调度
             reloadAllSchedules();
         } catch (Exception e) {
             log.warn("定时任务启动挂载失败（表可能未初始化）: {}", e.getMessage());
         }
+    }
+
+    /**
+     * 查询当前已注册业务实现的全部任务编码
+     *
+     * 供 XXL-JOB 执行器启动时按任务编码动态注册桥接处理器
+     *
+     * 执行顺序：
+     * 1. 复制并返回已注册的任务编码列表
+     *
+     * @return 已注册业务实现的任务编码列表
+     */
+    public List<String> queryRegisteredTaskCodes() {
+        return new ArrayList<>(taskMap.keySet());
     }
 
     /**
@@ -300,7 +325,24 @@ public class ScheduledTaskService {
         String operatorName = (req != null && StringUtils.hasText(req.getOperatorName()))
                 ? req.getOperatorName() : SYSTEM_OPERATOR_NAME;
         // 执行
-        return runTask(conf.getTaskCode(), ScheduleTriggerType.MANUAL.getCode(), operatorId, operatorName);
+        return runTask(conf.getTaskCode(), ScheduleTriggerType.MANUAL.getCode(), operatorId, operatorName, false);
+    }
+
+    /**
+     * 供 XXL-JOB 执行器回调触发指定任务
+     *
+     * 调度启停由 XXL-JOB 调度中心统一控制，因此跳过本地库表 schedule_enabled 校验
+     * 其余并发锁、心跳日志、任务名注入和执行历史落库沿用现有统一入口
+     *
+     * 执行顺序：
+     * 1. 校验任务编码存在并沿用定时触发方式执行任务
+     *
+     * @param taskCode 与 XXL-JOB JobHandler 一致的任务编码
+     * @return 本次任务执行结果，其他节点正在执行而跳过时返回 null
+     */
+    public ScheduledTaskResult executeFromXxlJob(String taskCode) {
+        // 1. 交由统一入口执行，跳过本地 schedule_enabled 判断避免误跳过
+        return runTask(taskCode, ScheduleTriggerType.CRON.getCode(), SYSTEM_OPERATOR_ID, SYSTEM_OPERATOR_NAME, false);
     }
 
     /**
@@ -435,7 +477,8 @@ public class ScheduledTaskService {
             return;
         }
         String taskCode = conf.getTaskCode();
-        boolean canRun = Integer.valueOf(1).equals(conf.getScheduleEnabled())
+        boolean canRun = localScheduleEnabled
+                && Integer.valueOf(1).equals(conf.getScheduleEnabled())
                 && StringUtils.hasText(conf.getCronExpression())
                 && taskMap.containsKey(taskCode);
         if (!canRun) {
@@ -447,7 +490,7 @@ public class ScheduledTaskService {
         dynamicTaskScheduler.schedule(taskCode, conf.getCronExpression(), () -> {
             try {
                 // 定时触发执行
-                runTask(taskCode, ScheduleTriggerType.CRON.getCode(), SYSTEM_OPERATOR_ID, SYSTEM_OPERATOR_NAME);
+                runTask(taskCode, ScheduleTriggerType.CRON.getCode(), SYSTEM_OPERATOR_ID, SYSTEM_OPERATOR_NAME, true);
             } catch (Exception e) {
                 log.error("定时任务触发失败: {}", taskCode, e);
             }
@@ -460,7 +503,7 @@ public class ScheduledTaskService {
      * 执行顺序：
      * 1. 查找业务实现并识别触发方式
      * 2. 获取本机锁和 MySQL 命名锁
-     * 3. 持锁读取最新配置，未启用的定时触发直接跳过
+     * 3. 持锁读取最新配置，需要校验本地启停开关且未启用时直接跳过
      * 4. 记录任务开始，执行期间定期打印已用时间
      * 5. 执行业务并保存最近执行摘要与执行历史
      * 6. 停止定期打印，记录本次执行结果
@@ -469,13 +512,14 @@ public class ScheduledTaskService {
      * @param triggerType 任务触发类型编码
      * @param operatorId 手动触发任务的操作人 ID
      * @param operatorName 操作人名称
-     * @return 本次任务的执行结果，定时触发因配置未启用、配置缺失或其他节点持锁而跳过时返回 null
+     * @param checkScheduleEnabled 是否在持锁后校验本地库表 schedule_enabled=1，本地 Cron 为 true，手动与 XXL-JOB 为 false
+     * @return 本次任务的执行结果，因配置未启用、配置缺失或其他节点持锁而跳过时返回 null
      */
     private ScheduledTaskResult runTask(String taskCode, String triggerType,
-                                        String operatorId, String operatorName) {
+                                        String operatorId, String operatorName,
+                                        boolean checkScheduleEnabled) {
         // 1. 查找业务实现并识别触发方式
         RrsScheduledTask task = requireImpl(taskCode);
-        boolean cronTriggered = ScheduleTriggerType.CRON.getCode().equals(triggerType);
         // 本机锁只负责同一 JVM 内同任务串行；保留它可使本机并发触发按顺序执行，
         // 避免它们在尚未执行时就相互判定为“其他节点正在执行”
         // 2. 获取本机锁和 MySQL 命名锁
@@ -488,9 +532,9 @@ public class ScheduledTaskService {
             // 在业务已完成但历史尚未写入的窗口内重复执行
             boolean acquired = jobLockService.executeWithLock(buildLockName(taskCode), 0, () -> {
                 // 持锁后读取库表配置，避免其他节点保留的旧调度在关闭后继续执行
-                // 3. 持锁读取最新配置，未启用的定时触发直接跳过
-                SysScheduledTaskBo config = queryRunConfig(taskCode, cronTriggered);
-                if (cronTriggered && (config == null || !Integer.valueOf(1).equals(config.getScheduleEnabled()))) {
+                // 3. 持锁读取最新配置，需要校验本地启停且未启用时直接跳过
+                SysScheduledTaskBo config = queryRunConfig(taskCode, checkScheduleEnabled);
+                if (checkScheduleEnabled && (config == null || !Integer.valueOf(1).equals(config.getScheduleEnabled()))) {
                     log.info("定时任务 {} 未启用或配置不存在，本次跳过", taskCode);
                     return;
                 }

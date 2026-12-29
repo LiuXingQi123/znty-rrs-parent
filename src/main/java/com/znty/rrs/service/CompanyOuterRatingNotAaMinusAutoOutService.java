@@ -19,6 +19,7 @@ import com.znty.rrs.mapper.SecurityPoolAdjustMapper;
 import com.znty.rrs.schedule.RrsScheduledTask;
 import com.znty.rrs.schedule.ScheduledTaskResult;
 import com.znty.rrs.schedule.TaskDetailLog;
+import com.znty.rrs.schedule.TaskParamResolver;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.NoTransactionException;
@@ -517,10 +518,7 @@ public class CompanyOuterRatingNotAaMinusAutoOutService implements RrsScheduledT
      */
     private String resolveParamJson() {
         SysScheduledTaskBo conf = scheduledTaskMapper.queryTaskByCode(TASK_CODE);
-        if (conf != null && StringUtils.hasText(conf.getParamJson())) {
-            return conf.getParamJson().trim();
-        }
-        return null;
+        return TaskParamResolver.resolve(TASK_CODE, conf == null ? null : conf.getParamJson());
     }
 
     /**

@@ -13,6 +13,7 @@ import com.znty.rrs.mapper.ScheduledTaskMapper;
 import com.znty.rrs.schedule.RrsScheduledTask;
 import com.znty.rrs.schedule.ScheduledTaskResult;
 import com.znty.rrs.schedule.TaskDetailLog;
+import com.znty.rrs.schedule.TaskParamResolver;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.util.WorkbookUtil;
@@ -492,11 +493,12 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
         // 1. 先设置默认导出目录和开关，扩展参数未配置时直接使用默认值
         ExportParams params = new ExportParams();
         params.outputDir = defaultOutputDir;
-        if (taskConfig == null || !StringUtils.hasText(taskConfig.getParamJson())) {
+        String rawParamJson = TaskParamResolver.resolve(getTaskCode(), taskConfig == null ? null : taskConfig.getParamJson());
+        if (!StringUtils.hasText(rawParamJson)) {
             return params;
         }
         // 2. 有扩展参数时将其解析为 JSON 对象
-        JsonNode node = OBJECT_MAPPER.readTree(taskConfig.getParamJson());
+        JsonNode node = OBJECT_MAPPER.readTree(rawParamJson);
         if (!node.isObject()) {
             throw new BizException("任务参数必须是 JSON 对象");
         }

@@ -69,5 +69,24 @@ rrs:
     sql-path: ${RRS_SCRIPT_SQL_PATH:sql}
     # 脚本工具总开关：开发/演示默认 true；生产务必 false（写操作拒绝执行）
     enabled: ${RRS_SCRIPT_ENABLED:true}
+  scheduler:
+    # 是否启用本地 DynamicTaskScheduler 按库表 Cron 自动挂载（feat/xxl-job 分支默认关闭，避免与 XXL-JOB 重复触发）
+    local-enabled: ${RRS_SCHEDULER_LOCAL_ENABLED:false}
   # 定时任务启停/cron/扩展参数已迁至库表 sys_scheduled_task，由「RRS配置 → 定时任务管理」可视化维护
   # 历史环境变量（RRS_AUTO_ADJUST_* / RRS_COMPANY_NEW_BOND_*）不再读取；首次建表见 rrs_scheduled_task_schema.sql
+
+# XXL-JOB 执行器配置（桥接模式：feat/xxl-job 分支默认开启；如需切回本地调度，设 XXL_JOB_ENABLED=false 且 RRS_SCHEDULER_LOCAL_ENABLED=true）
+xxl:
+  job:
+    enabled: ${XXL_JOB_ENABLED:true}
+    admin:
+      addresses: ${XXL_JOB_ADMIN_ADDRESSES:http://127.0.0.1:9999/xxl-job-admin}
+      accessToken: ${XXL_JOB_ACCESS_TOKEN:default_token}
+      timeout: ${XXL_JOB_TIMEOUT:3}
+    executor:
+      appname: ${XXL_JOB_EXECUTOR_APPNAME:znty-rrs}
+      address: ${XXL_JOB_EXECUTOR_ADDRESS:}
+      ip: ${XXL_JOB_EXECUTOR_IP:}
+      port: ${XXL_JOB_EXECUTOR_PORT:9998}
+      logpath: ${XXL_JOB_EXECUTOR_LOGPATH:D:/logs/znty_rrs/xxl-job/jobhandler}
+      logretentiondays: ${XXL_JOB_EXECUTOR_LOG_RETENTION_DAYS:30}

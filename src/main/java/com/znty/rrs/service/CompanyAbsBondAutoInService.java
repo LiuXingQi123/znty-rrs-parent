@@ -24,6 +24,7 @@ import com.znty.rrs.mapper.SecurityPoolAdjustMapper;
 import com.znty.rrs.schedule.RrsScheduledTask;
 import com.znty.rrs.schedule.ScheduledTaskResult;
 import com.znty.rrs.schedule.TaskDetailLog;
+import com.znty.rrs.schedule.TaskParamResolver;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -1134,8 +1135,7 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
         SysScheduledTaskBo conf = scheduledTaskMapper.queryTaskByCode(TASK_CODE);
         String taskName = conf != null && StringUtils.hasText(conf.getTaskName())
                 ? ScheduledAdjustLogHelper.withTaskScope(TASK_CODE, conf.getTaskName()) : DEFAULT_TASK_NAME;
-        String paramJson = conf != null && StringUtils.hasText(conf.getParamJson())
-                ? conf.getParamJson().trim() : null;
+        String paramJson = TaskParamResolver.resolve(TASK_CODE, conf == null ? null : conf.getParamJson());
         return new TaskConfig(taskName, paramJson);
     }
 

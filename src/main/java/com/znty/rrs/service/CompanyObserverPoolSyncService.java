@@ -22,6 +22,7 @@ import com.znty.rrs.mapper.SecurityPoolAdjustMapper;
 import com.znty.rrs.schedule.RrsScheduledTask;
 import com.znty.rrs.schedule.ScheduledTaskResult;
 import com.znty.rrs.schedule.TaskDetailLog;
+import com.znty.rrs.schedule.TaskParamResolver;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -376,13 +377,14 @@ public class CompanyObserverPoolSyncService implements RrsScheduledTask {
     private Map<String, Long> queryObserverPoolMappings() {
         // 1. 查询本任务保存的扩展参数
         SysScheduledTaskBo task = scheduledTaskMapper.queryTaskByCode(TASK_CODE);
-        if (task == null || !StringUtils.hasText(task.getParamJson())) {
+        String paramJson = TaskParamResolver.resolve(TASK_CODE, task == null ? null : task.getParamJson());
+        if (!StringUtils.hasText(paramJson)) {
             throw new BizException("主体观察名单同步须配置扩展参数observePoolId/keyObservePoolId，至少配置一个目标池");
         }
         // 2. 校验JSON格式和参数名称
         JsonNode root;
         try {
-            root = OBJECT_MAPPER.readTree(task.getParamJson());
+            root = OBJECT_MAPPER.readTree(paramJson);
         } catch (Exception e) {
             throw new BizException("主体观察名单同步扩展参数JSON解析失败：" + e.getMessage());
         }
