@@ -73,9 +73,9 @@ import static org.mockito.Mockito.when;
 /** SecurityPoolAdjustServiceStepTest 测试类。 */
 public class SecurityPoolAdjustServiceStepTest {
 
-    /** CRMW 池与其他池一起按原选池规则返回 */
+    /** 普通证券池调整在调入和调出两个方向均排除 CRMW 池 */
     @Test
-    public void shouldIncludeCrmwPoolForBothDirections() {
+    public void shouldExcludeCrmwPoolForBothDirections() {
         SecurityPoolAdjustService service = AbsIdentityTestSupport.withIdentity(new SecurityPoolAdjustService());
         InvestmentPoolMapper poolMapper = mock(InvestmentPoolMapper.class);
         SecurityPoolAdjustMapper securityMapper = mock(SecurityPoolAdjustMapper.class);
@@ -103,7 +103,7 @@ public class SecurityPoolAdjustServiceStepTest {
             req.setSecurityInfo(securityInfo);
             for (String direction : new String[]{"in", "out"}) {
                 req.setAdjustDirection(direction);
-                assertThat(service.queryAdjustPoolList(req)).extracting(PoolDto::getId).containsExactly(102L, 900L);
+                assertThat(service.queryAdjustPoolList(req)).extracting(PoolDto::getId).containsExactly(102L);
             }
         }
     }

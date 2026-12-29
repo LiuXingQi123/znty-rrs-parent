@@ -731,12 +731,13 @@ public class SecurityPoolAdjustService {
      * 1. 解析当前用户 ID
      * 2. 判断当前用户是否为管理员
      * 3. 只保留归属债券大类的池，父级大类不一致时只要下级命中仍保留祖先，便于展开到下级
-     * 4. 调入方向额外：releaseRules=false 时，信用债大库池需满足主体债入库矩阵才显示可调
-     * 5. 查询所有互斥关系，按池 ID 分组后挂载到对应 PoolDto，供前端渲染调库约束提示
-     * 6. 查询各投资池当前有效证券数量
-     * 7. InvestmentPoolBo → PoolDto（投资池树节点数据，附带互斥池 ID 列表）
+     * 4. 排除 CRMW 池（pool_type = 'crmw'），无论调入还是调出都不在普通证券池调整页面展示
+     * 5. 调入方向额外：releaseRules=false 时，信用债大库池需满足主体债入库矩阵才显示可调
+     * 6. 查询所有互斥关系，按池 ID 分组后挂载到对应 PoolDto，供前端渲染调库约束提示
+     * 7. 查询各投资池当前有效证券数量
+     * 8. InvestmentPoolBo → PoolDto（投资池树节点数据，附带互斥池 ID 列表）
      *
-     * @param req 当前用户为管理员时返回全量启用池，普通用户仅返回有可调整权限的池及其祖先节点； 候选池包含符合选池条件的 CRMW 池；主体相关池（禁投/观察等）保留以支持单券入池； 调入方向额外按主体内评矩阵过滤信用债大库
+     * @param req 当前用户为管理员时返回全量启用池，普通用户仅返回有可调整权限的池及其祖先节点；入/出方向均排除 CRMW 池（pool_type=crmw）；主体相关池（禁投/观察等）保留以支持单券入池；调入方向额外按主体内评矩阵过滤信用债大库
      * @return 投资池列表
      */
     public List<PoolDto> queryAdjustPoolList(SecurityPoolAdjustReq req) {
@@ -761,7 +762,14 @@ public class SecurityPoolAdjustService {
         if (allPools.isEmpty()) {
             return new ArrayList<>();
         }
-        // 4. 调入方向额外：releaseRules=false 时，信用债大库池需满足主体债入库矩阵才显示可调
+        // 4. 排除 CRMW 池，普通证券池调整页面入/出方向均不操作 CRMW 池
+        allPools = allPools.stream()
+                .filter(p -> p != null && !PoolType.CRMW.getCode().equals(p.getPoolType()))
+                .collect(Collectors.toList());
+        if (allPools.isEmpty()) {
+            return new ArrayList<>();
+        }
+        // 5. 调入方向额外：releaseRules=false 时，信用债大库池需满足主体债入库矩阵才显示可调
         if ("in".equalsIgnoreCase(req.getAdjustDirection())) {
             // 选池阶段按主体内评矩阵过滤信用债 1～5 级（境外债不走这套规则）
             allPools = filterInboundByGradeRule(allPools, req);
@@ -770,7 +778,7 @@ public class SecurityPoolAdjustService {
             }
         }
 
-        // 5. 查询所有互斥关系，按池 ID 分组后挂载到对应 PoolDto，供前端渲染调库约束提示
+        // 6. 查询所有互斥关系，按池 ID 分组后挂载到对应 PoolDto，供前端渲染调库约束提示
         List<PoolRelationBo> mutexList = investmentPoolMapper.queryMutexRelationList();
         Map<Long, List<Long>> inMutexMap  = new HashMap<>();
         Map<Long, List<Long>> outMutexMap = new HashMap<>();
@@ -781,10 +789,10 @@ public class SecurityPoolAdjustService {
                 outMutexMap.computeIfAbsent(r.getPoolId(), k -> new ArrayList<>()).add(r.getRelationPoolId());
             }
         }
-        // 6. 查询各投资池当前有效证券数量
+        // 7. 查询各投资池当前有效证券数量
         Map<Long, Integer> currentCountMap = securityPoolAdjustMapper.queryPoolCurrentCountList().stream()
                 .collect(Collectors.toMap(PoolDto::getId, PoolDto::getCurrentCount));
-        // 7. InvestmentPoolBo → PoolDto（投资池树节点数据，附带互斥池 ID 列表）
+        // 8. InvestmentPoolBo → PoolDto（投资池树节点数据，附带互斥池 ID 列表）
         return allPools.stream()
                 // InvestmentPoolBo → PoolDto（投资池树节点数据，附带互斥池 ID 列表）
                 .map(p -> toPoolDto(p, inMutexMap, outMutexMap, currentCountMap))
