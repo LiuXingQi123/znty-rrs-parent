@@ -19,7 +19,7 @@
 
 ------|------|------|------------|
 | **证券类型** | `security_type` | 候选证券/主体/凭证列表 | 主列表限定债券大类，包含 CRMW；批量候选保留 CRMW，排除主体 |
-| **投资池类型** | `pool_type` | 可选投资池、链路隔离、禁止/观察/信用债规则 | 选池：CRMW 池按原选池条件展示，禁投/观察等按现有规则处理；硬逻辑仍认 forbidden/observe/credit_bond |
+| **投资池类型** | `pool_type` | 可选投资池、链路隔离、禁止/观察/信用债规则 | 选池：入/出方向均排除 CRMW 池（`pool_type='crmw'`），禁投/观察等按现有规则处理；硬逻辑仍认 forbidden/observe/credit_bond |
 
 
 ## 列表查询字段
@@ -449,7 +449,7 @@
 | `saveIssuerFinancialList` | securityCode, records[{reportDate,...完整14项指标}] | `List<IssuerFinancialDto>` | 独立事务批量覆盖本次已修改报告期的完整指标 |
 | `queryRelatedRatingCompanyList` | securityCode | `List<RelatedRatingCompanyDto>` | 当前证券四类关系主体，供担保债担保人和 ABS 权益人下拉共同使用；同一主体兼多类关系时按类型分别返回；主体内评左关联，未评级主体仍返回 |
 | `querySelfSelectedRightsHolderList` | companyCode?, companyName? | `List<SelfSelectedRightsHolderDto>` | 从 `ais_inv_ods.wind_compintroduction` 两段式查询自选权益人列表（最多 100 条），批量补全最新内评和认可外评 |
-| `queryAdjustPoolList` | securityCode, adjustDirection(in/out), currentUserId, releaseRules?, guarantorCode?, rightsHolderCode?, selfSelectedRightsHolderCode? | `List<PoolDto>`（含 inMutexPoolIds/outMutexPoolIds/currentCount） | 可调入/可调出投资池列表。保留投资品种包含债券的池及其上级，符合原选池条件的 CRMW 池也可选择。调入时按最终评级主体执行矩阵：非 ABS 非担保债仅主体内评；非 ABS 担保债主体/所选担保人孰优；ABS 自选权益人优先，否则普通权益人，且不享受强担保豁免。所选主体通过 `selectedRatingCompany` 直接传入，不重复读取名称和评级 |
+| `queryAdjustPoolList` | securityCode, adjustDirection(in/out), currentUserId, releaseRules?, guarantorCode?, rightsHolderCode?, selfSelectedRightsHolderCode? | `List<PoolDto>`（含 inMutexPoolIds/outMutexPoolIds/currentCount） | 可调入/可调出投资池列表。保留投资品种包含债券的池及其上级，入/出方向均排除 CRMW 池（`pool_type='crmw'`）。调入时按最终评级主体执行矩阵：非 ABS 非担保债仅主体内评；非 ABS 担保债主体/所选担保人孰优；ABS 自选权益人优先，否则普通权益人，且不享受强担保豁免。所选主体通过 `selectedRatingCompany` 直接传入，不重复读取名称和评级 |
 | `querySecurityPoolStatus` | securityCode | `SecurityPoolStatusDto`（securityCurrentPools[], issuerCurrentPools[]） | 证券/主体当前所在池 |
 | `checkAdjust` | securityCode, securityShortName, securityType, items[{targetPoolId,targetPoolName,poolType,adjustMode}] | `AdjustCheckDto` | 提交前可行性校验 |
 | `addAdjustLog`（JSON） | `SecurityPoolAdjustSubmitReq` | `AdjustSubmitDto` | 提交调库申请（无附件） |

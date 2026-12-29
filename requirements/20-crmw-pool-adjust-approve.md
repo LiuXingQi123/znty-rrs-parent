@@ -146,7 +146,8 @@
 |---|---|---|
 | `ip_adjust_step`（步骤表） | `editAdjustStepProcess`（乐观锁更新）、`addAdjustStep`（创建 pending）、`editOtherPendingStepSkipped`（抢占跳过）、`queryPendingStepCountByNode`（会签计数） | id, step_status, process_action, process_comment, process_time |
 | `ip_adjust_log`（调库记录表） | `editAdjustLogAuditStatus` 按 `adjust_batch_no` 批量更新 `audit_status` | adjust_batch_no, audit_status |
-| `ip_pool_status_crmw`（落地池状态） | `addPoolStatus`（调入生效）/`deletePoolStatusSoft`（调出软删） | security_code, target_pool_id, pool_type='crmw', audit_status='20', is_deleted |
+| `ip_pool_status_crmw`（落地组合明细） | `addPoolStatus`（调入生效）/`deletePoolStatusSoft`（调出软删） | security_code, crmw_scode, target_pool_id, pool_type='crmw', audit_status='20', is_deleted |
+| `ip_pool_status`（联动主记录） | `addMainPoolStatus`（首次调入无有效主记录时新增，保留首次凭证）/`deleteMainPoolStatusSoft`（最后一条有效组合出池时软删） | security_code, target_pool_id, pool_type='crmw', audit_status='20', is_deleted |
 | `wf_flow_*`（流程定义，构建 FlowSnapshot） | 只读 | — |
 | `rrs_report_in` | INSERT（`ReportService.addInternalReportsOnFinish` 审批通过后沉淀手工信评报告） | report_title, report_type, security_code, data_source='uploaded' |
 
@@ -173,7 +174,7 @@
 ## 7. 与其他池模块的差异
 
 - **无独立 FlowMapper**：`CrmwPoolAdjustFlowService` 复用 `CrmwPoolAdjustMapper` 的所有步骤/日志/池状态操作（方法名与证券池 `SecurityPoolAdjustMapper` 一致）。
-- **finishAdjustBatch 落地 `ip_pool_status_crmw`**：而非 `ip_pool_status`；`deletePoolStatusSoft` SQL 带 `AND pool_type='crmw'`。
+- **finishAdjustBatch 联动落池**：写入/软删 `ip_pool_status_crmw` 明细的同时，按 1:N 主从规则维护 `ip_pool_status`（`pool_type='crmw'`）标的券主记录；`deletePoolStatusSoft` SQL 带 `AND pool_type='crmw'`。
 - **审批页 URL 必带 `crmwScode`**：`initStandaloneReviewPage` 校验 `securityCode && crmwScode`。
 - 其余流转逻辑（会签/抢占/发起人/自动审批/终止分支/管理员代办/内部报告生成）与证券池审批完全一致。
 

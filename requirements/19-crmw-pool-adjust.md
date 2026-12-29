@@ -232,7 +232,7 @@
 ## 7. 与其他池模块的差异
 
 - **两步选择**：列表页先选 CRMW 凭证（radio），再选可绑定债券类标的证券；`queryBindableSecurityPage` 限定 `category_type='bond'` 并排除 `security_type='crmw'`。
-- **独立状态表**：`ip_pool_status_crmw` 使用 `crmw_scode + security_code` 标识凭证与标的组合；`crmw_mktcode` 字段仅兼容历史数据；证券池调库用 `ip_pool_status`。
+- **1:N 主从池状态**：`ip_pool_status_crmw` 使用 `crmw_scode + security_code` 标识凭证与标的组合（`crmw_mktcode` 仅兼容历史数据）；同时在 `ip_pool_status` 维护标的券按 `(security_code, target_pool_id, pool_type='crmw')` 唯一的主记录——首次入池写入并保留首次 `crmw_*` 凭证信息，后续同标的同池再入新凭证不新增也不更新主记录；出库（含人工、批量、Excel、CRMW 到期自动出池、CRMW 禁投自动出库及临时代码/Wind 换码）仅当 `ip_pool_status_crmw` 中同标的同池剩余有效组合数为 `0` 时，才同步软删 `ip_pool_status` 主记录。
 - **共用日志表**：CRMW 与普通证券调库统一使用 `ip_adjust_log`，通过 `pool_type='crmw'` 区分。ABS 在途主体校验和页面身份恢复按日志类型分别读取 `ip_adjust_security_snapshot_crmw` 或 `ip_adjust_security_snapshot`，避免跨链路错读快照。
 - **批次号前缀**：`CRMW`（证券池用 `BOND`）。
 - **校验强制 poolType**：`validateCheckAdjustReq`/`validateSubmitReq`/`validateSubmitTargetPools` 均强制 `PoolType.CRMW.getCode()='crmw'`。
@@ -246,10 +246,10 @@
 ## 8. 验收标准
 
 - 提交成功后主记录、从属记录、批次号和初始步骤一致；批次号以 `CRMW` 前缀。
-- 直通流程即时入池 `ip_pool_status_crmw`；非直通流程进入流程中。
+- 直通流程即时入池 `ip_pool_status_crmw` 并联动维护 `ip_pool_status` 主记录；非直通流程进入流程中。
 - 目标池必须为 CRMW 池（`pool_type='crmw'`），否则校验拦截。
 - 调库对象不能是 CRMW 凭证本身。
-- 仅 `audit_status='20'` 落地 `ip_pool_status_crmw`。
+- 仅 `audit_status='20'` 落地 `ip_pool_status_crmw` 及对应 `ip_pool_status` 主记录。
 
 ## 9. 关键源码索引
 
