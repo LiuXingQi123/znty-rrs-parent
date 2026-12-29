@@ -180,7 +180,7 @@ public class HsPoolIncrementExportPersistenceTest {
         assertThat(newBondRows).extracting(HsPoolExportRowDto::getSecurityCode)
                 .containsExactly("B003.SH", "B004.SH");
 
-        // CRMW 在池：命中 CRMW01 且按 entry_time 倒序正确选中 id=2（adjustLogId=102）
+        // CRMW 在池：命中 CRMW01 且按 submit_time 倒序正确选中 id=2（adjustLogId=102）
         List<HsPoolExportRowDto> crmwRows = mapper.queryIncrementCrmwLatestRowList(
                 Collections.singletonList(1L), repeatStart);
         assertThat(crmwRows).hasSize(1);

@@ -652,7 +652,7 @@ public class HsPoolExcelExportServiceTest {
                 .contains("ORDER BY ranked.poolId ASC, ranked.securityCode ASC");
         assertThat(configuration.getMappedStatement(ns + "queryIncrementCrmwLatestRowList").getBoundSql(params).getSql())
                 .contains("ip_pool_status_crmw ips")
-                .contains("ips.entry_time >=")
+                .contains("ips.submit_time >=")
                 .contains("ORDER BY ranked.poolId ASC, ranked.securityCode ASC");
         assertThat(configuration.getMappedStatement(ns + "updateAdjustLogExportFlag").getBoundSql(params).getSql())
                 .contains("UPDATE ip_adjust_log")

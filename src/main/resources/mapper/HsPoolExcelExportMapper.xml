@@ -50,7 +50,7 @@
         ORDER BY p.id ASC
     </select>
 
-    <!-- 合并普通池状态与独立 CRMW 状态：普通证券按主档状态判断到期，独立 CRMW 组合按在池状态导出 -->
+    <!-- 全量查询：合并普通池状态与独立 CRMW 状态，普通证券按主档状态判断到期，独立 CRMW 组合按在池状态导出 -->
     <select id="queryFullExportRowList" resultType="com.znty.rrs.entity.schedule.HsPoolExportRowDto">
         SELECT export_row.target_pool_id AS poolId
                , export_row.securityShortName
@@ -93,7 +93,7 @@
         ) export_row
     </select>
 
-    <!-- 增量主查询：合并普通调库日志与 CRMW 调库日志，支持按 export_flag 与出入池时间过滤 -->
+    <!-- 增量查询-主查询：合并普通调库日志与 CRMW 调库日志，支持按 export_flag 与出入池时间过滤 -->
     <select id="queryIncrementMainRowList" resultType="com.znty.rrs.entity.schedule.HsPoolExportRowDto">
         SELECT export_row.target_pool_id AS poolId
                , export_row.adjustLogId
@@ -162,7 +162,7 @@
         ORDER BY export_row.entryTime ASC, export_row.adjustLogId ASC
     </select>
 
-    <!-- 重复导出①：指定天数内临时代码转正变动且仍在池的历史已导出调入记录（含 00 在途单，按 entry_time 优先、缺失回退 audit_time 排序） -->
+    <!-- 增量查询-临时代码转正部分：指定天数内临时代码转正变动且仍在池的历史已导出调入记录（含 00 在途单，按 entry_time 优先、缺失回退 audit_time 排序） -->
     <select id="queryIncrementTempChangedRowList" resultType="com.znty.rrs.entity.schedule.HsPoolExportRowDto">
         SELECT ranked.poolId
                , ranked.adjustLogId
@@ -210,7 +210,7 @@
         ORDER BY ranked.poolId ASC, ranked.securityCode ASC
     </select>
 
-    <!-- 重复导出②：指定天数内新发债上市（含未上市未来日期）且仍在池的历史已导出调入记录（含 00 在途单，按 entry_time 优先、缺失回退 audit_time 排序） -->
+    <!-- 增量查询-新发债部分：指定天数内新发债上市（含未上市未来日期）且仍在池的历史已导出调入记录（含 00 在途单，按 entry_time 优先、缺失回退 audit_time 排序） -->
     <select id="queryIncrementNewBondRowList" resultType="com.znty.rrs.entity.schedule.HsPoolExportRowDto">
         SELECT ranked.poolId
                , ranked.adjustLogId
@@ -254,7 +254,7 @@
         ORDER BY ranked.poolId ASC, ranked.securityCode ASC
     </select>
 
-    <!-- 重复导出③：指定天数内入池的 CRMW 在池记录，不限制 export_flag 和 adjust_mode -->
+    <!-- 增量查询-CRMW部分：指定天数内提交的 CRMW 在池记录，不限制 export_flag 和 adjust_mode -->
     <select id="queryIncrementCrmwLatestRowList" resultType="com.znty.rrs.entity.schedule.HsPoolExportRowDto">
         SELECT ranked.poolId
                , ranked.adjustLogId
@@ -269,7 +269,7 @@
                    , '' AS operationType
                    , ROW_NUMBER() OVER (
                        PARTITION BY ips.target_pool_id, ips.crmw_scode
-                       ORDER BY ips.entry_time DESC, ips.id DESC
+                       ORDER BY ips.submit_time DESC, ips.id DESC
                    ) AS row_num
             FROM ip_pool_status_crmw ips
             LEFT JOIN rrs_securityinfo crmw_si ON crmw_si.wind_code = ips.crmw_scode
@@ -279,7 +279,7 @@
             </foreach>
               AND ips.is_deleted = 0
               AND ips.audit_status = '20'
-              AND ips.entry_time >= #{repeatStartTime}
+              AND ips.submit_time >= #{repeatStartTime}
               AND ips.crmw_scode IS NOT NULL
         ) ranked
         WHERE ranked.row_num = 1

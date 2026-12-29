@@ -66,7 +66,7 @@ public interface HsPoolExcelExportMapper {
                                                           @Param("listDateCutoff") String listDateCutoff);
 
     /**
-     * 批量查询指定天数内入池的 CRMW 在池记录
+     * 批量查询指定天数内提交的 CRMW 在池记录
      *
      * @param poolIds 投资池 ID 列表
      * @param repeatStartTime 入池时间下界
