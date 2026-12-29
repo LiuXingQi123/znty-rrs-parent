@@ -569,6 +569,8 @@ public class TempSecurityCodeServiceTest {
         ArgumentCaptor<IpAdjustLogBo> crmwStatusCaptor = ArgumentCaptor.forClass(IpAdjustLogBo.class);
         verify(crmwMapper).addPoolStatus(crmwStatusCaptor.capture());
         assertThat(crmwStatusCaptor.getValue().getAdjustAdvice()).isNull();
+        verify(crmwMapper).deleteMainPoolStatusSoft("TMP001", 200L);
+        verify(crmwMapper).addMainPoolStatus(any(IpAdjustLogBo.class));
         verify(mapper).editTempSecurityInfoToDisabled(any(TempSecurityCodeBo.class));
     }
 
@@ -866,6 +868,7 @@ public class TempSecurityCodeServiceTest {
         ReflectionTestUtils.setField(converter, "securityPoolAdjustMapper", adjustMapper);
         CrmwPoolAdjustMapper crmwMapper = mock(CrmwPoolAdjustMapper.class);
         when(crmwMapper.addPoolStatus(any())).thenReturn(1);
+        when(crmwMapper.addMainPoolStatus(any())).thenReturn(1);
         when(crmwMapper.addAdjustSecuritySnapshotCrmw(any())).thenReturn(1);
         ReflectionTestUtils.setField(converter, "crmwPoolAdjustMapper", crmwMapper);
         ReflectionTestUtils.setField(converter, "securityMarketService", markets);

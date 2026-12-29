@@ -774,6 +774,12 @@ public class TempSecurityCodeBusinessConverter {
             if (deleted != 1) {
                 throw new BizException("临时代码在池状态已变化，投资池：" + active.getTargetPoolName());
             }
+            // CRMW 旧码组合退出后，同标的同池无剩余有效组合时同步软删主表记录
+            if (plan.crmw
+                    && crmwPoolAdjustMapper.queryCrmwComboCountBySecurityAndPool(
+                    active.getSecurityCode(), active.getTargetPoolId()) == 0) {
+                crmwPoolAdjustMapper.deleteMainPoolStatusSoft(active.getSecurityCode(), active.getTargetPoolId());
+            }
             // 保存旧码在池状态失效的替换日志
             addAudit(mapping, plan.crmw ? "ip_pool_status_crmw" : "ip_pool_status", active.getId());
             if (plan.existingPools.contains(active.getTargetPoolId())) {
@@ -816,6 +822,13 @@ public class TempSecurityCodeBusinessConverter {
                 int entered = plan.crmw ? crmwPoolAdjustMapper.addPoolStatus(in) : securityPoolAdjustMapper.addPoolStatus(in);
                 if (entered != 1) {
                     throw new BizException("正式代码入池失败，securityCode=" + member.getWindCode());
+                }
+                // CRMW 正式码入池后，主表尚无有效记录时新增主记录，已有则保留首次凭证
+                if (plan.crmw
+                        && !crmwPoolAdjustMapper.queryMainPoolStatusExists(in.getSecurityCode(), in.getTargetPoolId())) {
+                    if (crmwPoolAdjustMapper.addMainPoolStatus(in) != 1) {
+                        throw new BizException("正式代码主池状态写入失败，securityCode=" + member.getWindCode());
+                    }
                 }
                 // 正式主档提供证券字段，原 ABS 入池快照提供已确认主体及权益人展示名
                 SecurityInfoBo snapshotSecurity = selection != null && CreditBondSpecialInboundRule.isAbs(member)
@@ -1005,6 +1018,12 @@ public class TempSecurityCodeBusinessConverter {
                     : tempSecurityCodeMapper.deleteOrdinaryPoolStatusForConversion(state.getId(), mapping.getUpdateTime());
             if (deleted != 1) {
                 throw new BizException("互斥配套调出失败，securityCode=" + state.getSecurityCode());
+            }
+            // CRMW 互斥配套调出后，同标的同池无剩余有效组合时同步软删主表记录
+            if (plan.crmw
+                    && crmwPoolAdjustMapper.queryCrmwComboCountBySecurityAndPool(
+                    state.getSecurityCode(), state.getTargetPoolId()) == 0) {
+                crmwPoolAdjustMapper.deleteMainPoolStatusSoft(state.getSecurityCode(), state.getTargetPoolId());
             }
             for (SecurityInfoBo member : plan.members) {
                 if (member.getWindCode().equals(state.getSecurityCode())) {

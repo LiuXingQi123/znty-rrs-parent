@@ -561,6 +561,7 @@
     <select id="queryOrdinaryConversionPoolIdList" resultType="long">
         SELECT target_pool_id FROM ip_pool_status
         WHERE security_code = #{tempSecurityCode} AND security_type = #{tempSecurityType}
+          AND (pool_type != 'crmw' OR (pool_type = 'crmw' AND crmw_scode IS NULL))
           AND audit_status = '20' AND is_deleted = 0
         UNION
         SELECT target_pool_id FROM ip_adjust_log
@@ -622,7 +623,9 @@
     <!-- 正式代码组的所有普通池状态，用于整组去重及关系冲突检查 -->
     <select id="queryFormalGroupPoolStatusList" resultType="com.znty.rrs.entity.bo.IpPoolStatusBo">
         SELECT * FROM ip_pool_status
-        WHERE is_deleted = 0 AND audit_status = '20' AND security_code IN
+        WHERE is_deleted = 0 AND audit_status = '20'
+          AND (pool_type != 'crmw' OR (pool_type = 'crmw' AND crmw_scode IS NULL))
+          AND security_code IN
         <foreach collection="codes" item="code" open="(" separator="," close=")">
             #{code}
         </foreach>
@@ -765,6 +768,7 @@
         WHERE is_deleted = 0
           AND security_code = #{tempSecurityCode}
           AND security_type = #{tempSecurityType}
+          AND (pool_type != 'crmw' OR (pool_type = 'crmw' AND crmw_scode IS NULL))
           AND audit_status = '20'
         ORDER BY id
     </select>
@@ -777,6 +781,7 @@
           AND security_code = #{securityCode}
           AND security_type = #{securityType}
           AND target_pool_id = #{targetPoolId}
+          AND (pool_type != 'crmw' OR (pool_type = 'crmw' AND crmw_scode IS NULL))
           AND audit_status = '20'
     </select>
 
