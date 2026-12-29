@@ -48,8 +48,8 @@
                                          AND dst.category_type = 'bond'
         <where>
             al.is_deleted = 0
-            <!-- 仅债券大类（保留 CRMW 凭证跟债记录，排除 CRMW 池调整凭证+标的记录）；主体走主体历史 -->
-            AND (al.pool_type IS NULL OR al.pool_type != 'crmw' OR al.crmw_scode IS NULL)
+            <!-- 仅债券大类，排除 CRMW 池（pool_type = 'crmw'）；主体走主体历史 -->
+            AND al.pool_type != 'crmw'
             <if test="poolIds != null and poolIds.size() > 0">
                 AND al.target_pool_id IN
                 <foreach collection="poolIds" item="id" open="(" separator="," close=")">
@@ -143,7 +143,7 @@
                                          AND dst.category_type = 'bond'
         WHERE al.is_deleted = 0
           AND al.security_type IS NOT NULL
-          AND (al.pool_type IS NULL OR al.pool_type != 'crmw' OR al.crmw_scode IS NULL)
+          AND al.pool_type != 'crmw'
         ORDER BY dst.sort_order ASC
                  , al.security_type ASC
     </select>

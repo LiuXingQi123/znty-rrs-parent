@@ -58,7 +58,8 @@
         <where>
             ips.is_deleted = 0
             AND ips.audit_status = '20'
-            <!-- 仅债券大类（含 crmw 凭证在 ip_pool_status 的跟债记录）；主体走主体池查询 -->
+            <!-- 仅债券大类，排除 CRMW 池（pool_type = 'crmw'）；主体走主体池查询 -->
+            AND ips.pool_type != 'crmw'
             <if test="securityStatus == 'active'">
                 AND (bi.wind_code IS NULL OR bi.security_status != 'D')
             </if>
@@ -136,7 +137,7 @@
                  , ips.id DESC
     </select>
 
-    <!-- 查询证券池中出现的证券类型选项（与列表同口径：债券大类，含 crmw） -->
+    <!-- 查询证券池中出现的证券类型选项（与列表同口径：债券大类，排除 CRMW 池） -->
     <select id="querySecurityTypeList" resultType="com.znty.rrs.entity.common.SecurityTypeOptionDto">
         SELECT DISTINCT ips.security_type
                        , dst.security_type_name
@@ -146,6 +147,7 @@
                                          AND dst.category_type = 'bond'
         WHERE ips.is_deleted = 0
           AND ips.audit_status = '20'
+          AND ips.pool_type != 'crmw'
         ORDER BY dst.sort_order ASC
                  , ips.security_type ASC
     </select>
