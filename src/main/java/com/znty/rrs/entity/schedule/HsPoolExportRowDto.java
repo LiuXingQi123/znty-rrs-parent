@@ -25,4 +25,7 @@ public class HsPoolExportRowDto {
 
     /** 操作类型，调出时为“删除”，调入和全量时为空 */
     private String operationType;
+
+    /** 是否为 CRMW 凭证导出行（true 时市场编码固定导出为 300） */
+    private Boolean crmwCredential;
 }

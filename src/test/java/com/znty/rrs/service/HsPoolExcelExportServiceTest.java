@@ -8,6 +8,7 @@ import com.znty.rrs.entity.schedule.HsPoolExportRowDto;
 import com.znty.rrs.mapper.HsPoolExcelExportMapper;
 import com.znty.rrs.mapper.ScheduledTaskMapper;
 import com.znty.rrs.schedule.ScheduledTaskResult;
+import com.znty.rrs.schedule.TaskDetailLog;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.session.Configuration;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -653,10 +654,38 @@ public class HsPoolExcelExportServiceTest {
         assertThat(configuration.getMappedStatement(ns + "queryIncrementCrmwLatestRowList").getBoundSql(params).getSql())
                 .contains("ip_pool_status_crmw ips")
                 .contains("ips.submit_time >=")
+                .contains("1 AS crmwCredential")
                 .contains("ORDER BY ranked.poolId ASC, ranked.securityCode ASC");
+        assertThat(configuration.getMappedStatement(ns + "queryFullExportRowList").getBoundSql(params).getSql())
+                .contains("0 AS crmwCredential")
+                .contains("1 AS crmwCredential");
         assertThat(configuration.getMappedStatement(ns + "updateAdjustLogExportFlag").getBoundSql(params).getSql())
                 .contains("UPDATE ip_adjust_log")
                 .contains("SET export_flag = 1");
+    }
+
+    /** CRMW 凭证导出市场编码固定为 300，作为普通券导出时仍按原始市场转换。 */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void marketsShouldExport300ForCrmwCredentialAndNormalCodeForBond() {
+        HsPoolFullExcelExportService service = new HsPoolFullExcelExportService();
+        HsPoolExportRowDto credentialRow = new HsPoolExportRowDto();
+        credentialRow.setSecurityCode("CRMW001.IB");
+        credentialRow.setMarketCode("NIB");
+        credentialRow.setCrmwCredential(true);
+        List<String[]> credentialMarkets = (List<String[]>) ReflectionTestUtils.invokeMethod(
+                service, "markets", credentialRow, new TaskDetailLog());
+        assertThat(credentialMarkets).hasSize(1);
+        assertThat(credentialMarkets.get(0)).containsExactly("300", "CRMW001");
+
+        HsPoolExportRowDto bondRow = new HsPoolExportRowDto();
+        bondRow.setSecurityCode("CRMW001.IB");
+        bondRow.setMarketCode("NIB");
+        bondRow.setCrmwCredential(false);
+        List<String[]> bondMarkets = (List<String[]>) ReflectionTestUtils.invokeMethod(
+                service, "markets", bondRow, new TaskDetailLog());
+        assertThat(bondMarkets).hasSize(1);
+        assertThat(bondMarkets.get(0)).containsExactly("5", "CRMW001");
     }
 
     /** 验证恒生市场编码与外部市场定义一致。 */

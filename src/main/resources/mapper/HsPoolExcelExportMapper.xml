@@ -56,12 +56,14 @@
                , export_row.securityShortName
                , export_row.security_code
                , export_row.operationType
+               , export_row.crmwCredential
         FROM (
             <!-- 普通证券当前状态：排除主体，使用 LEFT JOIN 关联主档与类型字典（主档缺失时仍保留并回退池状态简称） -->
             SELECT ips.target_pool_id
                    , COALESCE(si.short_name, ips.security_short_name) AS securityShortName
                    , ips.security_code
                    , '' AS operationType
+                   , 0 AS crmwCredential
             FROM ip_pool_status ips
             LEFT JOIN rrs_securityinfo si ON si.wind_code = ips.security_code
             LEFT JOIN dict_security_type dst ON dst.security_type = ips.security_type
@@ -82,6 +84,7 @@
                    , COALESCE(crmw_si.short_name, ips.crmw_name) AS securityShortName
                    , ips.crmw_scode AS security_code
                    , '' AS operationType
+                   , 1 AS crmwCredential
             FROM ip_pool_status_crmw ips
             LEFT JOIN rrs_securityinfo crmw_si ON crmw_si.wind_code = ips.crmw_scode
             WHERE ips.target_pool_id IN
@@ -100,6 +103,7 @@
                , export_row.securityShortName
                , export_row.security_code
                , export_row.operationType
+               , export_row.crmwCredential
         FROM (
             <!-- 普通证券增量：含 ip_pool_status 中 crmw 跟债日志；按主档排除失效临时代码 -->
             SELECT al.target_pool_id
@@ -108,6 +112,7 @@
                    , COALESCE(si.short_name, al.security_short_name) AS securityShortName
                    , al.security_code
                    , CASE WHEN al.adjust_mode = '调出' THEN '删除' ELSE '' END AS operationType
+                   , 0 AS crmwCredential
             FROM ip_adjust_log al
             LEFT JOIN rrs_securityinfo si ON si.wind_code = al.security_code
             LEFT JOIN dict_security_type dst ON dst.security_type = al.security_type
@@ -138,6 +143,7 @@
                    , COALESCE(crmw_si.short_name, al.crmw_name) AS securityShortName
                    , al.crmw_scode AS security_code
                    , CASE WHEN al.adjust_mode = '调出' THEN '删除' ELSE '' END AS operationType
+                   , 1 AS crmwCredential
             FROM ip_adjust_log al
             LEFT JOIN rrs_securityinfo crmw_si ON crmw_si.wind_code = al.crmw_scode
             WHERE al.target_pool_id IN
@@ -169,6 +175,7 @@
                , ranked.securityShortName
                , ranked.securityCode
                , ranked.operationType
+               , 0 AS crmwCredential
         FROM (
             SELECT al.target_pool_id AS poolId
                    , al.id AS adjustLogId
@@ -217,6 +224,7 @@
                , ranked.securityShortName
                , ranked.securityCode
                , ranked.operationType
+               , 0 AS crmwCredential
         FROM (
             SELECT al.target_pool_id AS poolId
                    , al.id AS adjustLogId
@@ -261,6 +269,7 @@
                , ranked.securityShortName
                , ranked.securityCode
                , ranked.operationType
+               , 1 AS crmwCredential
         FROM (
             SELECT ips.target_pool_id AS poolId
                    , ips.adjust_log_id AS adjustLogId

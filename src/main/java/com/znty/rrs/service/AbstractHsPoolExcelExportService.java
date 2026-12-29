@@ -88,6 +88,9 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
     /** 回填 ip_adjust_log.export_flag 的每批 ID 数量上限 */
     private static final int EXPORT_FLAG_BATCH_SIZE = 500;
 
+    /** CRMW 凭证导出时固定使用的恒生市场编码 */
+    private static final String CRMW_EXPORT_MARKET_CODE = "300";
+
     /** 上市日期比较格式（与 rrs_securityinfo.list_date 一致） */
     private static final DateTimeFormatter LIST_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd");
 
@@ -836,8 +839,9 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
      * 将当前证券代码转换为恒生导出市场编码与无后缀代码组合
      *
      * 执行顺序：
-     * 1. 先将平台市场编码映射到恒生基础市场枚举，缺失或未知时兜底为 UNKNOWN 并记告警日志
-     * 2. 再按老系统恒生导出规则转为 Excel 实际写入的市场值并去掉代码后缀
+     * 1. 若当前行为 CRMW 凭证，直接按 300 导出并去掉代码后缀
+     * 2. 先将平台市场编码映射到恒生基础市场枚举，缺失或未知时兜底为 UNKNOWN 并记告警日志
+     * 3. 再按老系统恒生导出规则转为 Excel 实际写入的市场值并去掉代码后缀
      *
      * @param row 证券原始行
      * @param detail 任务过程日志
@@ -845,6 +849,11 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
      */
     private List<String[]> markets(HsPoolExportRowDto row, TaskDetailLog detail) {
         List<String[]> result = new ArrayList<>();
+        // 1. CRMW 凭证固定导出市场编码 300，不再按原始市场转换
+        if (Boolean.TRUE.equals(row.getCrmwCredential())) {
+            addMarket(result, CRMW_EXPORT_MARKET_CODE, row.getSecurityCode());
+            return result;
+        }
         String rawMarket = row.getMarketCode();
         HsMarketCode hsMarket;
         if (!StringUtils.hasText(rawMarket)) {
@@ -887,9 +896,9 @@ public abstract class AbstractHsPoolExcelExportService implements RrsScheduledTa
                     break;
             }
         }
-        // 1. 按老系统恒生导出规则转为 Excel 实际写入的市场值
+        // 2. 按老系统恒生导出规则转为 Excel 实际写入的市场值
         String exportMarketCode = toHsExportMarketCode(hsMarket);
-        // 2. 按当前记录唯一市场写出代码
+        // 3. 按当前记录唯一市场写出代码
         addMarket(result, exportMarketCode, row.getSecurityCode());
         return result;
     }
