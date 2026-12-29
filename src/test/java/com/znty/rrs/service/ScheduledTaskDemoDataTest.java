@@ -90,7 +90,7 @@ public class ScheduledTaskDemoDataTest {
                 new TaskConfig("hs_pool_increment_excel_export", "恒生池增量数据导出（含非主体证券、CRMW组合）（ip_pool_status、ip_pool_status_crmw）", "0 */6 * * * ?"),
                 new TaskConfig("wind_code_sync", "Wind代码变更同步（ip_pool_status、ip_pool_status_crmw）（仅债券）", "0 2/10 * * * ?"),
                 new TaskConfig("company_abs_bond_auto_in",
-                        "主体下ABS债券自动入库（仅ABS债，区分已确认发行人和未确认发行人）（ip_pool_status）（仅债券）", "0 5/10 * * * ?"),
+                        "主体下ABS债券自动入库（仅ABS债，区分已确认发行人和未确认发行人，默认排除crmw类型）（ip_pool_status）（仅债券）", "0 5/10 * * * ?"),
                 new TaskConfig("crmw_forbidden_auto_out", "CRMW关联禁投自动出库（仅CRMW组合）（ip_pool_status_crmw）", "0 7/10 * * * ?")
         );
 

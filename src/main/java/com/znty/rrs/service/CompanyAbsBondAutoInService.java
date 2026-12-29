@@ -72,7 +72,7 @@ public class CompanyAbsBondAutoInService implements RrsScheduledTask {
     private static final String AUTO_ADJUSTER_NAME = "系统";
 
     /** 任务默认展示名称 */
-    static final String DEFAULT_TASK_NAME = "主体下ABS债券自动入库（仅ABS债，区分已确认发行人和未确认发行人）（ip_pool_status）（仅债券）";
+    static final String DEFAULT_TASK_NAME = "主体下ABS债券自动入库（仅ABS债，区分已确认发行人和未确认发行人，默认排除crmw类型）（ip_pool_status）（仅债券）";
 
     /** 自动入池原因 */
     private static final String REASON_IN = "主体下ABS债券自动入库";
